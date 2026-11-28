@@ -53,3 +53,10 @@ test('push cleanup is a no-op when this browser has no subscription', async () =
   assert.equal(result, false);
   assert.equal(removeCalled, false);
 });
+
+test('push cleanup is a no-op when a service worker has no Push API', async () => {
+  const result = await removeCurrentPushSubscription({
+    getRegistration: async () => ({}),
+  }, async () => assert.fail('No subscription should be removed'));
+  assert.equal(result, false);
+});
