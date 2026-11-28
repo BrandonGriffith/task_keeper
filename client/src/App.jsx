@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { loadHistoryPages, loadNotificationPages } from './feeds.js';
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
@@ -619,6 +620,9 @@ export default function App() {
   const [historyNextCursor, setHistoryNextCursor] = useState(null);
   const [loadingOlderHistory, setLoadingOlderHistory] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationNextCursor, setNotificationNextCursor] = useState(null);
+  const [loadingOlderNotifications, setLoadingOlderNotifications] = useState(false);
   const [settings, setSettings] = useState(null);
   const [modalTask, setModalTask] = useState(undefined);
   const [pageError, setPageError] = useState('');
@@ -639,10 +643,28 @@ export default function App() {
   const activeUserId = useRef(null);
   const refreshGeneration = useRef(0);
   const historyLoadInFlight = useRef(false);
+  const historyGeneration = useRef(0);
+  const historyPageCount = useRef(1);
+  const notificationGeneration = useRef(0);
+  const notificationPageCount = useRef(1);
+  const notificationLoadInFlight = useRef(false);
+  const notificationBaselineUser = useRef(null);
+  const taskGeneration = useRef(0);
 
   function activateUser(nextUser) {
     activeUserId.current = nextUser?.id ?? null;
     refreshGeneration.current += 1;
+    historyGeneration.current += 1;
+    notificationGeneration.current += 1;
+    taskGeneration.current += 1;
+    historyPageCount.current = 1;
+    notificationPageCount.current = 1;
+    historyLoadInFlight.current = false;
+    notificationLoadInFlight.current = false;
+    notificationBaselineUser.current = null;
+    notificationIds.current.clear();
+    setLoadingOlderHistory(false);
+    setLoadingOlderNotifications(false);
     setUser(nextUser);
   }
 
@@ -655,11 +677,18 @@ export default function App() {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
     const requestGeneration = ++refreshGeneration.current;
-    const [taskData, historyData, notificationData, settingsData] = await Promise.all([
+    const historyRequest = ++historyGeneration.current;
+    const notificationRequest = ++notificationGeneration.current;
+    const taskRequest = ++taskGeneration.current;
+    const needsBaseline = notificationBaselineUser.current !== requestUserId;
+    const [taskData, historyData, notificationData, settingsData, unreadData] = await Promise.all([
       api('/tasks'),
-      api('/tasks/history?limit=100&offset=0'),
-      api('/notifications'),
+      loadHistoryPages(api, historyPageCount.current),
+      loadNotificationPages(api, { pageCount: notificationPageCount.current }),
       api('/settings/notifications'),
+      needsBaseline
+        ? loadNotificationPages(api, { unreadOnly: true, pageCount: Infinity })
+        : Promise.resolve(null),
     ]);
     if (
       !requestUserId
@@ -667,12 +696,42 @@ export default function App() {
       || refreshGeneration.current !== requestGeneration
     ) return;
 
-    setTasks(taskData.tasks);
-    setHistory(historyData.occurrences);
-    setHistoryNextCursor(historyData.next_cursor);
-    notificationIds.current = new Set(notificationData.notifications.map((notification) => notification.id));
-    setNotifications(notificationData.notifications);
+    if (taskGeneration.current === taskRequest) setTasks(taskData.tasks);
+    if (historyGeneration.current === historyRequest) {
+      setHistory(historyData.occurrences);
+      setHistoryNextCursor(historyData.next_cursor);
+    }
+    if (notificationGeneration.current === notificationRequest) {
+      setNotifications(notificationData.notifications);
+      setNotificationNextCursor(notificationData.next_cursor);
+      setUnreadCount(notificationData.unread_count);
+    }
+    if (unreadData && notificationBaselineUser.current !== requestUserId) {
+      notificationIds.current = new Set(unreadData.notifications.map((notification) => notification.id));
+      notificationBaselineUser.current = requestUserId;
+    }
     setSettings(settingsData);
+  }, []);
+
+  const refreshTasks = useCallback(async () => {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    const requestGeneration = ++taskGeneration.current;
+    const result = await api('/tasks');
+    if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
+      setTasks(result.tasks);
+    }
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId || historyLoadInFlight.current) return;
+    const requestGeneration = ++historyGeneration.current;
+    const result = await loadHistoryPages(api, historyPageCount.current);
+    if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
+      setHistory(result.occurrences);
+      setHistoryNextCursor(result.next_cursor);
+    }
   }, []);
 
   useEffect(() => {
@@ -727,26 +786,44 @@ export default function App() {
   useEffect(() => {
     if (!user) return undefined;
     let active = true;
+    let polling = false;
     const pollNotifications = async () => {
+      if (polling) return;
+      polling = true;
+      const requestUserId = user.id;
       try {
-        const result = await api('/notifications');
-        if (!active) return;
-        const unseen = result.notifications.filter(
+        void refreshTasks().catch((error) => {
+          if (active) console.error('Task refresh failed; it will retry automatically.', error);
+        });
+        void refreshHistory().catch((error) => {
+          if (active) console.error('History refresh failed; it will retry automatically.', error);
+        });
+        if (notificationLoadInFlight.current) return;
+        const notificationRequest = ++notificationGeneration.current;
+        const [result, unread] = await Promise.all([
+          loadNotificationPages(api, { pageCount: notificationPageCount.current }),
+          loadNotificationPages(api, { unreadOnly: true, pageCount: Infinity }),
+        ]);
+        if (!active || activeUserId.current !== requestUserId
+          || notificationGeneration.current !== notificationRequest) return;
+        const unseen = notificationBaselineUser.current === requestUserId
+          ? unread.notifications.filter(
           (notification) => !notificationIds.current.has(notification.id) && !notification.read_at,
-        );
-        notificationIds.current = new Set(result.notifications.map((notification) => notification.id));
+          )
+          : [];
         setNotifications((current) => (
           sameNotifications(current, result.notifications) ? current : result.notifications
         ));
+        setNotificationNextCursor(result.next_cursor);
+        setUnreadCount(result.unread_count);
         if (unseen.length) {
-          await refreshData();
-          if (!active) return;
           if (browserAlertsReady) {
             const reminders = unseen.filter((notification) => notification.kind === 'reminder');
             if (reminders.length) {
               try {
                 const registration = await navigator.serviceWorker.getRegistration();
                 if (!registration) throw new Error('No service worker is registered for browser alerts.');
+                if (!active || activeUserId.current !== requestUserId) return;
                 await Promise.all(reminders.map((notification) => registration.showNotification(
                   notification.title,
                   {
@@ -759,6 +836,11 @@ export default function App() {
                 )));
               } catch (error) {
                 console.error('Could not display a task reminder browser notification.', error);
+                if (document.visibilityState === 'visible') {
+                  notify(unseen.length === 1 ? `Reminder: ${unseen[0].body}` : `${unseen.length} new reminders`);
+                } else {
+                  return;
+                }
               }
             }
           }
@@ -766,8 +848,13 @@ export default function App() {
             notify(unseen.length === 1 ? `Reminder: ${unseen[0].body}` : `${unseen.length} new reminders`);
           }
         }
+        if (!active || activeUserId.current !== requestUserId) return;
+        notificationIds.current = new Set(unread.notifications.map((notification) => notification.id));
+        notificationBaselineUser.current = requestUserId;
       } catch (error) {
         if (active) console.error('Notification polling failed; it will retry automatically.', error);
+      } finally {
+        polling = false;
       }
     };
     const interval = window.setInterval(pollNotifications, 15_000);
@@ -775,7 +862,7 @@ export default function App() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [user, refreshData, browserAlertsReady]);
+  }, [user, refreshTasks, refreshHistory, browserAlertsReady]);
 
   useEffect(() => {
     let active = true;
@@ -823,11 +910,6 @@ export default function App() {
       window.removeEventListener('focus', updatePushSubscription);
     };
   }, [user]);
-
-  const unreadCount = useMemo(
-    () => notifications.filter((notification) => !notification.read_at).length,
-    [notifications],
-  );
 
   useEffect(() => {
     document.title = unreadCount > 0 ? `(${unreadCount}) task_keeper` : 'task_keeper';
@@ -914,11 +996,15 @@ export default function App() {
     if (!window.confirm(`Delete this history entry for "${item.title}"? Its linked notifications will also be deleted. Any active missed task will remain in My tasks.`)) {
       return;
     }
+    const requestUserId = activeUserId.current;
+    refreshGeneration.current += 1;
+    historyGeneration.current += 1;
+    historyLoadInFlight.current = false;
+    setLoadingOlderHistory(false);
     try {
       await api(`/tasks/history/${item.id}`, { method: 'DELETE' });
-      const page = await api('/tasks/history?limit=100&offset=0');
-      setHistory(page.occurrences);
-      setHistoryNextCursor(page.next_cursor);
+      if (activeUserId.current !== requestUserId) return;
+      await refreshData();
       notify('History entry deleted.');
     } catch (error) {
       setPageError(error.message);
@@ -929,9 +1015,16 @@ export default function App() {
     if (!window.confirm('Clear all completed and missed history entries? Active missed tasks will remain in My tasks. Linked notifications and delivery records will also be deleted. This cannot be undone.')) {
       return;
     }
+    const requestUserId = activeUserId.current;
+    refreshGeneration.current += 1;
+    historyGeneration.current += 1;
+    historyLoadInFlight.current = false;
+    setLoadingOlderHistory(false);
     setClearingHistory(true);
     try {
       await api('/tasks/history', { method: 'DELETE' });
+      if (activeUserId.current !== requestUserId) return;
+      historyPageCount.current = 1;
       await refreshData();
       notify('History cleared.');
     } catch (error) {
@@ -943,10 +1036,14 @@ export default function App() {
 
   async function deleteNotification(notification) {
     if (!window.confirm(`Delete the "${notification.title}" notification?`)) return;
+    const requestUserId = activeUserId.current;
+    refreshGeneration.current += 1;
+    notificationGeneration.current += 1;
     try {
       await api(`/notifications/${notification.id}`, { method: 'DELETE' });
-      setNotifications((items) => items.filter((item) => item.id !== notification.id));
+      if (activeUserId.current !== requestUserId) return;
       notificationIds.current.delete(notification.id);
+      await refreshData();
       notify('Notification deleted.');
     } catch (error) {
       setPageError(error.message);
@@ -957,9 +1054,16 @@ export default function App() {
     if (!window.confirm('Clear all notifications and their pending deliveries? This cannot be undone.')) {
       return;
     }
+    const requestUserId = activeUserId.current;
+    refreshGeneration.current += 1;
+    notificationGeneration.current += 1;
+    notificationLoadInFlight.current = false;
+    setLoadingOlderNotifications(false);
     setClearingNotifications(true);
     try {
       await api('/notifications', { method: 'DELETE' });
+      if (activeUserId.current !== requestUserId) return;
+      notificationPageCount.current = 1;
       await refreshData();
       notify('Notifications cleared.');
     } catch (error) {
@@ -1100,11 +1204,12 @@ export default function App() {
 
   async function markRead(notification) {
     if (notification.read_at) return;
+    const requestUserId = activeUserId.current;
+    notificationGeneration.current += 1;
     try {
       await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
-      setNotifications((items) => items.map((item) => item.id === notification.id
-        ? { ...item, read_at: new Date().toISOString() }
-        : item));
+      if (activeUserId.current !== requestUserId) return;
+      await refreshData();
     } catch (error) {
       setPageError(error.message);
     }
@@ -1112,7 +1217,10 @@ export default function App() {
 
   async function loadOlderHistory() {
     if (historyNextCursor === null || historyLoadInFlight.current) return;
-    historyLoadInFlight.current = true;
+    const requestUserId = activeUserId.current;
+    const requestGeneration = ++historyGeneration.current;
+    const request = {};
+    historyLoadInFlight.current = request;
     setLoadingOlderHistory(true);
     try {
       const query = new URLSearchParams({
@@ -1121,13 +1229,50 @@ export default function App() {
         before_id: historyNextCursor.id,
       });
       const page = await api(`/tasks/history?${query}`);
+      if (activeUserId.current !== requestUserId || historyGeneration.current !== requestGeneration) return;
       setHistory((items) => [...items, ...page.occurrences]);
       setHistoryNextCursor(page.next_cursor);
+      historyPageCount.current += 1;
     } catch (error) {
-      setPageError(error.message);
+      if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
+        setPageError(error.message);
+      }
     } finally {
-      historyLoadInFlight.current = false;
-      setLoadingOlderHistory(false);
+      if (historyLoadInFlight.current === request) {
+        historyLoadInFlight.current = false;
+        setLoadingOlderHistory(false);
+      }
+    }
+  }
+
+  async function loadOlderNotifications() {
+    if (!notificationNextCursor || notificationLoadInFlight.current) return;
+    const requestUserId = activeUserId.current;
+    const requestGeneration = ++notificationGeneration.current;
+    const request = {};
+    notificationLoadInFlight.current = request;
+    setLoadingOlderNotifications(true);
+    try {
+      const query = new URLSearchParams({
+        limit: '100',
+        before_created_at: notificationNextCursor.created_at,
+        before_id: notificationNextCursor.id,
+      });
+      const page = await api(`/notifications?${query}`);
+      if (activeUserId.current !== requestUserId || notificationGeneration.current !== requestGeneration) return;
+      setNotifications((items) => [...items, ...page.notifications]);
+      setNotificationNextCursor(page.next_cursor);
+      setUnreadCount(page.unread_count);
+      notificationPageCount.current += 1;
+    } catch (error) {
+      if (activeUserId.current === requestUserId && notificationGeneration.current === requestGeneration) {
+        setPageError(error.message);
+      }
+    } finally {
+      if (notificationLoadInFlight.current === request) {
+        notificationLoadInFlight.current = false;
+        setLoadingOlderNotifications(false);
+      }
     }
   }
 
@@ -1165,12 +1310,14 @@ export default function App() {
       setHistory([]);
       setHistoryNextCursor(null);
       setNotifications([]);
+      setUnreadCount(0);
+      setNotificationNextCursor(null);
       setSettings(null);
+      setModalTask(undefined);
       setPageError('');
       setShowArchived(false);
       setLoadingArchived(false);
       setTab('tasks');
-      notificationIds.current.clear();
     } catch (error) {
       setPageError(error.message);
     }
@@ -1389,36 +1536,47 @@ export default function App() {
               )}
             </div>
             {notifications.length ? (
-              <div className="notification-list">
-                {notifications.map((notification) => (
-                  <article
-                    key={notification.id}
-                    className={`notification-item ${notification.read_at ? '' : 'notification-unread'}`}
-                  >
-                    <button
-                      className="notification-content"
-                      onClick={() => markRead(notification)}
-                      aria-label={notification.read_at ? notification.title : `Mark ${notification.title} as read`}
-                      disabled={Boolean(notification.read_at)}
+              <>
+                <div className="notification-list">
+                  {notifications.map((notification) => (
+                    <article
+                      key={notification.id}
+                      className={`notification-item ${notification.read_at ? '' : 'notification-unread'}`}
                     >
-                      <span className="notification-indicator" />
-                      <span className="notification-copy">
-                        <strong>{notification.title}</strong>
-                        <span>{notification.body}</span>
-                        <small>{notificationDateFormatter.format(new Date(notification.created_at))}</small>
-                      </span>
-                      {!notification.read_at && <span className="unread-label">New</span>}
-                    </button>
+                      <button
+                        className="notification-content"
+                        onClick={() => markRead(notification)}
+                        aria-label={notification.read_at ? notification.title : `Mark ${notification.title} as read`}
+                        disabled={Boolean(notification.read_at)}
+                      >
+                        <span className="notification-indicator" />
+                        <span className="notification-copy">
+                          <strong>{notification.title}</strong>
+                          <span>{notification.body}</span>
+                          <small>{notificationDateFormatter.format(new Date(notification.created_at))}</small>
+                        </span>
+                        {!notification.read_at && <span className="unread-label">New</span>}
+                      </button>
+                      <button
+                        className="quiet-button danger-button notification-delete"
+                        aria-label={`Delete notification: ${notification.title}`}
+                        onClick={() => deleteNotification(notification)}
+                      >
+                        Delete
+                      </button>
+                    </article>
+                  ))}
+                </div>
+                {notificationNextCursor !== null && (
                     <button
-                      className="quiet-button danger-button notification-delete"
-                      aria-label={`Delete notification: ${notification.title}`}
-                      onClick={() => deleteNotification(notification)}
+                      className="secondary-button load-more"
+                      onClick={loadOlderNotifications}
+                      disabled={loadingOlderNotifications}
                     >
-                      Delete
+                      {loadingOlderNotifications ? 'Loading older notifications…' : 'Load older notifications'}
                     </button>
-                  </article>
-                ))}
-              </div>
+                )}
+              </>
             ) : <div className="empty-state"><h2>All quiet for now</h2><p>Your reminders and schedule notices will show up here.</p></div>}
           </div>
         )}
