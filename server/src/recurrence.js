@@ -89,11 +89,18 @@ function toUtcInstant(date, dueTime, timeZone) {
   const [hour, minute] = dueTime.split(':').map(Number);
   const target = Date.UTC(year, month - 1, day, hour, minute);
   let candidate = new Date(target);
-  const seen = new Set();
+  const seen = new Map();
+  const candidates = [];
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    if (seen.has(candidate.getTime())) return candidate;
-    seen.add(candidate.getTime());
+    if (seen.has(candidate.getTime())) {
+      const shiftedForward = candidates.slice(seen.get(candidate.getTime()))
+        .filter((entry) => entry.represented > target)
+        .sort((left, right) => left.represented - right.represented)[0];
+      if (shiftedForward) return shiftedForward.candidate;
+      break;
+    }
+    seen.set(candidate.getTime(), candidates.length);
 
     const actual = localDateTimeParts(candidate, timeZone);
     const represented = Date.UTC(
@@ -106,6 +113,7 @@ function toUtcInstant(date, dueTime, timeZone) {
     );
     const difference = target - represented;
     if (difference === 0) return candidate;
+    candidates.push({ candidate, represented });
     candidate = new Date(candidate.getTime() + difference);
   }
 
@@ -149,10 +157,17 @@ function followingOccurrence(config, previousDueAt) {
     return candidateForDate(config, addDays(previousDate, daysUntil));
   }
   if (config.frequency === 'monthly') {
+    const current = monthlyDue(config, previous.year, previous.month);
+    if (current.dueAt > previousDueAt) return current;
     const next = addMonths(previous.year, previous.month, 1);
     return monthlyDue(config, next.year, next.month);
   }
 
+  const current = dueForDate(
+    config,
+    dateString({ year: previous.year, month: config.yearlyMonth, day: config.yearlyDay }),
+  );
+  if (current.dueAt > previousDueAt) return current;
   const year = addYears(previous.year, 1);
   return dueForDate(
     config,
