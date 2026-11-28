@@ -16,7 +16,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
 endobj
 6 0 obj
-<< /Length 2737 >>
+<< /Length 2735 >>
 stream
 q 0.1 0.24 0.2 rg 0 0 612 792 re f Q
 q 0.22 0.49 0.47 rg 0 0 9 792 re f Q
@@ -27,7 +27,7 @@ BT /F2 39 Tf 1 1 1 rg 1 0 0 1 42 637 Tm (Architecture) Tj ET
 BT /F2 39 Tf 1 1 1 rg 1 0 0 1 42 593 Tm (& dependencies) Tj ET
 BT /F1 12 Tf 0.84 0.89 0.86 rg 1 0 0 1 42 562 Tm (A current system guide to the recurring-task app: how the browser, API,) Tj ET
 BT /F1 12 Tf 0.84 0.89 0.86 rg 1 0 0 1 42 544 Tm (MongoDB, Redis, scheduler, and notification channels fit together.) Tj ET
-BT /F2 8.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 499.5 Tm (SYSTEM GUIDE  /  UPDATED 2026-11-14) Tj ET
+BT /F2 8.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 499.5 Tm (SYSTEM GUIDE  /  UPDATED 2026-11-28) Tj ET
 BT /F2 8 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 437 Tm (THE APPLICATION AT A GLANCE) Tj ET
 q 0.27 0.41 0.36 RG 0.7 w 42 339 148 79 re S Q
 q 0.14 0.28 0.24 rg 42 339 148 79 re f Q
@@ -56,11 +56,11 @@ BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 56 260.5 Tm (cache.) Tj ET
 q 0.27 0.41 0.36 RG 0.7 w 303 244 267 70 re S Q
 q 0.14 0.28 0.24 rg 303 244 267 70 re f Q
 BT /F2 8 Tf 0.69 0.76 0.89 rg 1 0 0 1 317 291 Tm (BACKGROUND WORK) Tj ET
-BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 272.5 Tm (A leased 15-second scheduler creates occurrences and) Tj ET
-BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 260.5 Tm (delivers reminders.) Tj ET
+BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 272.5 Tm (A leased scheduler creates reminders; a separate worker) Tj ET
+BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 260.5 Tm (delivers them.) Tj ET
 q 0.27 0.41 0.36 RG 0.7 w 42 82 m 570 82 l S Q
 BT /F2 7.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 58.5 Tm (PERSONAL RECURRING TASKS  /  DESIGN, DATA, API, OPERATIONS) Tj ET
-BT /F1 7 Tf 0.61 0.71 0.66 rg 1 0 0 1 503 59 Tm (EDITION 2026-11-14) Tj ET
+BT /F1 7 Tf 0.61 0.71 0.66 rg 1 0 0 1 503 59 Tm (EDITION 2026-11-28) Tj ET
 endstream
 endobj
 7 0 obj
@@ -74,7 +74,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-14) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-28) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (2 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Architecture & request flow) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (A single Node.js API serves authenticated JSON routes and owns the scheduler; the React client calls it through) Tj ET
@@ -158,7 +158,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-14) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-28) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (3 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Data model & task lifecycle) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (MongoDB documents use UUID string IDs and camelCase fields. API responses map fields to the client contract; task) Tj ET
@@ -230,14 +230,14 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
 endobj
 12 0 obj
-<< /Length 6077 >>
+<< /Length 6136 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-14) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-28) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (4 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (API surface & scheduler) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (All routes are under /api. Authentication uses the task_keeper_session cookie; task and notification data is scoped) Tj ET
@@ -282,7 +282,8 @@ q 0.86 0.89 0.87 RG 0.45 w 42 474.8 m 568 474.8 l S Q
 BT /F2 7.4 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 490.8 Tm (Notifications) Tj ET
 BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 147 490.8 Tm (GET/DELETE /notifications; PATCH|DELETE) Tj ET
 BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 147 481.6 Tm (/notifications/:id) Tj ET
-BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 490.8 Tm (Read, delete, or clear in-app notices and delivery records.) Tj ET
+BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 490.8 Tm (Page, read, delete, or clear in-app notices and delivery) Tj ET
+BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 481.6 Tm (records.) Tj ET
 q 1 1 1 rg 42 446.4 526 28.4 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 446.4 m 568 446.4 l S Q
 BT /F2 7.4 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 462.4 Tm (Settings) Tj ET
@@ -296,16 +297,16 @@ BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 394.4 Tm (1) Tj ET
 BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 397.6 Tm (Fill a rolling seven-day occurrence horizon for active schedules.) Tj ET
 q 0.22 0.49 0.47 rg 42 339.4 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 349.4 Tm (2) Tj ET
-BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 352.6 Tm (Mark due occurrences missed and create the initial reminder.) Tj ET
+BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 352.6 Tm (Reconcile expiry at the end of each occurrence's local due day and advance the task.) Tj ET
 q 0.22 0.49 0.47 rg 42 294.4 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 304.4 Tm (3) Tj ET
-BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 307.6 Tm (Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.) Tj ET
+BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 307.6 Tm (Mark due occurrences missed and create the initial reminder.) Tj ET
 q 0.22 0.49 0.47 rg 42 249.4 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 259.4 Tm (4) Tj ET
-BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 262.6 Tm (Reconcile expiry at the end of each occurrence's local due day and advance the task.) Tj ET
+BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 262.6 Tm (Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.) Tj ET
 q 0.22 0.49 0.47 rg 42 204.4 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 214.4 Tm (5) Tj ET
-BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 217.6 Tm (Claim email/push outbox rows, deliver, and record success or retry state.) Tj ET
+BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 217.6 Tm (An independent worker claims and delivers email/push outbox rows.) Tj ET
 q 0.9 0.84 0.76 RG 0.7 w 42 108.4 528 61 re S Q
 q 0.97 0.95 0.91 rg 42 108.4 528 61 re f Q
 BT /F2 7.7 Tf 0.68 0.47 0.26 rg 1 0 0 1 55 150.7 Tm (DELIVERY SAFETY) Tj ET
@@ -324,7 +325,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-14) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-28) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (5 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Dependencies & toolchain) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (The project is JavaScript-only and uses npm workspaces. This table is generated from the current package) Tj ET
@@ -462,7 +463,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-14) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-11-28) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (6 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Configuration, security & operations) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets in the private environment and use) Tj ET
@@ -535,7 +536,7 @@ BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 253.6 Tm (Development servers bind al
 BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 242.9 Tm (otherwise.) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 81 m 570 81 l S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 62 Tm (BUILD  npm run build     TEST  npm test     DOCS  npm run docs:pdf) Tj ET
-BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-11-14) Tj ET
+BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-11-28) Tj ET
 endstream
 endobj
 xref
@@ -547,18 +548,18 @@ xref
 0000000224 00000 n 
 0000000299 00000 n 
 0000000435 00000 n 
-0000003223 00000 n 
-0000003359 00000 n 
-0000008950 00000 n 
-0000009087 00000 n 
-0000014451 00000 n 
-0000014589 00000 n 
-0000020718 00000 n 
-0000020856 00000 n 
-0000029945 00000 n 
-0000030083 00000 n 
+0000003221 00000 n 
+0000003357 00000 n 
+0000008948 00000 n 
+0000009085 00000 n 
+0000014449 00000 n 
+0000014587 00000 n 
+0000020775 00000 n 
+0000020913 00000 n 
+0000030002 00000 n 
+0000030140 00000 n 
 trailer
 << /Size 17 /Root 1 0 R >>
 startxref
-35932
+35989
 %%EOF
