@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  advanceExpiredTask,
   buildReminderNotification,
+  expireMissedOccurrences,
+  loadReminderCandidates,
   loadOccurrencesForExpiry,
   missedOccurrenceReminderEligible,
   processClaimedDelivery,
+  startScheduler,
+  stopScheduler,
 } from '../src/scheduler.js';
 
 const task = {
@@ -115,13 +120,167 @@ test('expiry batches prioritize rows already past their stored expiry', async ()
 
   const result = await loadOccurrencesForExpiry(occurrences, now);
 
-  assert.deepEqual(result, [...expired, ...needingRecheck]);
+  assert.deepEqual(result.occurrences, [...expired, ...needingRecheck]);
   assert.deepEqual(queries[0].filter.missedExpiresAt, { $lte: now });
   assert.deepEqual(queries[1].filter.$or, [
     { missedExpiresAt: null },
     { missedExpiresAt: { $gt: now } },
   ]);
   assert.equal(queries[1].limit, 99);
+});
+
+test('expiry rechecks advance past a full batch of active occurrences', async () => {
+  const now = new Date('2026-11-12T05:00:00.000Z');
+  const dueAt = new Date('2026-11-11T12:00:00.000Z');
+  const active = Array.from({ length: 100 }, (_, index) => ({
+    _id: String(index).padStart(3, '0'), dueAt,
+  }));
+  const stale = { _id: 'stale', dueAt: new Date('2026-11-11T13:00:00.000Z') };
+  const occurrences = {
+    find(filter) {
+      return {
+        sort() { return this; },
+        limit(count) { this.count = count; return this; },
+        async toArray() {
+          if (filter.missedExpiresAt) return [];
+          return (filter.$and ? [stale] : [...active, stale]).slice(0, this.count);
+        },
+      };
+    },
+  };
+  const first = await loadOccurrencesForExpiry(occurrences, now);
+  const second = await loadOccurrencesForExpiry(occurrences, now, first.recheckCursor);
+
+  assert.equal(first.occurrences.length, 100);
+  assert.deepEqual(second.occurrences, [stale]);
+  assert.equal(second.recheckCursor, null);
+});
+
+test('archived tasks are filtered before reminder batch limits', async () => {
+  let pipeline;
+  const occurrences = {
+    aggregate(stages) {
+      pipeline = stages;
+      return { toArray: async () => [{ _id: 'active' }] };
+    },
+  };
+  assert.deepEqual(await loadReminderCandidates(occurrences, { status: 'pending' }, { dueAt: 1 }), [
+    { _id: 'active' },
+  ]);
+  const activeFilter = pipeline.findIndex((stage) => stage.$match?.['activeTask.0']);
+  const limit = pipeline.findIndex((stage) => stage.$limit);
+  assert.ok(activeFilter >= 0 && activeFilter < limit);
+  assert.equal(pipeline.find((stage) => stage.$lookup).$lookup.pipeline[0].$match.archived, false);
+});
+
+test('expiry does not recreate a completed or previously generated next occurrence', async () => {
+  const dueAt = new Date('2026-11-11T09:00:00.000Z');
+  const nextDueAt = new Date('2026-11-12T09:00:00.000Z');
+  const afterNext = new Date('2026-11-13T09:00:00.000Z');
+  const schedule = {
+    _id: 'task-1', userId: 'user-1', frequency: 'daily', timezone: 'UTC', dueTime: '09:00',
+  };
+  const session = { id: 'transaction' };
+  const calls = [];
+  let completed = null;
+  const database = {
+    collection(name) {
+      if (name === 'occurrences') {
+        return { findOne: async (filter, options) => {
+          calls.push(['find', filter, options]);
+          return completed;
+        } };
+      }
+      return { updateOne: async (...args) => calls.push(['update', ...args]) };
+    },
+  };
+  const options = {
+    insert: async (_task, date) => {
+      calls.push(['insert', date]);
+      return { occurrence: { _id: 'new' }, created: true };
+    },
+    insertAdjustment: async () => calls.push(['adjustment']),
+  };
+  const now = new Date('2026-11-14T00:00:00.000Z');
+
+  await advanceExpiredTask(database, { ...schedule, nextDueAt: afterNext }, { dueAt }, now, session, options);
+  assert.deepEqual(calls, [], 'a generated slot must not be recreated even if its history was deleted');
+
+  completed = { _id: 'completed-next' };
+  await advanceExpiredTask(database, { ...schedule, nextDueAt }, { dueAt }, now, session, options);
+  assert.equal(calls.some(([kind]) => kind === 'insert'), false);
+  assert.deepEqual(calls[0][1], {
+    taskId: 'task-1', userId: 'user-1', dueAt: nextDueAt, status: 'completed',
+  });
+  assert.equal(calls[1][2].$max.nextDueAt.toISOString(), afterNext.toISOString());
+
+  calls.length = 0;
+  completed = null;
+  await advanceExpiredTask(database, { ...schedule, nextDueAt }, { dueAt }, now, session, options);
+  assert.equal(calls.filter(([kind]) => kind === 'insert').length, 1);
+  assert.equal(calls.find(([kind]) => kind === 'insert')[1].toISOString(), nextDueAt.toISOString());
+  assert.equal(calls.find(([kind]) => kind === 'update')[2].$max.nextDueAt.toISOString(), afterNext.toISOString());
+});
+
+test('a failed expiry batch retries before advancing its recheck cursor', async () => {
+  await stopScheduler();
+  const now = new Date('2026-12-01T11:00:00.000Z');
+  const validExpiry = new Date('2026-12-01T12:00:00.000Z');
+  const futureExpiry = new Date('2026-12-02T00:00:00.000Z');
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    _id: String(index).padStart(3, '0'),
+    taskId: index === 1 ? 'expired-task' : 'active-task',
+    userId: 'user-1',
+    status: 'missed',
+    dueAt: new Date(index === 0 ? '2026-12-01T00:00:00.000Z' : '2026-12-01T02:00:00.000Z'),
+    missedExpiresAt: index === 1 ? futureExpiry : validExpiry,
+  }));
+  const recheckFilters = [];
+  let fail = true;
+  const occurrences = {
+    find(filter) {
+      return {
+        sort() { return this; },
+        limit() { return this; },
+        async toArray() {
+          if (filter.missedExpiresAt) return [];
+          recheckFilters.push(filter);
+          return filter.$and ? [] : rows;
+        },
+      };
+    },
+    async updateOne(filter) {
+      if (filter._id === '001' && fail) {
+        fail = false;
+        throw new Error('transaction failed');
+      }
+      return { modifiedCount: 1 };
+    },
+  };
+  const database = {
+    collection(name) {
+      if (name === 'occurrences') return occurrences;
+      return {
+        findOne: async ({ _id }) => ({
+          _id,
+          userId: 'user-1',
+          archived: true,
+          frequency: 'daily',
+          dueTime: '09:00',
+          timezone: _id === 'expired-task' ? 'Pacific/Kiritimati' : 'Etc/GMT+12',
+        }),
+      };
+    },
+  };
+  const options = { database, now, transaction: async (callback) => callback({}) };
+  try {
+    await assert.rejects(expireMissedOccurrences(new Set(), options), /transaction failed/);
+    await expireMissedOccurrences(new Set(), options);
+    assert.equal(recheckFilters.length, 2);
+    assert.equal(recheckFilters[1].$and, undefined);
+  } finally {
+    await stopScheduler();
+  }
 });
 
 test('a claimed delivery is removed when its notification no longer exists', async () => {
@@ -203,4 +362,57 @@ test('a delivery skipped as stale is marked cancelled instead of sent', async ()
   });
 
   assert.equal(updates[0][1].$set.status, 'cancelled');
+});
+
+test('delivery completion only updates the claim that performed the send', async () => {
+  const updates = [];
+  await processClaimedDelivery({
+    _id: 'delivery-1',
+    claimId: 'claim-1',
+    notificationId: 'notification-1',
+    attempts: 1,
+    channel: 'email',
+  }, {
+    database: {
+      collection: () => ({ findOne: async () => ({ _id: 'notification-1' }) }),
+    },
+    collection: { updateOne: async (...args) => updates.push(args) },
+    send: async () => true,
+  });
+
+  assert.deepEqual(updates[0][0], { _id: 'delivery-1', status: 'sending', claimId: 'claim-1' });
+});
+
+test('slow delivery does not block scheduling and shutdown waits for delivery', async () => {
+  let releaseDelivery;
+  const delivery = new Promise((resolve) => { releaseDelivery = resolve; });
+  let resolveTicks;
+  const twoTicks = new Promise((resolve) => { resolveTicks = resolve; });
+  let timeout;
+  const watchdog = new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(new Error('Scheduler did not tick')), 2000);
+  });
+  let ticks = 0;
+  startScheduler({
+    runTick: async () => {
+      ticks += 1;
+      if (ticks === 2) resolveTicks();
+    },
+    runDelivery: () => delivery,
+    tickIntervalMs: 10,
+  });
+  try {
+    await Promise.race([twoTicks, watchdog]);
+    let stopped = false;
+    const stopping = stopScheduler().then(() => { stopped = true; });
+    await Promise.resolve();
+    assert.equal(stopped, false);
+    releaseDelivery();
+    await stopping;
+    assert.equal(stopped, true);
+  } finally {
+    clearTimeout(timeout);
+    releaseDelivery();
+    await stopScheduler();
+  }
 });
