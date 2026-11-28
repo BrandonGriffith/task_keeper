@@ -63,7 +63,7 @@ Additional scheduling behavior:
 - Server validation checks required recurrence fields, title and notes length, due-time format, timezone identifiers, and valid yearly calendar dates.
 - Monthly dates unavailable in a particular month are clamped to that month's final day. For example, a task scheduled on the 31st occurs on February's final day. The app records the adjustment and creates a schedule-adjustment notification.
 - February 29 is excluded from yearly schedules.
-- Recurrences are calculated in the schedule's IANA timezone so the local due hour remains stable across daylight-saving transitions. If a scheduled local time falls in a spring-forward gap, it shifts forward by the gap (for example, 02:30 becomes 03:30).
+- Recurrences are calculated in the schedule's IANA timezone so the local due hour remains stable across daylight-saving transitions. If a scheduled local time falls in a clock gap, it shifts forward by the gap (for example, 02:30 becomes 03:30), including a skipped calendar date.
 - Users can create, edit, complete, snooze, archive, and restore tasks.
 - Editing a task supersedes already-due open occurrences, clears their snoozes, and replaces future occurrences for the old schedule while preserving completed history.
 - Archiving hides a task from the active list without deleting its occurrences or history, and cancels undelivered reminder deliveries for its open occurrences. Archived tasks can be permanently deleted, along with their occurrences, linked notifications, and delivery records.
@@ -76,7 +76,7 @@ A task is the recurring schedule; an occurrence is one scheduled instance. Occur
 - New occurrences start as `pending`.
 - When a due time passes without completion or an active snooze, the scheduler marks the occurrence `missed`, records `missedAt`, and creates a reminder. A pending occurrence already snoozed is skipped until the snooze expires.
 - Open missed occurrences generate another reminder every 10 minutes from the last reminder. Snoozing pauses repeats until the snooze expires; the snooze-expiry reminder restarts the interval. The scheduler checks every 15 seconds, so reminders can arrive just after the 10-minute boundary. Completing the occurrence stops reminders.
-- A missed occurrence remains in history and its notifications remain available, but it stops blocking the active task and repeat reminders when its own local due day ends. The scheduler recalculates the boundary from the task's current schedule and timezone, correcting missing or stale persisted expiries before superseding; this also protects restart recovery from outdated timestamps.
+- A missed occurrence remains in history and its notifications remain available, but it stops blocking the active task and repeat reminders when its own local due day ends. The scheduler recalculates the boundary from the task's current schedule and timezone, correcting missing or stale persisted expiries before superseding; this also protects restart recovery from outdated timestamps. Backlog recovery does not recreate later occurrences that were already generated or completed, including entries removed from history.
 - Pending or missed occurrences can be completed on or after their due day in the occurrence's timezone, but not early. Completing an occurrence advances the task to its next open occurrence.
 - Each snooze click adds 30 minutes to the later of the existing snooze deadline or the current time. The task card shows the updated deadline, and the scheduler creates a follow-up reminder when it arrives.
 - History shows each recorded snooze time and the completion time for completed occurrences. Snooze times are recorded from the change that introduced this field onward; older occurrences have no snooze event times to display.
@@ -89,7 +89,7 @@ A task is the recurring schedule; an occurrence is one scheduled instance. Occur
 
 The application supports three notification channels:
 
-1. **In-app and foreground browser alerts:** Durable notification documents are stored in MongoDB and displayed in the Notifications view. While signed in, the browser checks for new notifications every 15 seconds and refreshes the task list when one arrives. The browser tab title shows the current unread notification count. After the user grants browser notification permission, due-task reminders appear as native browser alerts while task_keeper is open. If alerts have not been enabled, a toast appears while the app tab is visible. Foreground alerts use the service worker and require In-app reminders to be enabled; they do not require VAPID configuration. Foreground and background alerts use the same notification tag so overlapping delivery replaces the existing alert instead of showing a duplicate.
+1. **In-app and foreground browser alerts:** Durable notification documents are stored in MongoDB and displayed in the paginated Notifications view. While signed in, the browser checks for new notifications and refreshes tasks and history every 15 seconds, including when in-app reminders are disabled. The browser tab title shows the total unread notification count. After the user grants browser notification permission, due-task reminders appear as native browser alerts while task_keeper is open. If alerts have not been enabled, a toast appears while the app tab is visible. Foreground alerts use the service worker and require In-app reminders to be enabled; they do not require VAPID configuration. Foreground and background alerts use the same notification tag so overlapping delivery replaces the existing alert instead of showing a duplicate.
 2. **Email:** Optional delivery through SMTP using Nodemailer.
 3. **Background browser push:** Optional Web Push delivery using VAPID, the browser Push API, and a service worker. The Reminders panel manages the account preference and current browser subscription. Signing out removes that browser's subscription from the account and unsubscribes it locally. This can deliver while the app tab is closed.
 
@@ -112,6 +112,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   ├── src/
 │   │   ├── api.js
 │   │   ├── App.jsx
+│   │   ├── feeds.js
 │   │   ├── main.jsx
 │   │   └── styles.css
 │   ├── index.html
@@ -162,6 +163,7 @@ The root package uses npm workspaces to coordinate the client and server:
 ### Client
 
 - `client/src/App.jsx` implements account forms, task creation/editing, active/archived lists, task actions, history, notifications, and reminder settings, including foreground browser alerts and background push subscription management. Email remains a server-side integration without UI controls.
+- `client/src/feeds.js` loads cursor-paginated history and notification pages, including unread notifications used by foreground alerts.
 - `client/src/api.js` is the same-origin JSON API helper; it includes session cookies and normalizes network and server errors for the UI.
 - `client/src/main.jsx` mounts React.
 - `client/src/push.js` converts the server's base64url VAPID key for the browser Push API; `client/test/` covers the conversion.
@@ -265,7 +267,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/notifications` | Lists the most recent 100 in-app notifications |
+| `GET` | `/api/notifications?limit=100&before_created_at=...&before_id=...&unread_only=true` | Lists in-app notifications with an optional stable cursor and unread filter; limit is 1–200. Returns `next_cursor` and the total `unread_count` |
 | `DELETE` | `/api/notifications` | Clears all in-app notifications and their associated delivery records |
 | `PATCH` | `/api/notifications/:id/read` | Marks a notification as read |
 | `DELETE` | `/api/notifications/:id` | Deletes a notification and its associated delivery records |
@@ -276,7 +278,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 
 ## Background scheduler
 
-The API process runs the reminder scheduler; it does not need a separate worker. It runs once at startup and then every 15 seconds. A MongoDB lease in `schedulerLocks` prevents concurrent scheduler ticks across API instances; the lease is refreshed while a tick is running and released when the tick finishes.
+The API process runs the reminder scheduler and delivery worker; neither needs a separate process. Each runs once at startup and then every 15 seconds. A MongoDB lease in `schedulerLocks` prevents concurrent scheduler ticks across API instances; the lease is refreshed while a tick is running and released when the tick finishes. Delivery claims are coordinated separately, so a slow provider does not block scheduling.
 
 Each scheduler tick:
 
@@ -284,7 +286,8 @@ Each scheduler tick:
 2. Marks due, unnotified occurrences as missed and creates reminders plus delivery records for enabled external channels.
 3. Creates a reminder when a snooze expires. If the occurrence remains missed and open, it gets another reminder every 10 minutes; snoozing pauses that interval and expiry starts it over.
 4. Supersedes a missed occurrence when its own local due day ends and ensures that the next scheduled occurrence exists. The missed history entry and its notifications remain, but the old occurrence no longer blocks the current task or receives repeat reminders. Before superseding, the scheduler reconciles missing or stale expiry timestamps against the task's current schedule and timezone.
-5. Claims eligible email/push delivery records, dispatches them, and records success or retry state.
+
+The independent delivery worker claims eligible email/push records atomically, dispatches them, and records success or retry state. Active claims are renewed while delivery is in progress and an individual claim ID prevents an old worker from updating a reclaimed delivery.
 
 The API process must remain running for scheduler reminders to be processed. When the app is open and signed in, the browser checks for in-app reminders every 15 seconds. Email and push delivery requires the corresponding server configuration and enabled user preference. Unique task/occurrence and notification/delivery indexes protect their respective records; reminder creation is coordinated by the scheduler lease. Local deployments need replica-set mode for transactions; MongoDB Atlas clusters provide replica-set transaction support.
 
