@@ -7,7 +7,7 @@ export function applicationServerKeyFromBase64Url(value) {
 
 export async function removeCurrentPushSubscription(serviceWorkerContainer, removeSubscription) {
   const registration = await serviceWorkerContainer.getRegistration();
-  const subscription = await registration?.pushManager.getSubscription();
+  const subscription = await registration?.pushManager?.getSubscription();
   if (!subscription) return false;
 
   await removeSubscription(subscription.endpoint);
