@@ -39,6 +39,33 @@ test('a nonexistent spring-forward due time shifts forward by the DST gap', () =
   assert.equal(occurrence.dueAt.toISOString(), '2026-03-08T07:30:00.000Z');
 });
 
+test('a skipped local calendar date shifts forward and daily recurrence advances', () => {
+  const task = { frequency: 'daily', timezone: 'Pacific/Apia', dueTime: '12:00' };
+  const next = nextOccurrence(task, '2011-12-29T22:00:00.000Z');
+
+  assert.equal(next.dueAt.toISOString(), '2011-12-30T22:00:00.000Z');
+  assert.equal(nextOccurrence(task, next.dueAt).dueAt.toISOString(), '2011-12-31T22:00:00.000Z');
+  assert.equal(
+    missedOccurrenceExpiresAt(task, '2011-12-29T22:00:00.000Z').toISOString(),
+    '2011-12-30T10:00:00.000Z',
+  );
+});
+
+test('monthly and yearly schedules advance after a skipped date crosses a month or year', () => {
+  const monthly = {
+    frequency: 'monthly', timezone: 'Pacific/Kiritimati', dueTime: '12:00', monthlyDay: 31,
+  };
+  const yearly = {
+    frequency: 'yearly', timezone: 'Pacific/Kiritimati', dueTime: '12:00', yearlyMonth: 12, yearlyDay: 31,
+  };
+  const shiftedMonthly = nextOccurrence(monthly, '1994-11-30T22:00:00.000Z');
+  const shiftedYearly = nextOccurrence(yearly, '1993-12-31T22:00:00.000Z');
+  assert.equal(shiftedMonthly.dueAt.toISOString(), '1994-12-31T22:00:00.000Z');
+  assert.equal(shiftedYearly.dueAt.toISOString(), '1994-12-31T22:00:00.000Z');
+  assert.equal(nextOccurrence(monthly, shiftedMonthly.dueAt).dueAt.toISOString(), '1995-01-30T22:00:00.000Z');
+  assert.equal(nextOccurrence(yearly, shiftedYearly.dueAt).dueAt.toISOString(), '1995-12-30T22:00:00.000Z');
+});
+
 test('a daily missed occurrence expires at midnight in its schedule timezone', () => {
   const task = {
     frequency: 'daily',
