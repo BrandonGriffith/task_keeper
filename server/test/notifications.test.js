@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpError } from '../src/errors.js';
-import { isTrustedPushEndpoint, upsertPushSubscription } from '../src/notifications.js';
+import { isTrustedPushEndpoint, loadNotificationPage, upsertPushSubscription } from '../src/notifications.js';
 
 const subscription = {
   endpoint: 'https://fcm.googleapis.com/fcm/send/subscription-token',
@@ -48,4 +48,48 @@ test('push subscription endpoints must use an allowed secure notification host',
   assert.equal(isTrustedPushEndpoint('http://fcm.googleapis.com/fcm/send/token'), false);
   assert.equal(isTrustedPushEndpoint('https://fcm.googleapis.com.attacker.example/token'), false);
   assert.equal(isTrustedPushEndpoint('https://127.0.0.1/token'), false);
+});
+
+test('notification pages retain a stable cursor and count unread entries beyond the page', async () => {
+  const createdAt = new Date('2026-11-28T12:00:00Z');
+  const rows = ['c', 'b', 'a'].map((_id) => ({
+    _id, userId: 'user', createdAt, readAt: null, title: _id, kind: 'reminder',
+  }));
+  let filter;
+  const database = {
+    collection(name) {
+      if (name === 'users') return { findOne: async () => ({}) };
+      return {
+        find(value) {
+          filter = value;
+          return {
+            sort() { return this; },
+            limit(count) { this.count = count; return this; },
+            async toArray() {
+              return rows.filter((row) => !value.$or || row._id < value.$or[1]._id.$lt)
+                .slice(0, this.count);
+            },
+          };
+        },
+        countDocuments: async (value) => {
+          assert.deepEqual(value, { userId: 'user', readAt: null });
+          return 3;
+        },
+      };
+    },
+  };
+  const first = await loadNotificationPage(database, 'user', { limit: 2, unreadOnly: false });
+  assert.deepEqual(first.notifications.map((row) => row.id), ['c', 'b']);
+  assert.equal(first.unread_count, 3);
+  assert.deepEqual(first.next_cursor, { created_at: createdAt, id: 'b' });
+  const second = await loadNotificationPage(database, 'user', {
+    limit: 2, cursor: { createdAt, id: 'b' }, unreadOnly: true,
+  });
+  assert.deepEqual(second.notifications.map((row) => row.id), ['a']);
+  assert.equal(second.next_cursor, null);
+  assert.deepEqual(filter, {
+    userId: 'user',
+    readAt: null,
+    $or: [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: 'b' } }],
+  });
 });
