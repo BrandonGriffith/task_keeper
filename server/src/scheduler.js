@@ -19,6 +19,9 @@ const occurrenceHorizonMs = 7 * 24 * 60 * 60 * 1000;
 const schedulerLeaseMs = 2 * 60 * 1000;
 let timer;
 let activeTick;
+let deliveryTimer;
+let activeDeliveryTick;
+let expiryRecheckCursor;
 let schedulerStopping = false;
 
 function taskSchedule(task) {
@@ -39,7 +42,7 @@ export function missedOccurrenceReminderEligible(occurrence, task, now = new Dat
   return expiresAt > now;
 }
 
-export async function loadOccurrencesForExpiry(occurrences, now) {
+export async function loadOccurrencesForExpiry(occurrences, now, recheckCursor = null) {
   const active = {
     status: { $in: ['missed', 'pending'] },
     supersededAt: { $exists: false },
@@ -50,16 +53,63 @@ export async function loadOccurrencesForExpiry(occurrences, now) {
     missedExpiresAt: { $lte: now },
   }).sort({ missedExpiresAt: 1, dueAt: 1 }).limit(100).toArray();
   const remaining = 100 - expired.length;
-  if (!remaining) return expired;
+  if (!remaining) return { occurrences: expired, recheckCursor };
 
-  const needingRecheck = await occurrences.find({
+  const recheckFilter = {
     ...active,
     $or: [
       { missedExpiresAt: null },
       { missedExpiresAt: { $gt: now } },
     ],
-  }).sort({ missedExpiresAt: 1, dueAt: 1 }).limit(remaining).toArray();
-  return [...expired, ...needingRecheck];
+  };
+  if (recheckCursor) {
+    recheckFilter.$and = [{
+      $or: [
+        { dueAt: { $gt: recheckCursor.dueAt } },
+        { dueAt: recheckCursor.dueAt, _id: { $gt: recheckCursor.id } },
+      ],
+    }];
+  }
+  const needingRecheck = await occurrences.find(recheckFilter)
+    .sort({ dueAt: 1, _id: 1 }).limit(remaining).toArray();
+  const last = needingRecheck.at(-1);
+  return {
+    occurrences: [...expired, ...needingRecheck],
+    recheckCursor: needingRecheck.length === remaining
+      ? { dueAt: last.dueAt, id: last._id }
+      : null,
+  };
+}
+
+export function loadReminderCandidates(occurrences, filter, sort) {
+  return occurrences.aggregate([
+    { $match: filter },
+    { $sort: sort },
+    {
+      $lookup: {
+        from: 'tasks',
+        let: { taskId: '$taskId', userId: '$userId' },
+        pipeline: [
+          {
+            $match: {
+              archived: false,
+              $expr: {
+                $and: [
+                  { $eq: ['$_id', '$$taskId'] },
+                  { $eq: ['$userId', '$$userId'] },
+                ],
+              },
+            },
+          },
+          { $limit: 1 },
+        ],
+        as: 'activeTask',
+      },
+    },
+    { $match: { 'activeTask.0': { $exists: true } } },
+    { $limit: 100 },
+    { $unset: 'activeTask' },
+  ]).toArray();
 }
 
 async function createUpcomingOccurrences(changedUserIds) {
@@ -246,14 +296,14 @@ async function insertReminder(occurrence, task, user, session, { repeated = fals
 async function createDueReminders(changedUserIds) {
   const database = getDatabase();
   const occurrences = database.collection('occurrences');
-  const due = await occurrences.find({
+  const due = await loadReminderCandidates(occurrences, {
     status: 'pending',
     supersededAt: { $exists: false },
     initialNotifiedAt: null,
     lastReminderAt: null,
     snoozedUntil: null,
     dueAt: { $lte: new Date() },
-  }).sort({ dueAt: 1 }).limit(100).toArray();
+  }, { dueAt: 1 });
 
   for (const occurrence of due) {
     const changed = await withMongoTransaction(async (session) => {
@@ -293,11 +343,11 @@ async function createDueReminders(changedUserIds) {
     if (changed) changedUserIds.add(occurrence.userId);
   }
 
-  const snoozed = await occurrences.find({
+  const snoozed = await loadReminderCandidates(occurrences, {
     status: { $in: ['pending', 'missed'] },
     supersededAt: { $exists: false },
     snoozedUntil: { $lte: new Date() },
-  }).sort({ snoozedUntil: 1 }).limit(100).toArray();
+  }, { snoozedUntil: 1 });
   for (const occurrence of snoozed) {
     const changed = await withMongoTransaction(async (session) => {
       const task = await database.collection('tasks').findOne({
@@ -343,7 +393,7 @@ async function createDueReminders(changedUserIds) {
 
   const now = new Date();
   const repeatBefore = new Date(now.getTime() - missedReminderRepeatMs);
-  const repeatable = await occurrences.find({
+  const repeatable = await loadReminderCandidates(occurrences, {
     status: 'missed',
     supersededAt: { $exists: false },
     snoozedUntil: null,
@@ -355,7 +405,7 @@ async function createDueReminders(changedUserIds) {
         initialNotifiedAt: { $lte: repeatBefore },
       },
     ],
-  }).sort({ lastReminderAt: 1, initialNotifiedAt: 1 }).limit(100).toArray();
+  }, { lastReminderAt: 1, initialNotifiedAt: 1 });
 
   for (const occurrence of repeatable) {
     const changed = await withMongoTransaction(async (session) => {
@@ -391,14 +441,47 @@ async function createDueReminders(changedUserIds) {
   }
 }
 
-async function expireMissedOccurrences(changedUserIds) {
-  const database = getDatabase();
+export async function advanceExpiredTask(database, task, occurrence, now, session, {
+  insert = insertOccurrence,
+  insertAdjustment = insertScheduleAdjustment,
+} = {}) {
+  const next = nextOccurrence(taskSchedule(task), occurrence.dueAt);
+  if (!(task.nextDueAt instanceof Date) || Number.isNaN(task.nextDueAt.getTime())) {
+    throw new Error(`Task ${task._id} has an invalid next occurrence`);
+  }
+  // nextDueAt is the first slot not yet generated, even if its history was deleted.
+  if (next.dueAt < task.nextDueAt) return;
+
+  const completed = await database.collection('occurrences').findOne(
+    { taskId: task._id, userId: task.userId, dueAt: next.dueAt, status: 'completed' },
+    { projection: { _id: 1 }, session },
+  );
+  if (!completed) {
+    const inserted = await insert(task, next.dueAt, next.dateAdjusted, session);
+    await insertAdjustment(task, inserted.occurrence, inserted.created, session);
+  }
+  const afterNext = nextOccurrence(taskSchedule(task), next.dueAt);
+  await database.collection('tasks').updateOne(
+    { _id: task._id, userId: task.userId, archived: false },
+    {
+      $max: { nextDueAt: afterNext.dueAt },
+      $set: { updatedAt: now },
+    },
+    { session },
+  );
+}
+
+export async function expireMissedOccurrences(changedUserIds, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  now = new Date(),
+} = {}) {
   const occurrences = database.collection('occurrences');
-  const now = new Date();
-  const staleOccurrences = await loadOccurrencesForExpiry(occurrences, now);
+  const batch = await loadOccurrencesForExpiry(occurrences, now, expiryRecheckCursor);
+  const staleOccurrences = batch.occurrences;
 
   for (const occurrence of staleOccurrences) {
-    await withMongoTransaction(async (session) => {
+    await transaction(async (session) => {
       const task = await database.collection('tasks').findOne({
         _id: occurrence.taskId,
         userId: occurrence.userId,
@@ -441,27 +524,12 @@ async function expireMissedOccurrences(changedUserIds) {
       if (!expired.modifiedCount) return;
 
       if (task && !task.archived) {
-        const next = nextOccurrence(taskSchedule(task), occurrence.dueAt);
-        const inserted = await insertOccurrence(
-          task,
-          next.dueAt,
-          next.dateAdjusted,
-          session,
-        );
-        await insertScheduleAdjustment(task, inserted.occurrence, inserted.created, session);
-        const afterNext = nextOccurrence(taskSchedule(task), next.dueAt);
-        await database.collection('tasks').updateOne(
-          { _id: task._id, userId: task.userId, archived: false },
-          {
-            $max: { nextDueAt: afterNext.dueAt },
-            $set: { updatedAt: now },
-          },
-          { session },
-        );
+        await advanceExpiredTask(database, task, occurrence, now, session);
       }
       changedUserIds.add(occurrence.userId);
     });
   }
+  expiryRecheckCursor = batch.recheckCursor;
 }
 
 function emailTransport() {
@@ -549,7 +617,7 @@ async function sendDelivery(delivery) {
     },
     markDelivered: async (subscriptionId) => {
       const result = await database.collection('notificationDeliveries').updateOne(
-        { _id: delivery._id, status: 'sending' },
+        deliveryClaimFilter(delivery),
         {
           $addToSet: { deliveredSubscriptionIds: subscriptionId },
           $set: { updatedAt: new Date() },
@@ -562,13 +630,21 @@ async function sendDelivery(delivery) {
   });
 }
 
+function deliveryClaimFilter(delivery) {
+  return {
+    _id: delivery._id,
+    status: 'sending',
+    ...(delivery.claimId ? { claimId: delivery.claimId } : {}),
+  };
+}
+
 async function recordDeliveryFailure(claimed, collection, error, missingConfiguration) {
   const message = error instanceof Error ? error.message : 'Notification delivery failed';
   if (!missingConfiguration) {
     console.error(`Notification delivery ${claimed._id} failed: ${message}`);
   }
   await collection.updateOne(
-    { _id: claimed._id, status: 'sending' },
+    deliveryClaimFilter(claimed),
     buildDeliveryFailureUpdate({
       attempts: claimed.attempts,
       errorMessage: message,
@@ -592,7 +668,7 @@ export async function processClaimedDelivery(
 
   if (!notification) {
     console.error(`Notification delivery ${claimed._id} has no linked notification; removing it`);
-    await collection.deleteOne({ _id: claimed._id, status: 'sending' });
+    await collection.deleteOne(deliveryClaimFilter(claimed));
     return;
   }
 
@@ -604,7 +680,7 @@ export async function processClaimedDelivery(
       notification,
     });
     await collection.updateOne(
-      { _id: claimed._id, status: 'sending' },
+      deliveryClaimFilter(claimed),
       {
         $set: {
           status: delivered === false ? 'cancelled' : 'sent',
@@ -659,12 +735,26 @@ async function processDeliveryOutbox() {
       };
     const claimed = await collection.findOneAndUpdate(
       filter,
-      { $set: { status: 'sending', updatedAt: now }, $inc: { attempts: 1 } },
+      {
+        $set: { status: 'sending', claimId: randomUUID(), updatedAt: new Date() },
+        $inc: { attempts: 1 },
+      },
       { returnDocument: 'after' },
     );
     if (!claimed) continue;
 
-    await processClaimedDelivery(claimed, { database, collection });
+    const heartbeat = setInterval(() => {
+      void collection.updateOne(
+        deliveryClaimFilter(claimed),
+        { $set: { updatedAt: new Date() } },
+      ).catch((error) => console.error('Failed to renew notification delivery claim', error));
+    }, schedulerLeaseMs / 3);
+    heartbeat.unref();
+    try {
+      await processClaimedDelivery(claimed, { database, collection });
+    } finally {
+      clearInterval(heartbeat);
+    }
   }
 }
 
@@ -705,7 +795,6 @@ export async function runSchedulerTick() {
     await createUpcomingOccurrences(changedUserIds);
     await expireMissedOccurrences(changedUserIds);
     await createDueReminders(changedUserIds);
-    await processDeliveryOutbox();
     await Promise.all([...changedUserIds].map((userId) => invalidateUserReadCache(userId)));
     return true;
   } finally {
@@ -717,11 +806,11 @@ export async function runSchedulerTick() {
   }
 }
 
-async function safeTick() {
+async function safeTick(runTick = runSchedulerTick) {
   if (schedulerStopping || activeTick) return;
   activeTick = (async () => {
     try {
-      await runSchedulerTick();
+      await runTick();
     } catch (error) {
       console.error('Reminder scheduler tick failed', error);
     }
@@ -733,17 +822,43 @@ async function safeTick() {
   }
 }
 
-export function startScheduler() {
+async function safeDeliveryTick(runDelivery = processDeliveryOutbox) {
+  if (schedulerStopping || activeDeliveryTick) return;
+  activeDeliveryTick = (async () => {
+    try {
+      await runDelivery();
+    } catch (error) {
+      console.error('Notification delivery tick failed', error);
+    }
+  })();
+  try {
+    await activeDeliveryTick;
+  } finally {
+    activeDeliveryTick = undefined;
+  }
+}
+
+export function startScheduler({
+  runTick = runSchedulerTick,
+  runDelivery = processDeliveryOutbox,
+  tickIntervalMs = intervalMs,
+} = {}) {
   if (timer) return;
   schedulerStopping = false;
-  void safeTick();
-  timer = setInterval(safeTick, intervalMs);
+  void safeTick(runTick);
+  void safeDeliveryTick(runDelivery);
+  timer = setInterval(() => void safeTick(runTick), tickIntervalMs);
+  deliveryTimer = setInterval(() => void safeDeliveryTick(runDelivery), tickIntervalMs);
   timer.unref();
+  deliveryTimer.unref();
 }
 
 export async function stopScheduler() {
   schedulerStopping = true;
   if (timer) clearInterval(timer);
+  if (deliveryTimer) clearInterval(deliveryTimer);
   timer = undefined;
-  await activeTick;
+  deliveryTimer = undefined;
+  await Promise.all([activeTick, activeDeliveryTick]);
+  expiryRecheckCursor = undefined;
 }
