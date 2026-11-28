@@ -251,7 +251,7 @@ function makeCover(updatedDate) {
   });
   page.card(303, 478, 267, 70, { fill: '24483D', stroke: '45685B' });
   page.text(317, 493, 'BACKGROUND WORK', 8, 'bold', 'AFC2E4');
-  page.paragraph(317, 511, 238, 'A leased 15-second scheduler creates occurrences and delivers reminders.', {
+  page.paragraph(317, 511, 238, 'A leased scheduler creates reminders; a separate worker delivers them.', {
     size: 8.5, leading: 12, color: 'D5E4DC',
   });
   page.line(margin, 710, pageWidth - margin, 710, '45685B', 0.7);
@@ -381,7 +381,7 @@ function makeApiSchedulerPage() {
     ['Occurrences', 'POST /tasks/occurrences/:id/complete|snooze', 'Complete only on/after local due day; snooze for 30 minutes.'],
     ['History', 'GET/DELETE /tasks/history[/:id]', 'Offset-paginated history; clear or delete entries and linked records.'],
     ['Archive', 'GET /tasks?archived=true; POST /tasks/:id/restore; DELETE /tasks/:id/permanent', 'Restore or permanently remove archived tasks and related data.'],
-    ['Notifications', 'GET/DELETE /notifications; PATCH|DELETE /notifications/:id', 'Read, delete, or clear in-app notices and delivery records.'],
+    ['Notifications', 'GET/DELETE /notifications; PATCH|DELETE /notifications/:id', 'Page, read, delete, or clear in-app notices and delivery records.'],
     ['Settings', 'GET/PUT /settings/notifications; POST/DELETE /push-subscriptions', 'Manage preferences and account-owned browser subscriptions.'],
   ], { fontSize: 7.4, leading: 9.2, rowPadding: 5 });
 
@@ -390,10 +390,10 @@ function makeApiSchedulerPage() {
   y += 21;
   const steps = [
     ['1', 'Fill a rolling seven-day occurrence horizon for active schedules.'],
-    ['2', 'Mark due occurrences missed and create the initial reminder.'],
-    ['3', 'Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.'],
-    ['4', "Reconcile expiry at the end of each occurrence's local due day and advance the task."],
-    ['5', 'Claim email/push outbox rows, deliver, and record success or retry state.'],
+    ['2', "Reconcile expiry at the end of each occurrence's local due day and advance the task."],
+    ['3', 'Mark due occurrences missed and create the initial reminder.'],
+    ['4', 'Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.'],
+    ['5', 'An independent worker claims and delivers email/push outbox rows.'],
   ];
   steps.forEach(([number, description], index) => {
     const rowY = y + index * 45;
