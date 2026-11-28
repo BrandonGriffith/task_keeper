@@ -56,6 +56,8 @@ export async function connectToDatabase() {
         occurrences.createIndex({ status: 1, snoozedUntil: 1 }),
         occurrences.createIndex({ status: 1, lastReminderAt: 1 }),
         connectingDatabase.collection('notifications').createIndex({ userId: 1, createdAt: -1 }),
+        connectingDatabase.collection('notifications').createIndex({ userId: 1, createdAt: -1, _id: -1 }),
+        connectingDatabase.collection('notifications').createIndex({ userId: 1, readAt: 1, createdAt: -1, _id: -1 }),
         connectingDatabase.collection('notifications').createIndex(
           { occurrenceId: 1, kind: 1 },
           {
