@@ -45,13 +45,20 @@ export async function insertOccurrence(task, dueAt, dateAdjusted, session) {
   }
 }
 
-export async function insertScheduleAdjustment(task, occurrence, created, session) {
+export async function insertScheduleAdjustment(task, occurrence, created, session, options = {}) {
   if (!created || !occurrence.dateAdjusted) return;
+  const database = options.database ?? getDatabase();
+  const sessionOption = session ? { session } : {};
+  const user = await database.collection('users').findOne(
+    { _id: task.userId },
+    { projection: { 'notificationPreferences.inAppEnabled': 1 }, ...sessionOption },
+  );
+  const now = new Date();
   const dateLabel = new Intl.DateTimeFormat('en', {
     timeZone: task.timezone,
     dateStyle: 'long',
   }).format(occurrence.dueAt);
-  await getDatabase().collection('notifications').updateOne(
+  await database.collection('notifications').updateOne(
     { occurrenceId: occurrence._id, kind: 'schedule_adjustment' },
     {
       $setOnInsert: {
@@ -61,10 +68,10 @@ export async function insertScheduleAdjustment(task, occurrence, created, sessio
         kind: 'schedule_adjustment',
         title: 'Monthly task date adjusted',
         body: `“${task.title}” is scheduled for ${dateLabel} because the selected day does not exist in that month.`,
-        readAt: null,
-        createdAt: new Date(),
+        readAt: (user?.notificationPreferences?.inAppEnabled ?? true) ? null : now,
+        createdAt: now,
       },
     },
-    { upsert: true, ...(session ? { session } : {}) },
+    { upsert: true, ...sessionOption },
   );
 }
