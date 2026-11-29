@@ -54,7 +54,7 @@ npm.cmd run dev
 
 If Docker reports permission denied from WSL, run the Compose command with `sudo`. Redis listens on `localhost:6379`; the Compose service stores its data in a named volume and enables append-only persistence. The server defaults `REDIS_URL` to `redis://localhost:6379`, so no `.env` edit is required for local Redis. Redis remains optional at runtime: when it is unavailable, authentication rate limits use process-local memory and cached reads go directly to MongoDB. Set `REDIS_URL=` in `.env` to disable Redis instead of attempting a connection.
 
-The React frontend is served at `http://localhost:5173`. The Express API listens at `http://localhost:3001`, and Vite proxies `/api` requests to it.
+The React frontend is served at `http://localhost:5173`. The Express API listens at `http://localhost:3001`, and Vite proxies `/api` requests to it. `npm run dev` trusts loopback proxies so authentication limits use the client address forwarded by Vite, which replaces incoming forwarding headers. Only trusted processes on the API host should be able to connect via loopback, since they can supply their own forwarded headers.
 
 **WSL performance:** For faster installs and development startup, keep the checkout and its `node_modules` on the WSL Linux filesystem (for example, under `~/projects`) rather than under `/mnt/c`. Accessing many Node.js files across the Windows-mounted filesystem can slow startup. Keep Windows and WSL installs separate; do not share the same `node_modules` between them.
 
@@ -75,7 +75,7 @@ npm.cmd run dev
 
 When `HOST` is unset, the all-interface behavior is preserved.
 
-When clients connect through a reverse proxy, set `TRUST_PROXY` to the proxy's trusted IP address or CIDR range (for example, `TRUST_PROXY=loopback` for a local proxy) so authentication limits use the client IP. Leave it unset for direct connections. Configure the proxy to overwrite forwarded headers, and do not trust networks that include untrusted clients. For multi-instance deployments, update all API instances together when deploying the notification sequence change.
+When clients connect through another reverse proxy, set `TRUST_PROXY` to the proxy's trusted IP address or CIDR range so authentication limits use the client IP. An explicit `TRUST_PROXY` overrides the development default; set it to an empty value to disable proxy trust. Outside `npm run dev`, leave it unset for direct connections. Configure the entry proxy to overwrite client-supplied forwarded headers and later proxies to append to the trusted chain; do not trust networks that include untrusted clients. For multi-instance deployments, update all API instances together when deploying the notification sequence change.
 
 The local servers start even when MongoDB Atlas cannot be reached and retry the database connection every five seconds. If Wi-Fi or internet access drops, the app remains open on localhost, but account and task data needs MongoDB and will be unavailable until the database connection returns.
 
@@ -161,7 +161,7 @@ General:
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection-pool size. |
 | `PORT` | `3001` | API listen port. |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine. |
-| `TRUST_PROXY` | unset | Trusted proxy IPs or CIDR ranges for client IP detection, such as `loopback`; only set this when a trusted proxy overwrites forwarded headers. |
+| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges for client IP detection; an empty value disables trust. Only trust proxies that overwrite forwarded headers. |
 | `NODE_ENV` | unset | Set to `production` to enable secure-only session cookies. |
 | `ENV_FILE` | project `.env` | Optional path to the environment file. |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching. Set a different URL for hosted Redis, or leave it empty to disable Redis. If Redis is unavailable, the API uses its local fallbacks. |
