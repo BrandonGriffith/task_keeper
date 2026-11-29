@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api } from './api.js';
-import { loadHistoryPages, loadNotificationPages } from './feeds.js';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api as rawApi, createAuthenticatedApi, refreshAfterMutation } from './api.js';
+import { loadHistoryPages, loadNewUnreadNotifications, loadNotificationPages } from './feeds.js';
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
+  unsubscribeCurrentPushSubscription,
 } from './push.js';
 import { readThemePreference, saveThemePreference } from './theme.js';
 
@@ -111,7 +112,7 @@ function AuthScreen({
     }
     setBusy(true);
     try {
-      const result = await api(`/auth/${mode === 'signup' ? 'register' : 'login'}`, {
+      const result = await rawApi(`/auth/${mode === 'signup' ? 'register' : 'login'}`, {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
@@ -624,6 +625,7 @@ export default function App() {
   const [notificationNextCursor, setNotificationNextCursor] = useState(null);
   const [loadingOlderNotifications, setLoadingOlderNotifications] = useState(false);
   const [settings, setSettings] = useState(null);
+  const settingsLoaded = settings !== null;
   const [modalTask, setModalTask] = useState(undefined);
   const [pageError, setPageError] = useState('');
   const [toast, setToast] = useState('');
@@ -638,9 +640,10 @@ export default function App() {
   ));
   const [browserAlertsReady, setBrowserAlertsReady] = useState(false);
   const [backgroundPushReady, setBackgroundPushReady] = useState(false);
-  const notificationIds = useRef(new Set());
+  const notificationCursor = useRef(null);
   const toastTimer = useRef(null);
   const activeUserId = useRef(null);
+  const sessionGeneration = useRef(0);
   const refreshGeneration = useRef(0);
   const historyLoadInFlight = useRef(false);
   const historyGeneration = useRef(0);
@@ -648,11 +651,11 @@ export default function App() {
   const notificationGeneration = useRef(0);
   const notificationPageCount = useRef(1);
   const notificationLoadInFlight = useRef(false);
-  const notificationBaselineUser = useRef(null);
   const taskGeneration = useRef(0);
 
   function activateUser(nextUser) {
     activeUserId.current = nextUser?.id ?? null;
+    sessionGeneration.current += 1;
     refreshGeneration.current += 1;
     historyGeneration.current += 1;
     notificationGeneration.current += 1;
@@ -661,12 +664,50 @@ export default function App() {
     notificationPageCount.current = 1;
     historyLoadInFlight.current = false;
     notificationLoadInFlight.current = false;
-    notificationBaselineUser.current = null;
-    notificationIds.current.clear();
+    notificationCursor.current = null;
     setLoadingOlderHistory(false);
     setLoadingOlderNotifications(false);
     setUser(nextUser);
   }
+
+  function clearUserData(message = '') {
+    activateUser(null);
+    setTasks([]);
+    setArchivedTasks([]);
+    setHistory([]);
+    setHistoryNextCursor(null);
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotificationNextCursor(null);
+    setSettings(null);
+    setModalTask(undefined);
+    setPageError(message);
+    setShowArchived(false);
+    setLoadingArchived(false);
+    setTab('tasks');
+  }
+
+  const api = useMemo(() => createAuthenticatedApi(
+    rawApi,
+    () => activeUserId.current ? sessionGeneration.current : null,
+    () => {
+      clearUserData('Your session has expired; sign in again.');
+      if ('serviceWorker' in navigator) {
+        const expiredGeneration = sessionGeneration.current;
+        setAuthChecked(false);
+        void unsubscribeCurrentPushSubscription(navigator.serviceWorker).catch((cause) => {
+          console.error('Could not remove the expired session’s browser push subscription.', cause);
+          if (!activeUserId.current) {
+            setPageError('Your session expired, and this browser could not unsubscribe from push reminders. Sign in again to remove it.');
+          }
+        }).finally(() => {
+          if (!activeUserId.current && sessionGeneration.current === expiredGeneration) {
+            setAuthChecked(true);
+          }
+        });
+      }
+    },
+  ), []);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
@@ -680,15 +721,11 @@ export default function App() {
     const historyRequest = ++historyGeneration.current;
     const notificationRequest = ++notificationGeneration.current;
     const taskRequest = ++taskGeneration.current;
-    const needsBaseline = notificationBaselineUser.current !== requestUserId;
-    const [taskData, historyData, notificationData, settingsData, unreadData] = await Promise.all([
+    const [taskData, historyData, notificationData, settingsData] = await Promise.all([
       api('/tasks'),
       loadHistoryPages(api, historyPageCount.current),
       loadNotificationPages(api, { pageCount: notificationPageCount.current }),
       api('/settings/notifications'),
-      needsBaseline
-        ? loadNotificationPages(api, { unreadOnly: true, pageCount: Infinity })
-        : Promise.resolve(null),
     ]);
     if (
       !requestUserId
@@ -706,12 +743,11 @@ export default function App() {
       setNotificationNextCursor(notificationData.next_cursor);
       setUnreadCount(notificationData.unread_count);
     }
-    if (unreadData && notificationBaselineUser.current !== requestUserId) {
-      notificationIds.current = new Set(unreadData.notifications.map((notification) => notification.id));
-      notificationBaselineUser.current = requestUserId;
+    if (notificationCursor.current === null) {
+      notificationCursor.current = notificationData.notification_sequence;
     }
     setSettings(settingsData);
-  }, []);
+  }, [api]);
 
   const refreshTasks = useCallback(async () => {
     const requestUserId = activeUserId.current;
@@ -721,7 +757,7 @@ export default function App() {
     if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
       setTasks(result.tasks);
     }
-  }, []);
+  }, [api]);
 
   const refreshHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
@@ -732,7 +768,7 @@ export default function App() {
       setHistory(result.occurrences);
       setHistoryNextCursor(result.next_cursor);
     }
-  }, []);
+  }, [api]);
 
   useEffect(() => {
     let active = true;
@@ -742,7 +778,7 @@ export default function App() {
       let attempt = 0;
       while (active) {
         try {
-          const result = await api('/auth/me');
+          const result = await rawApi('/auth/me');
           if (active) {
             setPageError('');
             activateUser(result.user);
@@ -798,19 +834,23 @@ export default function App() {
         void refreshHistory().catch((error) => {
           if (active) console.error('History refresh failed; it will retry automatically.', error);
         });
+        if (!settingsLoaded) {
+          void api('/settings/notifications').then((result) => {
+            if (active && activeUserId.current === requestUserId) setSettings(result);
+          }).catch((error) => {
+            if (active) console.error('Notification settings refresh failed; it will retry automatically.', error);
+          });
+        }
         if (notificationLoadInFlight.current) return;
         const notificationRequest = ++notificationGeneration.current;
+        const cursor = notificationCursor.current;
         const [result, unread] = await Promise.all([
           loadNotificationPages(api, { pageCount: notificationPageCount.current }),
-          loadNotificationPages(api, { unreadOnly: true, pageCount: Infinity }),
+          cursor !== null ? loadNewUnreadNotifications(api, cursor) : Promise.resolve(null),
         ]);
         if (!active || activeUserId.current !== requestUserId
           || notificationGeneration.current !== notificationRequest) return;
-        const unseen = notificationBaselineUser.current === requestUserId
-          ? unread.notifications.filter(
-          (notification) => !notificationIds.current.has(notification.id) && !notification.read_at,
-          )
-          : [];
+        const unseen = unread?.notifications ?? [];
         setNotifications((current) => (
           sameNotifications(current, result.notifications) ? current : result.notifications
         ));
@@ -849,8 +889,11 @@ export default function App() {
           }
         }
         if (!active || activeUserId.current !== requestUserId) return;
-        notificationIds.current = new Set(unread.notifications.map((notification) => notification.id));
-        notificationBaselineUser.current = requestUserId;
+        if (notificationCursor.current === null) {
+          notificationCursor.current = result.notification_sequence;
+        } else if (unread) {
+          notificationCursor.current = unread.cursor;
+        }
       } catch (error) {
         if (active) console.error('Notification polling failed; it will retry automatically.', error);
       } finally {
@@ -862,7 +905,7 @@ export default function App() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [user, refreshTasks, refreshHistory, browserAlertsReady]);
+  }, [user, api, refreshTasks, refreshHistory, browserAlertsReady, settingsLoaded]);
 
   useEffect(() => {
     let active = true;
@@ -926,20 +969,30 @@ export default function App() {
     }, 3200);
   }
 
+  async function refreshSavedData() {
+    const requestUserId = activeUserId.current;
+    await refreshAfterMutation(refreshData, (error) => {
+      if (activeUserId.current === requestUserId) {
+        console.error('Could not refresh data after a successful change.', error);
+        setPageError('Your change was saved, but the latest data could not be loaded. Please refresh.');
+      }
+    });
+  }
+
   async function saveTask(payload) {
     const path = modalTask?.id ? `/tasks/${modalTask.id}` : '/tasks';
     await api(path, {
       method: modalTask?.id ? 'PATCH' : 'POST',
       body: JSON.stringify(payload),
     });
-    await refreshData();
+    await refreshSavedData();
     notify(modalTask?.id ? 'Task updated.' : 'Task added.');
   }
 
   async function completeOccurrence(id) {
     try {
       await api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' });
-      await refreshData();
+      await refreshSavedData();
       notify('Nice work. That occurrence is complete.');
     } catch (error) {
       setPageError(error.message);
@@ -949,7 +1002,7 @@ export default function App() {
   async function snoozeOccurrence(id) {
     try {
       await api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' });
-      await refreshData();
+      await refreshSavedData();
       notify('Reminder snoozed for 30 minutes.');
     } catch (error) {
       setPageError(error.message);
@@ -960,7 +1013,7 @@ export default function App() {
     if (!window.confirm('Archive this task? Its history will be kept.')) return;
     try {
       await api(`/tasks/${id}`, { method: 'DELETE' });
-      await refreshData();
+      await refreshSavedData();
       notify('Task archived. Its history is still available.');
     } catch (error) {
       setPageError(error.message);
@@ -971,7 +1024,7 @@ export default function App() {
     try {
       await api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' });
       setArchivedTasks((items) => items.filter((task) => task.id !== id));
-      await refreshData();
+      await refreshSavedData();
       notify('Task restored.');
     } catch (error) {
       setPageError(error.message);
@@ -985,7 +1038,7 @@ export default function App() {
     try {
       await api(`/tasks/${task.id}/permanent`, { method: 'DELETE' });
       setArchivedTasks((items) => items.filter((item) => item.id !== task.id));
-      await refreshData();
+      await refreshSavedData();
       notify('Archived task and its history deleted.');
     } catch (error) {
       setPageError(error.message);
@@ -1004,7 +1057,7 @@ export default function App() {
     try {
       await api(`/tasks/history/${item.id}`, { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
-      await refreshData();
+      await refreshSavedData();
       notify('History entry deleted.');
     } catch (error) {
       setPageError(error.message);
@@ -1025,7 +1078,7 @@ export default function App() {
       await api('/tasks/history', { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
       historyPageCount.current = 1;
-      await refreshData();
+      await refreshSavedData();
       notify('History cleared.');
     } catch (error) {
       setPageError(error.message);
@@ -1042,8 +1095,7 @@ export default function App() {
     try {
       await api(`/notifications/${notification.id}`, { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
-      notificationIds.current.delete(notification.id);
-      await refreshData();
+      await refreshSavedData();
       notify('Notification deleted.');
     } catch (error) {
       setPageError(error.message);
@@ -1064,7 +1116,7 @@ export default function App() {
       await api('/notifications', { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
       notificationPageCount.current = 1;
-      await refreshData();
+      await refreshSavedData();
       notify('Notifications cleared.');
     } catch (error) {
       setPageError(error.message);
@@ -1089,7 +1141,7 @@ export default function App() {
   }
 
   async function saveNotificationPreferences(next) {
-    await api('/settings/notifications', {
+    const result = await api('/settings/notifications', {
       method: 'PUT',
       body: JSON.stringify({
         inAppEnabled: next.inAppEnabled ?? next.in_app_enabled,
@@ -1097,7 +1149,7 @@ export default function App() {
         emailEnabled: next.emailEnabled ?? next.email_enabled,
       }),
     });
-    return api('/settings/notifications');
+    return { ...settings, preferences: result.preferences };
   }
 
   async function enableBrowserNotifications() {
@@ -1209,7 +1261,7 @@ export default function App() {
     try {
       await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
       if (activeUserId.current !== requestUserId) return;
-      await refreshData();
+      await refreshSavedData();
     } catch (error) {
       setPageError(error.message);
     }
@@ -1304,20 +1356,7 @@ export default function App() {
         );
       }
       await api('/auth/logout', { method: 'POST', body: '{}' });
-      activateUser(null);
-      setTasks([]);
-      setArchivedTasks([]);
-      setHistory([]);
-      setHistoryNextCursor(null);
-      setNotifications([]);
-      setUnreadCount(0);
-      setNotificationNextCursor(null);
-      setSettings(null);
-      setModalTask(undefined);
-      setPageError('');
-      setShowArchived(false);
-      setLoadingArchived(false);
-      setTab('tasks');
+      clearUserData();
     } catch (error) {
       setPageError(error.message);
     }
