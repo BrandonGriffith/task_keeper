@@ -13,3 +13,11 @@ export async function removeCurrentPushSubscription(serviceWorkerContainer, remo
   await removeSubscription(subscription.endpoint);
   return subscription.unsubscribe();
 }
+
+export async function unsubscribeCurrentPushSubscription(serviceWorkerContainer) {
+  const registration = await serviceWorkerContainer.getRegistration();
+  const subscription = await registration?.pushManager?.getSubscription();
+  if (!subscription) return false;
+  if (!await subscription.unsubscribe()) throw new Error('Could not unsubscribe this browser.');
+  return true;
+}
