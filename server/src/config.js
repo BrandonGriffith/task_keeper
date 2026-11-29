@@ -6,7 +6,11 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../');
 dotenv.config({ path: process.env.ENV_FILE || resolve(projectRoot, '.env') });
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 
-export function configureProxyTrust(app, trustedProxies = process.env.TRUST_PROXY) {
+export function configureProxyTrust(
+  app,
+  trustedProxies = process.env.TRUST_PROXY
+    ?? (process.argv.includes('--trust-local-dev-proxy') ? 'loopback' : undefined),
+) {
   if (trustedProxies) app.set('trust proxy', trustedProxies);
 }
 
