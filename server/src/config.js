@@ -6,6 +6,10 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../');
 dotenv.config({ path: process.env.ENV_FILE || resolve(projectRoot, '.env') });
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 
+export function configureProxyTrust(app, trustedProxies = process.env.TRUST_PROXY) {
+  if (trustedProxies) app.set('trust proxy', trustedProxies);
+}
+
 export function assertRuntimeConfig() {
   const missing = ['MONGODB_URI', 'JWT_SECRET'].filter((name) => !process.env[name]);
   if (missing.length) throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
