@@ -34,3 +34,25 @@ export async function api(path, options = {}) {
   }
   return data;
 }
+
+export function createAuthenticatedApi(send, getSessionKey, onSessionExpired) {
+  return async (...args) => {
+    const requestSessionKey = getSessionKey();
+    try {
+      return await send(...args);
+    } catch (error) {
+      if (error.status === 401 && requestSessionKey !== null && getSessionKey() === requestSessionKey) {
+        onSessionExpired();
+      }
+      throw error;
+    }
+  };
+}
+
+export async function refreshAfterMutation(refresh, reportFailure) {
+  try {
+    await refresh();
+  } catch (error) {
+    reportFailure(error);
+  }
+}
