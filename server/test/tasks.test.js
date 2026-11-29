@@ -10,8 +10,57 @@ import {
   historyCursorFilter,
   historyDeletionPlan,
   occurrenceCanBeActedOn,
+  restoreArchivedTask,
   toApiOccurrence,
 } from '../src/tasks.js';
+
+test('restoring an archived task skips paused slots without recreating missed history', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const archivedAt = new Date('2026-11-20T08:00:00Z');
+  const task = {
+    _id: 'task', userId: 'user', archived: true, archivedAt,
+    frequency: 'daily', dueTime: '09:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-11-21T09:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection(name) {
+      return {
+        updateMany: async (...args) => calls.push([name, ...args]),
+        updateOne: async (...args) => calls.push([name, ...args]),
+      };
+    },
+  };
+  let ensured;
+  const session = {};
+  await restoreArchivedTask(database, task, now, session, async (updated) => { ensured = updated; });
+  assert.deepEqual(calls[0][1].dueAt, { $lte: now, $gt: archivedAt });
+  assert.equal(calls[0][2].$set.supersededAt, now);
+  assert.equal(calls[0][2].$set.status, undefined);
+  assert.equal(ensured.nextDueAt.toISOString(), '2026-11-30T09:00:00.000Z');
+  assert.equal(ensured.archived, false);
+  assert.equal(calls[1][2].$unset.archivedAt, '');
+});
+
+test('restoring preserves a later generated schedule and handles legacy archive records', async () => {
+  const task = {
+    _id: 'task', userId: 'user', archived: true,
+    frequency: 'weekly', weeklyDay: 0, dueTime: '15:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-12-13T15:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      updateMany: async (...args) => calls.push(args),
+      updateOne: async () => {},
+    }),
+  };
+  let restored;
+  const now = new Date('2026-11-29T12:00:00Z');
+  await restoreArchivedTask(database, task, now, {}, async (updated) => { restored = updated; });
+  assert.deepEqual(calls[0][0].dueAt, { $lte: now });
+  assert.equal(restored.nextDueAt, task.nextDueAt);
+});
 
 test('history occurrence responses include completion and recorded snooze times', () => {
   const completedAt = new Date('2026-11-17T18:30:00.000Z');
