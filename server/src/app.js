@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import authRouter, { requireAuth } from './auth.js';
+import { configureProxyTrust } from './config.js';
 import { getDatabase } from './db.js';
 import { errorHandler, HttpError } from './errors.js';
 import notificationsRouter from './notifications.js';
@@ -13,6 +14,7 @@ import tasksRouter from './tasks.js';
 const app = express();
 const clientDist = resolve(fileURLToPath(new URL('../../build/', import.meta.url)));
 
+configureProxyTrust(app);
 app.disable('x-powered-by');
 app.use((_request, response, next) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
