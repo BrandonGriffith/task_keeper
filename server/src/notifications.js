@@ -70,25 +70,47 @@ function toApiPreferences(preferences = {}) {
   };
 }
 
-export async function loadNotificationPage(database, userId, { limit, cursor, unreadOnly }) {
+export async function reserveNotificationSequence(database, userId, session) {
+  if (!session) throw new Error('Notification sequence allocation requires a transaction');
+  const user = await database.collection('users').findOneAndUpdate(
+    { _id: userId },
+    { $inc: { notificationSequence: 1 } },
+    { returnDocument: 'after', session },
+  );
+  if (!user) throw new Error(`Notification recipient ${userId} no longer exists`);
+  return user.notificationSequence;
+}
+
+export async function loadNotificationPage(database, userId, { limit, cursor, afterSequence, unreadOnly }) {
   const user = await database.collection('users').findOne(
     { _id: userId },
-    { projection: { 'notificationPreferences.inAppEnabled': 1 } },
+    { projection: { 'notificationPreferences.inAppEnabled': 1, notificationSequence: 1 } },
   );
+  const sequence = user?.notificationSequence ?? 0;
   if (!(user?.notificationPreferences?.inAppEnabled ?? true)) {
-    return { notifications: [], unread_count: 0, next_cursor: null };
+    return {
+      notifications: [], unread_count: afterSequence === undefined ? 0 : null,
+      next_cursor: null, next_sequence: null,
+      notification_sequence: sequence,
+    };
   }
   const collection = database.collection('notifications');
   const filter = { userId, ...(unreadOnly ? { readAt: null } : {}) };
-  if (cursor) {
+  if (afterSequence !== undefined) {
+    filter.sequence = { $gt: afterSequence, $type: 'number' };
+  } else if (cursor) {
     filter.$or = [
       { createdAt: { $lt: cursor.createdAt } },
       { createdAt: cursor.createdAt, _id: { $lt: cursor.id } },
     ];
   }
   const [rows, unreadCount] = await Promise.all([
-    collection.find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).toArray(),
-    collection.countDocuments({ userId, readAt: null }),
+    collection.find(filter)
+      .sort(afterSequence !== undefined ? { sequence: 1 } : { createdAt: -1, _id: -1 })
+      .limit(limit + 1).toArray(),
+    afterSequence === undefined
+      ? collection.countDocuments({ userId, readAt: null })
+      : Promise.resolve(null),
   ]);
   const hasMore = rows.length > limit;
   const notifications = rows.slice(0, limit);
@@ -102,37 +124,55 @@ export async function loadNotificationPage(database, userId, { limit, cursor, un
       body: notification.body,
       read_at: notification.readAt ?? null,
       created_at: notification.createdAt,
+      sequence: notification.sequence ?? null,
     })),
     unread_count: unreadCount,
-    next_cursor: hasMore ? { created_at: last.createdAt, id: last._id } : null,
+    next_cursor: hasMore && afterSequence === undefined
+      ? { created_at: last.createdAt, id: last._id } : null,
+    next_sequence: hasMore && afterSequence !== undefined ? last.sequence : null,
+    notification_sequence: sequence,
   };
 }
 
-router.get('/notifications', async (request, response) => {
-  const limit = Number(request.query.limit ?? 100);
-  const beforeCreatedAt = request.query.before_created_at;
-  const beforeId = request.query.before_id;
+export function parseNotificationQuery(query) {
+  const limit = Number(query.limit ?? 100);
+  const beforeCreatedAt = query.before_created_at;
+  const beforeId = query.before_id;
+  const afterSequence = query.after_sequence;
   const hasCursor = beforeCreatedAt !== undefined || beforeId !== undefined;
+  const hasAfter = afterSequence !== undefined;
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
     throw new HttpError(400, 'Notification page size must be between 1 and 200');
   }
-  if (request.query.unread_only !== undefined && !['true', 'false'].includes(request.query.unread_only)) {
+  if (query.unread_only !== undefined && !['true', 'false'].includes(query.unread_only)) {
     throw new HttpError(400, 'Notification filter is invalid');
   }
-  if (hasCursor && (
+  if ((hasCursor && hasAfter) || (hasCursor && (
     typeof beforeCreatedAt !== 'string'
     || Number.isNaN(new Date(beforeCreatedAt).getTime())
     || typeof beforeId !== 'string'
     || !beforeId
     || beforeId.length > 128
-  )) {
+  )) || (hasAfter && (
+    typeof afterSequence !== 'string'
+    || !/^\d+$/.test(afterSequence)
+    || !Number.isSafeInteger(Number(afterSequence))
+  ))) {
     throw new HttpError(400, 'Notification cursor is invalid');
   }
-  const cursor = hasCursor ? { createdAt: new Date(beforeCreatedAt), id: beforeId } : null;
-  const unreadOnly = request.query.unread_only === 'true';
-  const key = `notifications:${limit}:${unreadOnly}:${cursor ? `${cursor.createdAt.toISOString()}:${cursor.id}` : 'first'}`;
+  return {
+    limit,
+    cursor: hasCursor ? { createdAt: new Date(beforeCreatedAt), id: beforeId } : null,
+    afterSequence: hasAfter ? Number(afterSequence) : undefined,
+    unreadOnly: query.unread_only === 'true',
+  };
+}
+
+router.get('/notifications', async (request, response) => {
+  const { limit, cursor, afterSequence, unreadOnly } = parseNotificationQuery(request.query);
+  const key = `notifications:${limit}:${unreadOnly}:${afterSequence !== undefined ? `after:${afterSequence}` : cursor ? `${cursor.createdAt.toISOString()}:${cursor.id}` : 'first'}`;
   const result = await getCachedJsonResponse(request.user.id, key, () => (
-    loadNotificationPage(getDatabase(), request.user.id, { limit, cursor, unreadOnly })
+    loadNotificationPage(getDatabase(), request.user.id, { limit, cursor, afterSequence, unreadOnly })
   ));
   return response.json(result);
 });
