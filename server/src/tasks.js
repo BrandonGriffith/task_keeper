@@ -222,6 +222,31 @@ export function buildSnoozeUpdate(now) {
   ];
 }
 
+export async function restoreArchivedTask(database, task, now, session, ensure = ensureNextOpenOccurrence) {
+  const first = firstOccurrence(task, now);
+  const nextDueAt = task.nextDueAt > first.dueAt ? task.nextDueAt : first.dueAt;
+  await database.collection('occurrences').updateMany(
+    {
+      taskId: task._id,
+      userId: task.userId,
+      status: 'pending',
+      supersededAt: { $exists: false },
+      dueAt: { $lte: now, ...(task.archivedAt ? { $gt: task.archivedAt } : {}) },
+    },
+    buildSupersedeOccurrenceUpdate(now),
+    { session },
+  );
+  await database.collection('tasks').updateOne(
+    { _id: task._id, userId: task.userId, archived: true },
+    {
+      $set: { archived: false, nextDueAt, updatedAt: now },
+      $unset: { archivedAt: '' },
+    },
+    { session },
+  );
+  await ensure({ ...task, archived: false, nextDueAt }, session);
+}
+
 function occurrenceHasNotExpired(occurrence, timezone, now) {
   return missedOccurrenceExpiresAt({ timezone }, occurrence.dueAt) > now;
 }
@@ -471,9 +496,10 @@ router.delete('/:id', async (request, response) => {
   await withMongoTransaction(async (session) => {
     const task = await ownedTask(request.user.id, request.params.id, session);
     if (!task.archived) {
+      const now = new Date();
       await database.collection('tasks').updateOne(
         { _id: task._id, userId: request.user.id },
-        { $set: { archived: true, updatedAt: new Date() } },
+        { $set: { archived: true, archivedAt: now, updatedAt: now } },
         { session },
       );
     }
@@ -526,11 +552,7 @@ router.post('/:id/restore', async (request, response) => {
   await withMongoTransaction(async (session) => {
     const task = await ownedTask(request.user.id, request.params.id, session);
     if (task.archived) {
-      await database.collection('tasks').updateOne(
-        { _id: task._id, userId: request.user.id },
-        { $set: { archived: false, updatedAt: new Date() } },
-        { session },
-      );
+      await restoreArchivedTask(database, task, new Date(), session);
     }
     await database.collection('occurrences').updateMany(
       {
