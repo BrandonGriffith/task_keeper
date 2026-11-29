@@ -4,6 +4,12 @@ let client;
 let database;
 let connectionPromise;
 
+export function databaseForUri(mongoClient, uri, explicitName) {
+  const hasDatabaseInUri = /^mongodb(?:\+srv)?:\/\/[^/?]+\/[^/?]+/i.test(uri);
+  const name = explicitName || (hasDatabaseInUri ? undefined : 'task_keeper');
+  return mongoClient.db(name);
+}
+
 export async function connectToDatabase() {
   if (database) return database;
   if (connectionPromise) return connectionPromise;
@@ -17,10 +23,7 @@ export async function connectToDatabase() {
 
     try {
       await connectingClient.connect();
-      const databaseName = process.env.MONGODB_DATABASE
-        || new URL(uri).pathname.slice(1)
-        || 'task_keeper';
-      const connectingDatabase = connectingClient.db(decodeURIComponent(databaseName));
+      const connectingDatabase = databaseForUri(connectingClient, uri, process.env.MONGODB_DATABASE);
       const occurrences = connectingDatabase.collection('occurrences');
       const hasOccurrences = await connectingDatabase
         .listCollections({ name: 'occurrences' }, { nameOnly: true })
@@ -58,6 +61,10 @@ export async function connectToDatabase() {
         connectingDatabase.collection('notifications').createIndex({ userId: 1, createdAt: -1 }),
         connectingDatabase.collection('notifications').createIndex({ userId: 1, createdAt: -1, _id: -1 }),
         connectingDatabase.collection('notifications').createIndex({ userId: 1, readAt: 1, createdAt: -1, _id: -1 }),
+        connectingDatabase.collection('notifications').createIndex(
+          { userId: 1, sequence: 1 },
+          { unique: true, partialFilterExpression: { sequence: { $type: 'number' } } },
+        ),
         connectingDatabase.collection('notifications').createIndex(
           { occurrenceId: 1, kind: 1 },
           {
