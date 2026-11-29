@@ -173,6 +173,50 @@ test('archived tasks are filtered before reminder batch limits', async () => {
   assert.equal(pipeline.find((stage) => stage.$lookup).$lookup.pipeline[0].$match.archived, false);
 });
 
+test('expiry does not invent missed history for pending archived occurrences', async () => {
+  await stopScheduler();
+  const now = new Date('2026-11-29T12:00:00Z');
+  const updates = [];
+  const rows = ['pending', 'missed'].map((status) => ({
+    _id: status, taskId: 'task', userId: 'user', status,
+    dueAt: new Date('2026-11-28T09:00:00Z'),
+    ...(status === 'missed' ? { missedAt: new Date('2026-11-28T09:01:00Z') } : {}),
+  }));
+  const database = {
+    collection(name) {
+      if (name === 'tasks') return { findOne: async () => ({
+        _id: 'task', userId: 'user', archived: true,
+        frequency: 'daily', dueTime: '09:00', timezone: 'UTC',
+      }) };
+      return {
+        find(filter) {
+          return {
+            sort() { return this; },
+            limit() { return this; },
+            toArray: async () => filter.missedExpiresAt ? [] : rows,
+          };
+        },
+        updateOne: async (filter, update) => {
+          updates.push({ filter, update });
+          return { modifiedCount: 1 };
+        },
+      };
+    },
+  };
+  try {
+    await expireMissedOccurrences(new Set(), {
+      database, now, transaction: async (callback) => callback({}),
+    });
+    assert.equal(updates[0].update.$set.status, undefined);
+    assert.equal(updates[0].update.$set.missedAt, undefined);
+    assert.equal(updates[0].update.$set.supersededAt, now);
+    assert.equal(updates[1].update.$set.status, 'missed');
+    assert.equal(updates[1].update.$set.missedAt, rows[1].missedAt);
+  } finally {
+    await stopScheduler();
+  }
+});
+
 test('expiry does not recreate a completed or previously generated next occurrence', async () => {
   const dueAt = new Date('2026-11-11T09:00:00.000Z');
   const nextDueAt = new Date('2026-11-12T09:00:00.000Z');
