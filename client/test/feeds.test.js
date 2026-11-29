@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadHistoryPages, loadNotificationPages } from '../src/feeds.js';
+import { loadHistoryPages, loadNewUnreadNotifications, loadNotificationPages } from '../src/feeds.js';
 
 test('history refresh preserves the number of loaded pages', async () => {
   const calls = [];
@@ -22,6 +22,7 @@ test('unread notification scan continues beyond the first page', async () => {
       ? {
         notifications: [{ id: 'new' }],
         unread_count: 101,
+        notification_sequence: 0,
         next_cursor: { created_at: '2026-01-01', id: 'new' },
       }
       : { notifications: [{ id: 'old' }], unread_count: 101, next_cursor: null };
@@ -30,4 +31,40 @@ test('unread notification scan continues beyond the first page', async () => {
   assert.equal(result.unread_count, 101);
   assert.match(calls[1], /unread_only=true/);
   assert.match(calls[1], /before_id=new/);
+});
+
+test('incremental unread polling follows only new pages and keeps its cursor when empty', async () => {
+  const calls = [];
+  const result = await loadNewUnreadNotifications(async (path) => {
+    calls.push(path);
+    return calls.length === 1
+      ? {
+        notifications: [{ id: 'b', sequence: 2 }],
+        next_sequence: 2,
+        notification_sequence: 4,
+      }
+      : { notifications: [{ id: 'c', sequence: 3 }], next_sequence: null, notification_sequence: 4 };
+  }, 1);
+  assert.deepEqual(result.notifications.map((item) => item.id), ['b', 'c']);
+  assert.equal(result.cursor, 4);
+  assert.match(calls[0], /after_sequence=1/);
+  assert.match(calls[1], /after_sequence=2/);
+
+  const empty = await loadNewUnreadNotifications(async () => ({
+    notifications: [], next_sequence: null, notification_sequence: 5,
+  }), result.cursor);
+  assert.equal(empty.cursor, 5);
+});
+
+test('incremental polling rejects invalid or non-advancing cursors', async () => {
+  await assert.rejects(loadNewUnreadNotifications(async () => ({
+    notifications: [{ id: 'old', sequence: 4 }],
+    next_sequence: 4,
+    notification_sequence: 4,
+  }), 4), /invalid notification response/);
+  await assert.rejects(loadNewUnreadNotifications(async () => ({
+    notifications: [],
+    next_sequence: 4,
+    notification_sequence: 4,
+  }), 4), /invalid notification response/);
 });
