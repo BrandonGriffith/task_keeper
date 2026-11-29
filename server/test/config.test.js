@@ -23,6 +23,35 @@ test('proxy trust is opt-in and limited to the configured addresses', () => {
   assert.equal(proxied.get('trust proxy fn')('192.0.2.5', 0), false);
 });
 
+test('the development proxy flag trusts loopback unless TRUST_PROXY is explicitly set', () => {
+  const original = process.env.TRUST_PROXY;
+  const flag = '--trust-local-dev-proxy';
+
+  try {
+    delete process.env.TRUST_PROXY;
+    process.argv.push(flag);
+    const development = express();
+    configureProxyTrust(development);
+    assert.equal(development.get('trust proxy fn')('127.0.0.1', 0), true);
+    assert.equal(development.get('trust proxy fn')('192.0.2.5', 0), false);
+
+    process.env.TRUST_PROXY = '';
+    const disabled = express();
+    configureProxyTrust(disabled);
+    assert.equal(disabled.get('trust proxy fn')('127.0.0.1', 0), false);
+
+    process.env.TRUST_PROXY = '192.0.2.1';
+    const overridden = express();
+    configureProxyTrust(overridden);
+    assert.equal(overridden.get('trust proxy fn')('127.0.0.1', 0), false);
+    assert.equal(overridden.get('trust proxy fn')('192.0.2.1', 0), true);
+  } finally {
+    process.argv.pop();
+    if (original === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = original;
+  }
+});
+
 test('email configuration requires username and password together', () => {
   const original = Object.fromEntries(
     emailVariables.map((name) => [name, process.env[name]]),
