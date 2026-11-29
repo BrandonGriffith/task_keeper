@@ -41,7 +41,7 @@ MongoDB driver 7 requires Node.js 20.19 or later. A standalone local `mongod` is
 - Passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's effective input limit; they are stored as bcrypt hashes. Existing accounts created with longer passwords may need to sign in using the effective first 72 bytes. Bcrypt discarded any suffix when those hashes were created; the app currently has no password-reset flow for passwords whose truncation split a multibyte UTF-8 character.
 - Authentication uses a signed JSON Web Token in an HTTP-only cookie. The cookie is `SameSite=Lax`, valid for seven days, and marked `Secure` in production.
 - Unsafe HTTP methods require a valid `Origin` header whose host (including port) matches the request host or the first `X-Forwarded-Host` supplied by the frontend proxy, providing CSRF protection in addition to the cookie's `SameSite` setting. Reverse proxies must overwrite `X-Forwarded-Host` with the original host.
-- Registration and login are limited to 10 requests per minute per client IP as reported by Express. `REDIS_URL` enables a shared Redis store across API instances; if Redis is unavailable, the limiter falls back to process-local memory.
+- Registration and login are limited to 10 requests per minute per client IP as reported by Express. Set `TRUST_PROXY` to trusted proxy addresses or CIDR ranges when running behind a proxy that overwrites forwarded headers; direct connections leave it unset. `REDIS_URL` enables a shared Redis store across API instances; if Redis is unavailable, the limiter falls back to process-local memory.
 - Redis-backed API read caching is scoped by user ID, expires after 10 seconds, and is invalidated after task, history, notification, preference, and scheduler writes. If Redis is not configured or a cache read fails, requests read from MongoDB; if invalidation fails, the 10-second expiry bounds how long a cached response can remain stale. Caching is intended to reduce repeated database reads, not guarantee lower latency in every deployment.
 - Authenticated user-data access is scoped to the current user ID; system-wide scheduler operations use separate coordination records.
 - Each user document stores their in-app, system-push, and email notification preferences.
@@ -66,7 +66,7 @@ Additional scheduling behavior:
 - Recurrences are calculated in the schedule's IANA timezone so the local due hour remains stable across daylight-saving transitions. If a scheduled local time falls in a clock gap, it shifts forward by the gap (for example, 02:30 becomes 03:30), including a skipped calendar date.
 - Users can create, edit, complete, snooze, archive, and restore tasks.
 - Editing a task supersedes already-due open occurrences, clears their snoozes, and replaces future occurrences for the old schedule while preserving completed history.
-- Archiving hides a task from the active list without deleting its occurrences or history, and cancels undelivered reminder deliveries for its open occurrences. Archived tasks can be permanently deleted, along with their occurrences, linked notifications, and delivery records.
+- Archiving hides a task from the active list without deleting its occurrences or history, and cancels undelivered reminder deliveries for its open occurrences. Pending slots due while archived are skipped rather than recorded as missed; restoring resumes the schedule without backfilling the archived period. Archived tasks can be permanently deleted, along with their occurrences, linked notifications, and delivery records.
 - Individual history entries and in-app notifications can be deleted from their respective views, and each view can be cleared in full. Deleting a history entry never deletes an active task occurrence: a still-active missed occurrence is hidden from history, while completed and superseded occurrences are removed. Linked notifications and delivery records are deleted; clearing notifications removes all of the user's notifications and associated delivery records.
 
 ### Occurrences, missed work, and history
@@ -94,6 +94,8 @@ The application supports three notification channels:
 3. **Background browser push:** Optional Web Push delivery using VAPID, the browser Push API, and a service worker. The Reminders panel manages the account preference and current browser subscription. Signing out removes that browser's subscription from the account and unsubscribes it locally. This can deliver while the app tab is closed.
 
 Email remains an optional server-side integration without UI controls. Background push is available in the Reminders panel when VAPID keys are configured: users can toggle the account preference and register or remove the current browser. Missing server configuration leaves delivery waiting until it is available; other delivery failures retry with backoff. In-app reminders remain available either way. Foreground browser alerts require notification permission, a service worker, and In-app reminders enabled. Background browser push requires HTTPS (localhost is allowed), browser notification permission, a service worker, a registered subscription, and configured VAPID keys. Push endpoints are validated against supported secure browser notification services, and an endpoint already registered to an account cannot be claimed by another account.
+
+Foreground polling uses transactionally assigned per-user sequence numbers to fetch new unread notifications without rescanning old unread pages. Deploy all API instances together when upgrading to this sequence-based feed.
 
 External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Missing email or push configuration leaves a delivery waiting without consuming an attempt; it becomes eligible again when that channel is configured. Other delivery failures use exponential backoff and stop after five failed attempts; stale `sending` records are reclaimed after five minutes. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived. Push deliveries record each successfully served subscription so a later retry skips it. A process crash between provider acceptance and recording success can still result in a duplicate. Expired subscriptions that return HTTP 404 or 410 are removed.
 
@@ -267,7 +269,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/notifications?limit=100&before_created_at=...&before_id=...&unread_only=true` | Lists in-app notifications with an optional stable cursor and unread filter; limit is 1–200. Returns `next_cursor` and the total `unread_count` |
+| `GET` | `/api/notifications?limit=100&before_created_at=...&before_id=...&unread_only=true` | Lists in-app notifications with an optional stable cursor and unread filter; limit is 1–200. Returns `next_cursor`, total `unread_count`, and the current `notification_sequence`. For incremental polling, `after_sequence` replaces the before cursor and returns newer notifications in sequence order with `next_sequence`; incremental pages return `null` for `unread_count`. |
 | `DELETE` | `/api/notifications` | Clears all in-app notifications and their associated delivery records |
 | `PATCH` | `/api/notifications/:id/read` | Marks a notification as read |
 | `DELETE` | `/api/notifications/:id` | Deletes a notification and its associated delivery records |
@@ -339,10 +341,11 @@ Create a private `.env` file in the project root; `.env` is local configuration 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MONGODB_DATABASE` | URI database name, otherwise `task_keeper` | Database to select |
+| `MONGODB_DATABASE` | URI database name, otherwise `task_keeper` | Literal database name to select; do not URI-encode it |
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection pool size |
 | `PORT` | `3001` | API port |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine |
+| `TRUST_PROXY` | unset | Trusted proxy IPs or CIDR ranges for Express client IP detection; set only when the proxy overwrites forwarded headers |
 | `NODE_ENV` | unset | `production` enables secure-only session cookies |
 | `ENV_FILE` | project `.env` | Optional environment file location |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching; leave it empty to disable Redis, or use process-local limits and uncached MongoDB reads when Redis is unavailable |
