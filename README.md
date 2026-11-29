@@ -75,6 +75,8 @@ npm.cmd run dev
 
 When `HOST` is unset, the all-interface behavior is preserved.
 
+When clients connect through a reverse proxy, set `TRUST_PROXY` to the proxy's trusted IP address or CIDR range (for example, `TRUST_PROXY=loopback` for a local proxy) so authentication limits use the client IP. Leave it unset for direct connections. Configure the proxy to overwrite forwarded headers, and do not trust networks that include untrusted clients. For multi-instance deployments, update all API instances together when deploying the notification sequence change.
+
 The local servers start even when MongoDB Atlas cannot be reached and retry the database connection every five seconds. If Wi-Fi or internet access drops, the app remains open on localhost, but account and task data needs MongoDB and will be unavailable until the database connection returns.
 
 If Vite starts before the API is listening, the browser retries its initial session check for several seconds. If the API is still unavailable, the sign-in page shows a connection error and a **Retry connection** button.
@@ -138,6 +140,7 @@ The repository-shared [task_keeper control skill](./.github/skills/task-keeper-c
 - In-app reminders appear in the paginated Notifications view and as a toast while signed in (checked every 15 seconds). The browser tab title shows the total unread notification count. Task and history views also refresh while signed in, even when in-app reminders are disabled. After permission is granted, native browser alerts appear for due-task reminders while task_keeper is open; this does not require VAPID keys. When the server has VAPID keys configured, the Reminders panel can enable background push, toggle the account preference, and register or remove the current browser. Signing out removes that browser's push subscription. Email remains a server-side integration without UI controls.
 - MongoDB-backed notification delivery outbox with explicit waiting for missing email/push configuration, exponential-backoff retries for delivery failures, per-subscription progress tracking for push, and cancellation of stale deliveries when their reminder is no longer actionable. Delivery runs independently of the reminder scheduler so slow providers do not hold up scheduling.
 - Permanent deletion of archived tasks, history entries, and notifications.
+- Archived schedules skip pending slots that fall during the archive period; restoring does not backfill those slots as missed history. Foreground notification polling fetches new unread notifications incrementally rather than rescanning the entire unread history.
 - Clear history removes completed and past missed entries, and hides still-active missed entries without changing the task. Linked notifications and delivery records are deleted; clear notifications removes all notifications and their associated delivery records.
 - Responsive layout with dark mode as the default for new visitors and a saved light/dark theme switch on the sign-in, sign-up, and signed-in pages.
 
@@ -154,10 +157,11 @@ General:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `MONGODB_DATABASE` | URI database name, or `task_keeper` | Database name to use. |
+| `MONGODB_DATABASE` | URI database name, or `task_keeper` | Literal database name to use; do not URI-encode it. |
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection-pool size. |
 | `PORT` | `3001` | API listen port. |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine. |
+| `TRUST_PROXY` | unset | Trusted proxy IPs or CIDR ranges for client IP detection, such as `loopback`; only set this when a trusted proxy overwrites forwarded headers. |
 | `NODE_ENV` | unset | Set to `production` to enable secure-only session cookies. |
 | `ENV_FILE` | project `.env` | Optional path to the environment file. |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching. Set a different URL for hosted Redis, or leave it empty to disable Redis. If Redis is unavailable, the API uses its local fallbacks. |
