@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
+  unsubscribeCurrentPushSubscription,
 } from '../src/push.js';
 
 test('VAPID public keys decode from unpadded base64url', () => {
@@ -59,4 +60,16 @@ test('push cleanup is a no-op when a service worker has no Push API', async () =
     getRegistration: async () => ({}),
   }, async () => assert.fail('No subscription should be removed'));
   assert.equal(result, false);
+});
+
+test('expired sessions unsubscribe the local browser without an authenticated request', async () => {
+  let unsubscribed = false;
+  assert.equal(await unsubscribeCurrentPushSubscription({
+    getRegistration: async () => ({
+      pushManager: { getSubscription: async () => ({
+        unsubscribe: async () => { unsubscribed = true; return true; },
+      }) },
+    }),
+  }), true);
+  assert.equal(unsubscribed, true);
 });
