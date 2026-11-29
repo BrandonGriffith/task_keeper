@@ -9,7 +9,7 @@ let redisErrorReported = false;
 let cacheErrorReported = false;
 let redisCloseRequested = false;
 
-const responseCachePrefix = 'task_keeper:response:v1';
+const responseCachePrefix = 'task_keeper:response:v2';
 const responseCacheTtlSeconds = 10;
 
 function reportCacheError(error) {
