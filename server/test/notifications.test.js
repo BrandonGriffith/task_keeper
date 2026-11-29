@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpError } from '../src/errors.js';
-import { isTrustedPushEndpoint, loadNotificationPage, upsertPushSubscription } from '../src/notifications.js';
+import {
+  isTrustedPushEndpoint, loadNotificationPage, parseNotificationQuery,
+  reserveNotificationSequence, upsertPushSubscription,
+} from '../src/notifications.js';
 
 const subscription = {
   endpoint: 'https://fcm.googleapis.com/fcm/send/subscription-token',
@@ -50,6 +53,40 @@ test('push subscription endpoints must use an allowed secure notification host',
   assert.equal(isTrustedPushEndpoint('https://127.0.0.1/token'), false);
 });
 
+test('notification sequence cursors are validated and cannot be combined with history cursors', () => {
+  assert.deepEqual(parseNotificationQuery({ after_sequence: '0', unread_only: 'true' }), {
+    limit: 100, cursor: null, afterSequence: 0, unreadOnly: true,
+  });
+  for (const query of [
+    { after_sequence: '-1' },
+    { after_sequence: '' },
+    { after_sequence: '9007199254740992' },
+    { after_sequence: '1', before_created_at: '2026-01-01', before_id: 'a' },
+  ]) {
+    assert.throws(() => parseNotificationQuery(query), HttpError);
+  }
+});
+
+test('notification sequence allocation uses the caller transaction', async () => {
+  const session = {};
+  const calls = [];
+  const database = {
+    collection: () => ({
+      findOneAndUpdate: async (...args) => {
+        calls.push(args);
+        return { notificationSequence: 12 };
+      },
+    }),
+  };
+  assert.equal(await reserveNotificationSequence(database, 'user', session), 12);
+  assert.deepEqual(calls[0], [
+    { _id: 'user' },
+    { $inc: { notificationSequence: 1 } },
+    { returnDocument: 'after', session },
+  ]);
+  await assert.rejects(reserveNotificationSequence(database, 'user'), /requires a transaction/);
+});
+
 test('notification pages retain a stable cursor and count unread entries beyond the page', async () => {
   const createdAt = new Date('2026-11-28T12:00:00Z');
   const rows = ['c', 'b', 'a'].map((_id) => ({
@@ -91,5 +128,68 @@ test('notification pages retain a stable cursor and count unread entries beyond 
     userId: 'user',
     readAt: null,
     $or: [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: 'b' } }],
+  });
+});
+
+test('incremental unread notifications use sequence order and avoid recounting old unread rows', async () => {
+  const createdAt = new Date('2026-11-28T12:00:00Z');
+  let filter;
+  let sort;
+  const rows = ['b', 'c', 'd'].map((_id, index) => ({
+    _id, userId: 'user', createdAt, readAt: null, title: _id, kind: 'reminder', sequence: index + 2,
+  }));
+  const database = {
+    collection(name) {
+      if (name === 'users') return { findOne: async () => ({ notificationSequence: 4 }) };
+      return {
+        find(value) {
+          filter = value;
+          return {
+            sort(value) { sort = value; return this; },
+            limit(count) { this.count = count; return this; },
+            async toArray() { return rows.slice(0, this.count); },
+          };
+        },
+        countDocuments: async () => assert.fail('incremental polling must not recount unread rows'),
+      };
+    },
+  };
+  const result = await loadNotificationPage(database, 'user', {
+    limit: 2, afterSequence: 1, unreadOnly: true,
+  });
+  assert.deepEqual(filter, {
+    userId: 'user',
+    readAt: null,
+    sequence: { $gt: 1, $type: 'number' },
+  });
+  assert.deepEqual(sort, { sequence: 1 });
+  assert.deepEqual(result.notifications.map((row) => row.id), ['b', 'c']);
+  assert.equal(result.next_sequence, 3);
+  assert.equal(result.notification_sequence, 4);
+});
+
+test('disabled in-app notifications preserve the sequence and pagination response shapes', async () => {
+  const database = {
+    collection(name) {
+      assert.equal(name, 'users');
+      return {
+        findOne: async () => ({
+          notificationPreferences: { inAppEnabled: false },
+          notificationSequence: 4,
+        }),
+      };
+    },
+  };
+  const normal = await loadNotificationPage(database, 'user', { limit: 100 });
+  const incremental = await loadNotificationPage(database, 'user', {
+    limit: 100, afterSequence: 2, unreadOnly: true,
+  });
+  assert.deepEqual(normal, {
+    notifications: [], unread_count: 0, next_cursor: null, next_sequence: null,
+    notification_sequence: 4,
+  });
+  assert.deepEqual(incremental, {
+    notifications: [], unread_count: null, next_cursor: null, next_sequence: null,
+    notification_sequence: 4,
   });
 });
