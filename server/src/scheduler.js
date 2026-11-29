@@ -5,6 +5,7 @@ import { emailConfigured, pushConfigured } from './config.js';
 import { buildDeliveryFailureUpdate, maxDeliveryAttempts } from './deliveryRetry.js';
 import { getDatabase, withMongoTransaction } from './db.js';
 import { sendPendingPushSubscriptions } from './pushDelivery.js';
+import { reserveNotificationSequence } from './notifications.js';
 import { insertOccurrence, insertScheduleAdjustment } from './occurrences.js';
 import {
   missedOccurrenceExpiresAt,
@@ -264,6 +265,7 @@ async function insertReminder(occurrence, task, user, session, { repeated = fals
     { returnDocument: 'after', ...(session ? { session } : {}) },
   );
   if (!updated) return false;
+  notification.sequence = await reserveNotificationSequence(database, occurrence.userId, session);
   await database.collection('notifications').insertOne(
     notification,
     session ? { session } : {},
@@ -512,10 +514,14 @@ export async function expireMissedOccurrences(changedUserIds, {
 
       const expired = await occurrences.updateOne(filter, {
         $set: {
-          status: 'missed',
-          missedAt: occurrence.status === 'missed'
-            ? (occurrence.missedAt ?? now)
-            : now,
+          ...(!task?.archived || occurrence.status === 'missed'
+            ? {
+              status: 'missed',
+              missedAt: occurrence.status === 'missed'
+                ? (occurrence.missedAt ?? now)
+                : now,
+            }
+            : {}),
           missedExpiresAt: expectedExpiry,
           supersededAt: now,
           snoozedUntil: null,
