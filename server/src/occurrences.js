@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabase } from './db.js';
+import { reserveNotificationSequence } from './notifications.js';
 
 export async function insertOccurrence(task, dueAt, dateAdjusted, session) {
   const occurrences = getDatabase().collection('occurrences');
@@ -53,6 +54,7 @@ export async function insertScheduleAdjustment(task, occurrence, created, sessio
     { _id: task.userId },
     { projection: { 'notificationPreferences.inAppEnabled': 1 }, ...sessionOption },
   );
+  const sequence = await reserveNotificationSequence(database, task.userId, session);
   const now = new Date();
   const dateLabel = new Intl.DateTimeFormat('en', {
     timeZone: task.timezone,
@@ -70,6 +72,7 @@ export async function insertScheduleAdjustment(task, occurrence, created, sessio
         body: `“${task.title}” is scheduled for ${dateLabel} because the selected day does not exist in that month.`,
         readAt: (user?.notificationPreferences?.inAppEnabled ?? true) ? null : now,
         createdAt: now,
+        sequence,
       },
     },
     { upsert: true, ...sessionOption },
