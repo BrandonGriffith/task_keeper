@@ -18,6 +18,7 @@ export async function loadHistoryPages(api, pageCount) {
 export async function loadNotificationPages(api, { pageCount = 1, unreadOnly = false } = {}) {
   let cursor = null;
   let unreadCount = 0;
+  let notificationSequence = null;
   const notifications = [];
   for (let page = 0; page < pageCount; page += 1) {
     const query = new URLSearchParams({ limit: '100' });
@@ -27,10 +28,52 @@ export async function loadNotificationPages(api, { pageCount = 1, unreadOnly = f
       query.set('before_id', cursor.id);
     }
     const result = await api(`/notifications?${query}`);
-    if (page === 0) unreadCount = result.unread_count;
+    if (page === 0) {
+      if (!Number.isSafeInteger(result.notification_sequence) || result.notification_sequence < 0) {
+        throw new Error('The server returned an invalid notification response. Please try again.');
+      }
+      unreadCount = result.unread_count;
+      notificationSequence = result.notification_sequence;
+    }
     notifications.push(...result.notifications);
     cursor = result.next_cursor;
     if (!cursor) break;
   }
-  return { notifications, unread_count: unreadCount, next_cursor: cursor };
+  return {
+    notifications, unread_count: unreadCount, next_cursor: cursor,
+    notification_sequence: notificationSequence,
+  };
+}
+
+export async function loadNewUnreadNotifications(api, after) {
+  let cursor = after;
+  const notifications = [];
+  let more;
+  do {
+    const query = new URLSearchParams({
+      limit: '100',
+      unread_only: 'true',
+      after_sequence: String(cursor),
+    });
+    const result = await api(`/notifications?${query}`);
+    if (!Number.isSafeInteger(result.notification_sequence) || result.notification_sequence < 0) {
+      throw new Error('The server returned an invalid notification response. Please try again.');
+    }
+    let previous = cursor;
+    for (const notification of result.notifications) {
+      if (!Number.isSafeInteger(notification.sequence) || notification.sequence <= previous) {
+        throw new Error('The server returned an invalid notification response. Please try again.');
+      }
+      previous = notification.sequence;
+    }
+    if (result.next_sequence !== null && (result.next_sequence !== previous || previous <= cursor)) {
+      throw new Error('The server returned an invalid notification response. Please try again.');
+    }
+    notifications.push(...result.notifications);
+    const last = result.notifications.at(-1);
+    if (last) cursor = last.sequence;
+    more = result.next_sequence;
+    if (more === null) cursor = Math.max(cursor, result.notification_sequence);
+  } while (more);
+  return { notifications, cursor };
 }
