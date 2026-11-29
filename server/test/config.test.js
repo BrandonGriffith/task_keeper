@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { emailConfigured } from '../src/config.js';
+import express from 'express';
+import { configureProxyTrust, emailConfigured } from '../src/config.js';
 
 const emailVariables = [
   'EMAIL_SMTP_HOST',
@@ -10,6 +11,17 @@ const emailVariables = [
   'EMAIL_SMTP_PASSWORD',
   'EMAIL_FROM',
 ];
+
+test('proxy trust is opt-in and limited to the configured addresses', () => {
+  const direct = express();
+  configureProxyTrust(direct, '');
+  assert.equal(direct.get('trust proxy fn')('127.0.0.1', 0), false);
+
+  const proxied = express();
+  configureProxyTrust(proxied, 'loopback');
+  assert.equal(proxied.get('trust proxy fn')('127.0.0.1', 0), true);
+  assert.equal(proxied.get('trust proxy fn')('192.0.2.5', 0), false);
+});
 
 test('email configuration requires username and password together', () => {
   const original = Object.fromEntries(
