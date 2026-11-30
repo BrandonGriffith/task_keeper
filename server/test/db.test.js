@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MongoClient } from 'mongodb';
-import { databaseForUri } from '../src/db.js';
+import { databaseForUri, isLegacyActiveOccurrenceIndex } from '../src/db.js';
 
 test('database selection supports replica-set URIs and preserves the documented default', () => {
   for (const [uri, explicitName, expected] of [
@@ -16,4 +16,19 @@ test('database selection supports replica-set URIs and preserves the documented 
     const client = new MongoClient(uri);
     assert.equal(databaseForUri(client, uri, explicitName).databaseName, expected);
   }
+});
+
+test('occurrence index migration replaces uniqueness that does not distinguish superseded slots', () => {
+  assert.equal(isLegacyActiveOccurrenceIndex({
+    unique: true,
+    key: { taskId: 1, dueAt: 1 },
+  }), true);
+  assert.equal(isLegacyActiveOccurrenceIndex({
+    unique: true,
+    key: { taskId: 1, dueAt: 1, activeSlot: 1 },
+  }), false);
+  assert.equal(isLegacyActiveOccurrenceIndex({
+    unique: false,
+    key: { taskId: 1, dueAt: 1 },
+  }), false);
 });
