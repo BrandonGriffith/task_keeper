@@ -57,6 +57,20 @@ test('a repeated local due time uses its first occurrence', () => {
   );
 });
 
+test('one-time schedules resolve the selected local date and never produce a next occurrence', () => {
+  const schedule = {
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+  };
+  const first = firstOccurrence(schedule, new Date('2027-01-01T00:00:00.000Z'));
+
+  assert.equal(first.dueAt.toISOString(), '2026-11-30T14:00:00.000Z');
+  assert.equal(first.dateAdjusted, false);
+  assert.equal(nextOccurrence(schedule, first.dueAt), null);
+});
+
 test('a skipped local calendar date shifts forward and daily recurrence advances', () => {
   const task = { frequency: 'daily', timezone: 'Pacific/Apia', dueTime: '12:00' };
   const next = nextOccurrence(task, '2011-12-29T22:00:00.000Z');
