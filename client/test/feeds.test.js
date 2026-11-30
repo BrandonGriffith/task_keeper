@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadHistoryPages, loadNewUnreadNotifications, loadNotificationPages } from '../src/feeds.js';
+import {
+  foregroundReminderToast,
+  loadHistoryPages,
+  loadNewUnreadNotifications,
+  loadNotificationPages,
+} from '../src/feeds.js';
+
+test('foreground reminder toasts ignore schedule adjustment notifications', () => {
+  assert.equal(foregroundReminderToast([
+    { kind: 'schedule_adjustment', body: 'The date was adjusted.' },
+  ]), null);
+  assert.equal(foregroundReminderToast([
+    { kind: 'reminder', body: 'Water the plants.' },
+  ]), 'Reminder: Water the plants.');
+});
 
 test('history refresh preserves the number of loaded pages', async () => {
   const calls = [];
