@@ -56,12 +56,12 @@ async function withAppModule(run) {
 
 test('task fields are disabled while a save is in progress', async () => {
   await withAppModule(async ({ TaskForm }, setSaving) => {
-    for (const frequency of ['daily', 'weekly', 'monthly', 'yearly']) {
+    for (const frequency of ['once', 'daily', 'weekly', 'monthly', 'yearly']) {
       for (const saving of [false, true]) {
         setSaving(saving);
         const html = renderToStaticMarkup(React.createElement(TaskForm, {
           task: {
-            title: 'Test', frequency, due_time: '09:00', timezone: 'UTC',
+            title: 'Test', frequency, due_date: '2026-11-30', due_time: '09:00', timezone: 'UTC',
             weekly_day: 1, monthly_day: 1, yearly_month: 1, yearly_day: 1,
           },
           onClose: () => {},
@@ -77,6 +77,90 @@ test('task fields are disabled while a save is in progress', async () => {
         assert.match(match[2], /<select\b/);
       }
     }
+  });
+});
+
+test('one-time task form exposes a non-repeating option and required date field', async () => {
+  await withAppModule(async ({ TaskForm }) => {
+    const html = renderToStaticMarkup(React.createElement(TaskForm, {
+      task: {
+        title: 'Call the dentist',
+        frequency: 'once',
+        due_date: '2026-11-30',
+        due_time: '09:00',
+        timezone: 'UTC',
+      },
+      onClose: () => {},
+      onSave: () => {},
+    }));
+
+    assert.match(html, /<option value="once"(?: selected="")?>Doesn(?:&#x27;|')t repeat<\/option>/);
+    assert.match(html, /<input\b[^>]*type="date"[^>]*required=""/);
+    assert.match(html, /This task is scheduled once and will not repeat\./);
+  });
+});
+
+test('completed one-time task cards retain their scheduled date and time', async () => {
+  await withAppModule(async ({ TaskCard }) => {
+    const html = renderToStaticMarkup(React.createElement(TaskCard, {
+      task: {
+        id: 'task',
+        title: 'Call the dentist',
+        frequency: 'once',
+        due_date: '2026-11-30',
+        due_time: '09:00',
+        timezone: 'UTC',
+        occurrence_id: null,
+        due_at: null,
+        next_due_at: null,
+        one_time_completed_at: '2026-11-30T15:50:00.000Z',
+        archived: false,
+        description: '',
+        date_adjusted: false,
+      },
+      onEdit: () => {},
+      onComplete: () => {},
+      onSnooze: () => {},
+      onArchive: () => {},
+      onRestore: () => {},
+      onDelete: () => {},
+    }));
+
+    assert.match(html, /One time/);
+    assert.match(html, /Completed/);
+    assert.match(html, /2026/);
+    assert.doesNotMatch(html, /No open occurrence/);
+  });
+});
+
+test('one-time task cards without an open occurrence or completion show a neutral state', async () => {
+  await withAppModule(async ({ TaskCard }) => {
+    const html = renderToStaticMarkup(React.createElement(TaskCard, {
+      task: {
+        id: 'task',
+        title: 'Call the dentist',
+        frequency: 'once',
+        due_date: '2026-11-30',
+        due_time: '09:00',
+        timezone: 'UTC',
+        occurrence_id: null,
+        due_at: null,
+        next_due_at: null,
+        one_time_completed_at: null,
+        archived: false,
+        description: '',
+        date_adjusted: false,
+      },
+      onEdit: () => {},
+      onComplete: () => {},
+      onSnooze: () => {},
+      onArchive: () => {},
+      onRestore: () => {},
+      onDelete: () => {},
+    }));
+
+    assert.match(html, /No upcoming occurrence/);
+    assert.match(html, /2026/);
   });
 });
 
