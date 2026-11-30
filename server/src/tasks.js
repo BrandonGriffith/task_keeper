@@ -143,6 +143,18 @@ export function historyCursorFilter(userId, dueAt, occurrenceId) {
   };
 }
 
+export function parseHistoryPagination(query) {
+  const limit = Number(query.limit ?? 100);
+  const offset = Number(query.offset ?? 0);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new HttpError(400, 'History page size must be between 1 and 200');
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new HttpError(400, 'History offset must be a non-negative integer');
+  }
+  return { limit, offset };
+}
+
 export function historyDeletionPlan(occurrences) {
   const retainedOccurrenceIds = occurrences
     .filter((occurrence) => (
@@ -202,7 +214,7 @@ export function buildHistoryRestoreUpdate() {
 
 export function buildSupersedeOccurrenceUpdate(now) {
   return {
-    $set: { snoozedUntil: null, supersededAt: now },
+    $set: { snoozedUntil: null, supersededAt: now, activeSlot: randomUUID() },
     ...buildHistoryRestoreUpdate(),
   };
 }
@@ -238,10 +250,15 @@ export function buildSnoozeUpdate(now) {
 
 export async function restoreArchivedTask(database, task, now, session, ensure = ensureNextOpenOccurrence) {
   const first = firstOccurrence(task, now);
+  const expiredOneTimeSlot = task.frequency === 'once'
+    && task.nextDueAt != null
+    && missedOccurrenceExpiresAt(task, first.dueAt) <= now;
   const skippedOneTimeSlot = task.frequency === 'once'
-    && task.archivedAt
-    && first.dueAt > task.archivedAt
-    && first.dueAt <= now;
+    && (expiredOneTimeSlot || (
+      task.archivedAt
+      && first.dueAt > task.archivedAt
+      && first.dueAt <= now
+    ));
   const nextDueAt = task.frequency === 'once'
     ? (skippedOneTimeSlot ? null : task.nextDueAt)
     : (task.nextDueAt > first.dueAt ? task.nextDueAt : first.dueAt);
@@ -251,7 +268,10 @@ export async function restoreArchivedTask(database, task, now, session, ensure =
       userId: task.userId,
       status: 'pending',
       supersededAt: { $exists: false },
-      dueAt: { $lte: now, ...(task.archivedAt ? { $gt: task.archivedAt } : {}) },
+      dueAt: {
+        $lte: now,
+        ...(task.archivedAt && !expiredOneTimeSlot ? { $gt: task.archivedAt } : {}),
+      },
     },
     buildSupersedeOccurrenceUpdate(now),
     { session },
@@ -527,17 +547,10 @@ router.delete('/history', async (request, response) => {
 });
 
 router.get('/history', async (request, response) => {
-  const parsedLimit = Number(request.query.limit ?? 100);
-  const parsedOffset = Number(request.query.offset ?? 0);
+  const { limit: parsedLimit, offset: parsedOffset } = parseHistoryPagination(request.query);
   const beforeDueAt = request.query.before_due_at;
   const beforeId = request.query.before_id;
   const hasCursor = beforeDueAt !== undefined || beforeId !== undefined;
-  if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 200) {
-    throw new HttpError(400, 'History page size must be between 1 and 200');
-  }
-  if (!Number.isInteger(parsedOffset) || parsedOffset < 0) {
-    throw new HttpError(400, 'History offset must be a non-negative integer');
-  }
   if (hasCursor && (
     typeof beforeDueAt !== 'string'
     || Number.isNaN(new Date(beforeDueAt).getTime())
