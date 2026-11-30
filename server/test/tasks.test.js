@@ -11,6 +11,7 @@ import {
   historyCursorFilter,
   historyDeletionPlan,
   firstOccurrenceForTaskEdit,
+  loadAgendaOccurrences,
   occurrenceCanBeActedOn,
   parseHistoryPagination,
   restoreArchivedTask,
@@ -772,4 +773,86 @@ test('future occurrences cannot be acted on', () => {
     ),
     false,
   );
+});
+
+test('agenda includes upcoming slots and actionable same-day occurrences for active owned tasks', async () => {
+  const now = new Date('2026-11-30T17:00:00.000Z');
+  const end = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const task = {
+    _id: 'task-1',
+    title: 'Water the plants',
+    timezone: 'America/New_York',
+  };
+  const rows = [
+    {
+      _id: 'actionable-today',
+      taskId: task._id,
+      userId: 'user-1',
+      taskTitle: 'Water the plants',
+      dueAt: new Date('2026-11-30T16:00:00.000Z'),
+      status: 'missed',
+      missedAt: new Date('2026-11-30T16:01:00.000Z'),
+      snoozedUntil: new Date('2026-11-30T17:30:00.000Z'),
+    },
+    {
+      _id: 'upcoming',
+      taskId: task._id,
+      userId: 'user-1',
+      taskTitle: 'Old plant name',
+      dueAt: new Date('2026-12-02T16:00:00.000Z'),
+      status: 'pending',
+    },
+    {
+      _id: 'expired',
+      taskId: task._id,
+      userId: 'user-1',
+      dueAt: new Date('2026-11-29T16:00:00.000Z'),
+      status: 'missed',
+    },
+  ];
+  let taskFilter;
+  let occurrenceFilter;
+  let occurrenceSort;
+  const database = {
+    collection(name) {
+      if (name === 'tasks') {
+        return {
+          find(filter) {
+            taskFilter = filter;
+            return { toArray: async () => [task] };
+          },
+        };
+      }
+      assert.equal(name, 'occurrences');
+      return {
+        find(filter) {
+          occurrenceFilter = filter;
+          return {
+            sort(sort) {
+              occurrenceSort = sort;
+              return this;
+            },
+            toArray: async () => rows,
+          };
+        },
+      };
+    },
+  };
+
+  const result = await loadAgendaOccurrences(database, 'user-1', now);
+
+  assert.deepEqual(taskFilter, { userId: 'user-1', archived: false });
+  assert.deepEqual(occurrenceFilter, {
+    userId: 'user-1',
+    taskId: { $in: ['task-1'] },
+    status: { $in: ['pending', 'missed'] },
+    supersededAt: { $exists: false },
+    dueAt: { $lt: end },
+  });
+  assert.deepEqual(occurrenceSort, { dueAt: 1, _id: 1 });
+  assert.deepEqual(result.map((occurrence) => occurrence.id), ['actionable-today', 'upcoming']);
+  assert.equal(result[0].snoozed_until, rows[0].snoozedUntil);
+  assert.equal(result[0].timezone, task.timezone);
+  assert.equal(result[0].task_id, task._id);
+  assert.equal(result[1].title, task.title);
 });
