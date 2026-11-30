@@ -67,12 +67,19 @@ function addDays(value, count) {
   return date.toISOString().slice(0, 10);
 }
 
+function utcDate(year, month = 0, day = 1, hour = 0, minute = 0, second = 0) {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
+  date.setUTCHours(hour, minute, second);
+  return date;
+}
+
 function daysInMonth(year, month) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return utcDate(year, month, 0).getUTCDate();
 }
 
 function addMonths(year, month, count) {
-  const date = new Date(Date.UTC(year, month - 1 + count, 1));
+  const date = utcDate(year, month - 1 + count, 1);
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
 }
 
@@ -86,20 +93,20 @@ function weekday(value) {
 
 function representedUtc(instant, timeZone) {
   const actual = localDateTimeParts(instant, timeZone);
-  return Date.UTC(
+  return utcDate(
     actual.year,
     actual.month - 1,
     actual.day,
     actual.hour,
     actual.minute,
     actual.second,
-  );
+  ).getTime();
 }
 
 function toUtcInstant(date, dueTime, timeZone) {
   const { year, month, day } = parseDate(date);
   const [hour, minute] = dueTime.split(':').map(Number);
-  const target = Date.UTC(year, month - 1, day, hour, minute);
+  const target = utcDate(year, month - 1, day, hour, minute).getTime();
   let candidate = new Date(target);
   const seen = new Map();
   const candidates = [];
@@ -227,6 +234,7 @@ export function missedOccurrenceExpiresAt(config, dueAt) {
 
 export function occurrenceDateAdjusted(config, dueAt) {
   if (config.frequency !== 'monthly') return false;
-  const localDay = localDateParts(new Date(dueAt), config.timezone).day;
-  return localDay < config.monthlyDay;
+  const { year, month, day } = localDateParts(new Date(dueAt), config.timezone);
+  const lastDay = daysInMonth(year, month);
+  return config.monthlyDay > lastDay && day === lastDay;
 }
