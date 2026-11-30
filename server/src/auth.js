@@ -6,7 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { getDatabase } from './db.js';
 import { HttpError } from './errors.js';
 import { createAuthRateLimitStore } from './redis.js';
-import { parseCredentials } from './validation.js';
+import { parseCredentials, parseLoginCredentials } from './validation.js';
 
 const router = Router();
 
@@ -58,7 +58,7 @@ router.post('/register', authLimiter, async (request, response) => {
 });
 
 router.post('/login', authLimiter, async (request, response) => {
-  const input = parseCredentials(request.body);
+  const input = parseLoginCredentials(request.body);
   const user = await getDatabase().collection('users').findOne({ email: input.email });
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
     throw new HttpError(401, 'Email or password is incorrect');
