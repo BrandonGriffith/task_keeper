@@ -10,6 +10,13 @@ export function databaseForUri(mongoClient, uri, explicitName) {
   return mongoClient.db(name);
 }
 
+export function isLegacyActiveOccurrenceIndex(index) {
+  return index.unique
+    && index.key.taskId === 1
+    && index.key.dueAt === 1
+    && index.key.activeSlot !== 1;
+}
+
 export async function connectToDatabase() {
   if (database) return database;
   if (connectionPromise) return connectionPromise;
@@ -30,12 +37,7 @@ export async function connectToDatabase() {
         .hasNext();
       if (hasOccurrences) {
         const indexes = await occurrences.listIndexes().toArray();
-        const legacyIndexes = indexes.filter((index) => (
-          index.unique
-          && index.key.taskId === 1
-          && index.key.dueAt === 1
-          && !index.partialFilterExpression
-        ));
+        const legacyIndexes = indexes.filter(isLegacyActiveOccurrenceIndex);
         for (const index of legacyIndexes) await occurrences.dropIndex(index.name);
       }
 
@@ -44,7 +46,7 @@ export async function connectToDatabase() {
         connectingDatabase.collection('tasks').createIndex({ userId: 1, archived: 1, nextDueAt: 1 }),
         connectingDatabase.collection('tasks').createIndex({ archived: 1, nextDueAt: 1 }),
         occurrences.createIndex(
-          { taskId: 1, dueAt: 1 },
+          { taskId: 1, dueAt: 1, activeSlot: 1 },
           {
             unique: true,
             partialFilterExpression: {
