@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api as rawApi, createAuthenticatedApi, refreshAfterMutation } from './api.js';
-import { loadHistoryPages, loadNewUnreadNotifications, loadNotificationPages } from './feeds.js';
+import {
+  foregroundReminderToast,
+  loadHistoryPages,
+  loadNewUnreadNotifications,
+  loadNotificationPages,
+} from './feeds.js';
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
@@ -945,6 +950,7 @@ export default function App() {
         setNotificationNextCursor(result.next_cursor);
         setUnreadCount(result.unread_count);
         if (unseen.length) {
+          const reminderToast = foregroundReminderToast(unseen);
           if (browserAlertsReady) {
             const reminders = unseen.filter((notification) => notification.kind === 'reminder');
             if (reminders.length) {
@@ -964,16 +970,16 @@ export default function App() {
                 )));
               } catch (error) {
                 console.error('Could not display a task reminder browser notification.', error);
-                if (document.visibilityState === 'visible') {
-                  notify(unseen.length === 1 ? `Reminder: ${unseen[0].body}` : `${unseen.length} new reminders`);
+                if (document.visibilityState === 'visible' && reminderToast) {
+                  notify(reminderToast);
                 } else {
                   return;
                 }
               }
             }
           }
-          if (!browserAlertsReady && document.visibilityState === 'visible') {
-            notify(unseen.length === 1 ? `Reminder: ${unseen[0].body}` : `${unseen.length} new reminders`);
+          if (!browserAlertsReady && document.visibilityState === 'visible' && reminderToast) {
+            notify(reminderToast);
           }
         }
         if (!active || activeUserId.current !== requestUserId) return;
