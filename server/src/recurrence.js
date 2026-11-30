@@ -84,6 +84,18 @@ function weekday(value) {
   return new Date(`${value}T00:00:00.000Z`).getUTCDay();
 }
 
+function representedUtc(instant, timeZone) {
+  const actual = localDateTimeParts(instant, timeZone);
+  return Date.UTC(
+    actual.year,
+    actual.month - 1,
+    actual.day,
+    actual.hour,
+    actual.minute,
+    actual.second,
+  );
+}
+
 function toUtcInstant(date, dueTime, timeZone) {
   const { year, month, day } = parseDate(date);
   const [hour, minute] = dueTime.split(':').map(Number);
@@ -102,17 +114,16 @@ function toUtcInstant(date, dueTime, timeZone) {
     }
     seen.set(candidate.getTime(), candidates.length);
 
-    const actual = localDateTimeParts(candidate, timeZone);
-    const represented = Date.UTC(
-      actual.year,
-      actual.month - 1,
-      actual.day,
-      actual.hour,
-      actual.minute,
-      actual.second,
-    );
+    const represented = representedUtc(candidate, timeZone);
     const difference = target - represented;
-    if (difference === 0) return candidate;
+    if (difference === 0) {
+      // Check the previous offset for an earlier match in a repeated local time.
+      const previousDay = new Date(candidate.getTime() - 24 * 60 * 60 * 1000);
+      const previousOffset = representedUtc(previousDay, timeZone) - previousDay.getTime();
+      const earlier = new Date(target - previousOffset);
+      if (earlier < candidate && representedUtc(earlier, timeZone) === target) return earlier;
+      return candidate;
+    }
     candidates.push({ candidate, represented });
     candidate = new Date(candidate.getTime() + difference);
   }
