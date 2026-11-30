@@ -1,6 +1,6 @@
 # task_keeper
 
-A personal-first recurring task manager built with JavaScript, React, Node.js/Express, and MongoDB. Create daily, weekly, monthly, and yearly routines; mark each occurrence complete; review missed and completed history; and receive reminders.
+A personal-first task manager built with JavaScript, React, Node.js/Express, and MongoDB. Schedule one-time tasks or daily, weekly, monthly, and yearly routines; mark each occurrence complete; review missed and completed history; and receive reminders.
 
 ## Contents
 
@@ -130,7 +130,8 @@ The repository-shared [task_keeper control skill](./.github/skills/task-keeper-c
 
 - User registration and login with bcrypt password hashes, signed HTTP-only JWT cookies, rate-limited authentication endpoints, and Origin checks on unsafe requests. New passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's input limit. Sign-in also accepts legacy passwords up to 128 characters; bcrypt only verifies their first 72 UTF-8 bytes.
 - Optional Redis-backed shared rate limits for registration and login across API instances, plus a short-lived per-user cache for task lists, history, notifications, and notification settings. Cached responses expire after 10 seconds and are invalidated after relevant writes; without Redis, API reads go directly to MongoDB and rate limits remain in process memory.
-- Per-user tasks with title, notes, local due time, and IANA timezone.
+- Per-user tasks with title, notes, local due time, and IANA timezone; one-time tasks include a selected local calendar date and do not repeat. Completed one-time tasks remain marked **Completed** on their task card even if their history entry is deleted; changing the schedule clears that state and creates a new occurrence.
+- One-time and recurring daily, weekly, monthly, and yearly schedules.
 - Daily, weekly, monthly, and yearly recurrence.
 - Timezone-aware scheduling that retains the local due hour across daylight-saving time changes; nonexistent local times shift forward by the clock gap (for example, 02:30 becomes 03:30), including when a timezone skips a calendar date. Repeated local times use their first occurrence.
 - History keeps each occurrence's original timezone when a task's schedule is edited.
