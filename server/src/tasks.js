@@ -15,13 +15,15 @@ import { parseTaskInput } from './validation.js';
 
 const router = Router();
 
-function toApiTask(task, occurrence = null) {
+export function toApiTask(task, occurrence = null) {
   return {
     id: task._id,
     title: task.title,
     description: task.description,
     frequency: task.frequency,
     due_time: task.dueTime,
+    due_date: task.dueDate ?? null,
+    one_time_completed_at: task.oneTimeCompletedAt ?? null,
     timezone: task.timezone,
     weekly_day: task.weeklyDay ?? null,
     monthly_day: task.monthlyDay ?? null,
@@ -56,7 +58,7 @@ export function toApiOccurrence(occurrence, timezone) {
   };
 }
 
-function taskDocument(userId, input, nextDueAt, existing = {}) {
+function taskDocument(userId, input, nextDueAt, existing = {}, oneTimeCompletedAt = null) {
   const now = new Date();
   return {
     ...existing,
@@ -65,6 +67,8 @@ function taskDocument(userId, input, nextDueAt, existing = {}) {
     description: input.description,
     frequency: input.frequency,
     dueTime: input.dueTime,
+    dueDate: input.frequency === 'once' ? input.dueDate : null,
+    oneTimeCompletedAt: input.frequency === 'once' ? oneTimeCompletedAt : null,
     timezone: input.timezone,
     weeklyDay: input.weeklyDay ?? null,
     monthlyDay: input.monthlyDay ?? null,
@@ -234,7 +238,13 @@ export function buildSnoozeUpdate(now) {
 
 export async function restoreArchivedTask(database, task, now, session, ensure = ensureNextOpenOccurrence) {
   const first = firstOccurrence(task, now);
-  const nextDueAt = task.nextDueAt > first.dueAt ? task.nextDueAt : first.dueAt;
+  const skippedOneTimeSlot = task.frequency === 'once'
+    && task.archivedAt
+    && first.dueAt > task.archivedAt
+    && first.dueAt <= now;
+  const nextDueAt = task.frequency === 'once'
+    ? (skippedOneTimeSlot ? null : task.nextDueAt)
+    : (task.nextDueAt > first.dueAt ? task.nextDueAt : first.dueAt);
   await database.collection('occurrences').updateMany(
     {
       taskId: task._id,
@@ -254,7 +264,9 @@ export async function restoreArchivedTask(database, task, now, session, ensure =
     },
     { session },
   );
-  await ensure({ ...task, archived: false, nextDueAt }, session);
+  if (task.frequency !== 'once') {
+    await ensure({ ...task, archived: false, nextDueAt }, session);
+  }
 }
 
 function occurrenceHasNotExpired(occurrence, timezone, now) {
@@ -270,6 +282,7 @@ function hasSameSchedule(task, schedule) {
   return task.frequency === schedule.frequency
     && task.dueTime === schedule.dueTime
     && task.timezone === schedule.timezone
+    && (task.frequency !== 'once' || task.dueDate === schedule.dueDate)
     && (task.frequency !== 'weekly' || task.weeklyDay === schedule.weeklyDay)
     && (task.frequency !== 'monthly' || task.monthlyDay === schedule.monthlyDay)
     && (task.frequency !== 'yearly' || (
@@ -279,8 +292,31 @@ function hasSameSchedule(task, schedule) {
 
 export async function firstOccurrenceForTaskEdit(database, task, schedule, now, session) {
   const sameSchedule = hasSameSchedule(task, schedule);
-  const occurrences = database.collection('occurrences');
   let first = firstOccurrence(schedule, now);
+
+  if (
+    schedule.frequency === 'once'
+    && sameSchedule
+    && (task.nextDueAt === null || task.nextDueAt === undefined)
+  ) return null;
+
+  const occurrences = database.collection('occurrences');
+  if (schedule.frequency === 'once') {
+    if (sameSchedule) {
+      const filter = { taskId: task._id, userId: task.userId, dueAt: first.dueAt };
+      const open = await occurrences.findOne(
+        { ...filter, status: { $in: ['pending', 'missed'] }, supersededAt: { $exists: false } },
+        { projection: { _id: 1 }, session },
+      );
+      if (open) return first;
+      const completed = await occurrences.findOne(
+        { ...filter, status: 'completed' },
+        { projection: { _id: 1 }, session },
+      );
+      if (completed) return null;
+    }
+    return first;
+  }
 
   for (let iterations = 0; iterations < 400; iterations += 1) {
     const filter = { taskId: task._id, userId: task.userId, dueAt: first.dueAt };
@@ -319,8 +355,13 @@ export async function saveTask(userId, taskId, input, {
       const existing = await ownedTask(userId, taskId, session, database);
       if (existing.archived) throw new HttpError(409, 'Restore this task before editing it');
       first = await firstOccurrenceForTaskEdit(database, existing, schedule, now, session);
-      const next = nextOccurrence(schedule, first.dueAt);
-      task = taskDocument(userId, input, next.dueAt, existing);
+      const nextDueAt = input.frequency === 'once'
+        ? first?.dueAt ?? null
+        : nextOccurrence(schedule, first.dueAt).dueAt;
+      const oneTimeCompletedAt = input.frequency === 'once' && hasSameSchedule(existing, schedule)
+        ? existing.oneTimeCompletedAt ?? null
+        : null;
+      task = taskDocument(userId, input, nextDueAt, existing, oneTimeCompletedAt);
       await tasks.replaceOne({ _id: taskId, userId }, task, { session });
 
       const occurrences = database.collection('occurrences');
@@ -377,21 +418,25 @@ export async function saveTask(userId, taskId, input, {
       }
     } else {
       first = firstOccurrence(schedule, now);
-      const next = nextOccurrence(schedule, first.dueAt);
+      const nextDueAt = input.frequency === 'once'
+        ? first.dueAt
+        : nextOccurrence(schedule, first.dueAt).dueAt;
       task = {
         _id: randomUUID(),
-        ...taskDocument(userId, input, next.dueAt),
+        ...taskDocument(userId, input, nextDueAt),
       };
       await tasks.insertOne(task, { session });
     }
 
-    const { occurrence, created } = await insert(
-      task,
-      first.dueAt,
-      first.dateAdjusted,
-      session,
-    );
-    await insertAdjustment(task, occurrence, created, session);
+    if (first) {
+      const { occurrence, created } = await insert(
+        task,
+        first.dueAt,
+        first.dateAdjusted,
+        session,
+      );
+      await insertAdjustment(task, occurrence, created, session);
+    }
     return task;
   });
 }
@@ -692,7 +737,15 @@ router.post('/occurrences/:id/complete', async (request, response) => {
       { returnDocument: 'after', session },
     );
     if (!completed) throw new HttpError(404, 'Open task occurrence not found');
-    await ensureNextOpenOccurrence(task, session);
+    if (task.frequency === 'once') {
+      await getDatabase().collection('tasks').updateOne(
+        { _id: task._id, userId: request.user.id },
+        { $set: { nextDueAt: null, oneTimeCompletedAt: now, updatedAt: now } },
+        { session },
+      );
+    } else {
+      await ensureNextOpenOccurrence(task, session);
+    }
     return completed;
   });
   await invalidateUserReadCache(request.user.id);
