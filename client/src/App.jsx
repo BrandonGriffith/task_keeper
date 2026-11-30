@@ -12,6 +12,15 @@ const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
 const dueFormatters = new Map();
 const dateKeyFormatters = new Map();
+const oneTimeDateFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+});
+const oneTimeTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+});
 const notificationDateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -29,6 +38,7 @@ function localTimezone() {
 }
 
 function frequencyLabel(task) {
+  if (task.frequency === 'once') return 'One time';
   if (task.frequency === 'weekly') return `Weekly · ${weekdays[task.weekly_day]}`;
   if (task.frequency === 'monthly') return `Monthly · day ${task.monthly_day}`;
   if (task.frequency === 'yearly') return `Yearly · ${task.yearly_month}/${task.yearly_day}`;
@@ -42,6 +52,13 @@ function formatDue(instant, timezone) {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(instant));
+}
+
+function formatOneTimeSchedule(date, time) {
+  if (!date || !time) return 'No open occurrence';
+  return `${oneTimeDateFormatter.format(new Date(`${date}T00:00:00.000Z`))} · ${
+    oneTimeTimeFormatter.format(new Date(`2000-01-01T${time}:00.000Z`))
+  }`;
 }
 
 function dateKeyInTimezone(instant, timezone) {
@@ -130,7 +147,7 @@ function AuthScreen({
         <div className="brand-mark">t</div>
         <p className="eyebrow">A little more intentional</p>
         <h1>task_keeper</h1>
-        <p className="muted">Keep the recurring things from slipping through the cracks.</p>
+        <p className="muted">Keep the things you plan from slipping through the cracks.</p>
         <form onSubmit={submit} className="stack-form">
           <label>
             Email
@@ -195,6 +212,7 @@ function defaultTaskSchedule(now = new Date()) {
   const suggested = new Date(now.getTime() + 10 * 60_000);
   const yearlyDateIsLeapDay = suggested.getMonth() === 1 && suggested.getDate() === 29;
   return {
+    dueDate: `${suggested.getFullYear()}-${String(suggested.getMonth() + 1).padStart(2, '0')}-${String(suggested.getDate()).padStart(2, '0')}`,
     dueTime: `${String(suggested.getHours()).padStart(2, '0')}:${String(suggested.getMinutes()).padStart(2, '0')}`,
     weeklyDay: suggested.getDay(),
     monthlyDay: suggested.getDate(),
@@ -249,11 +267,13 @@ export function TaskForm({ task, onClose, onSave }) {
   }, [busy]);
   const now = new Date();
   const defaults = defaultTaskSchedule(now);
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const monthLength = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const [form, setForm] = useState(() => ({
     title: task?.title ?? '',
     description: task?.description ?? '',
     frequency: task?.frequency ?? 'daily',
+    dueDate: task?.due_date ?? defaults.dueDate,
     dueTime: task?.due_time?.slice(0, 5) ?? defaults.dueTime,
     timezone: task?.timezone ?? localTimezone(),
     weeklyDay: task?.weekly_day ?? defaults.weeklyDay,
@@ -282,6 +302,7 @@ export function TaskForm({ task, onClose, onSave }) {
       title: form.title,
       description: form.description,
       frequency: form.frequency,
+      ...(form.frequency === 'once' ? { dueDate: form.dueDate } : {}),
       dueTime: form.dueTime,
       timezone: form.timezone,
       ...(form.frequency === 'weekly' ? { weeklyDay: Number(form.weeklyDay) } : {}),
@@ -338,6 +359,7 @@ export function TaskForm({ task, onClose, onSave }) {
               <label>
                 Repeats
                 <select value={form.frequency} onChange={(event) => changeFrequency(event.target.value)}>
+                  <option value="once">Doesn't repeat</option>
                   <option value="daily">Every day</option>
                   <option value="weekly">Every week</option>
                   <option value="monthly">Every month</option>
@@ -352,7 +374,7 @@ export function TaskForm({ task, onClose, onSave }) {
                   value={form.dueTime}
                   onChange={(event) => setForm({ ...form, dueTime: event.target.value })}
                 />
-                {!task && (
+                {!task && form.frequency !== 'once' && (
                   <small>
                     Defaults to 10 minutes from now. The first occurrence is today if this time
                     has not passed; otherwise, it starts at the next scheduled time.
@@ -360,6 +382,19 @@ export function TaskForm({ task, onClose, onSave }) {
                 )}
               </label>
             </div>
+            {form.frequency === 'once' && (
+              <label>
+                Due date
+                <input
+                  type="date"
+                  required
+                  min={!task ? today : undefined}
+                  value={form.dueDate}
+                  onChange={(event) => setForm({ ...form, dueDate: event.target.value })}
+                />
+                <small>This task is scheduled once and will not repeat.</small>
+              </label>
+            )}
             {form.frequency === 'weekly' && (
               <label>
                 Due weekday
@@ -453,8 +488,15 @@ export function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRest
   const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > new Date();
   const dueLabel = isSnoozed
     ? 'Snoozed until'
-    : isMissed ? 'Missed occurrence' : isOpen ? 'Next due' : 'Schedule';
+    : isMissed ? 'Missed occurrence'
+      : isOpen ? 'Next due'
+        : task.frequency === 'once'
+          ? task.one_time_completed_at ? 'Completed' : task.next_due_at ? 'Scheduled for' : 'No upcoming occurrence'
+          : 'Schedule';
   const displayedDue = isSnoozed ? task.snoozed_until : task.due_at;
+  const dueText = task.frequency === 'once' && !isOpen
+    ? formatOneTimeSchedule(task.due_date, task.due_time)
+    : formatDue(displayedDue, task.timezone);
   return (
     <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`}>
       <div className="task-card-top">
@@ -473,7 +515,7 @@ export function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRest
       <div className="task-card-bottom">
         <div>
           <p className="due-label">{dueLabel}</p>
-          <p className="due-date">{formatDue(displayedDue, task.timezone)}</p>
+          <p className="due-date">{dueText}</p>
           {task.date_adjusted && (
             <p className="adjustment-note">Moved to this month’s last day; see notification history.</p>
           )}
@@ -1479,9 +1521,9 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(new Date())}</p>
-                <h1>{showArchived ? 'Archived tasks' : 'Your routines'}</h1>
+                <h1>{showArchived ? 'Archived tasks' : 'Your tasks'}</h1>
                 <p className="muted">
-                  {showArchived ? 'Past schedules stay here, with their history intact.' : 'A steady rhythm, one task at a time.'}
+                  {showArchived ? 'Past schedules stay here, with their history intact.' : 'One-time tasks and recurring routines, all in view.'}
                 </p>
               </div>
               <button
@@ -1513,8 +1555,8 @@ export default function App() {
             ) : (
               <div className="empty-state">
                 <div className="empty-illustration">✳</div>
-                <h2>{showArchived ? 'No archived tasks' : 'Start with one small routine'}</h2>
-                <p>{showArchived ? 'Archived tasks will appear here.' : 'Add a recurring task and we’ll help you keep it in view.'}</p>
+                <h2>{showArchived ? 'No archived tasks' : 'Start with one small task'}</h2>
+                <p>{showArchived ? 'Archived tasks will appear here.' : 'Add a one-time task or recurring routine and we’ll help you keep it in view.'}</p>
                 {!showArchived && <button className="primary-button" onClick={() => setModalTask(null)}>Create your first task</button>}
               </div>
             )}
