@@ -77,3 +77,11 @@ export async function loadNewUnreadNotifications(api, after) {
   } while (more);
   return { notifications, cursor };
 }
+
+export function foregroundReminderToast(notifications) {
+  const reminders = notifications.filter((notification) => notification.kind === 'reminder');
+  if (!reminders.length) return null;
+  return reminders.length === 1
+    ? `Reminder: ${reminders[0].body}`
+    : `${reminders.length} new reminders`;
+}
