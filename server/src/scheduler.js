@@ -29,6 +29,7 @@ function taskSchedule(task) {
   return {
     frequency: task.frequency,
     dueTime: task.dueTime,
+    dueDate: task.dueDate,
     timezone: task.timezone,
     weeklyDay: task.weeklyDay,
     monthlyDay: task.monthlyDay,
@@ -118,6 +119,7 @@ async function createUpcomingOccurrences(changedUserIds) {
   const tasks = await database.collection('tasks')
     .find({
       archived: false,
+      frequency: { $ne: 'once' },
       nextDueAt: { $lte: new Date(Date.now() + occurrenceHorizonMs) },
     })
     .sort({ nextDueAt: 1 })
@@ -199,6 +201,8 @@ export async function ensureNextOpenOccurrence(task, session, {
   insert = insertOccurrence,
   insertAdjustment = insertScheduleAdjustment,
 } = {}) {
+  if (task.frequency === 'once') return;
+
   const occurrences = database.collection('occurrences');
   const future = await occurrences.findOne(
     {
@@ -465,6 +469,15 @@ export async function advanceExpiredTask(database, task, occurrence, now, sessio
   insert = insertOccurrence,
   insertAdjustment = insertScheduleAdjustment,
 } = {}) {
+  if (task.frequency === 'once') {
+    await database.collection('tasks').updateOne(
+      { _id: task._id, userId: task.userId, archived: false },
+      { $set: { nextDueAt: null, updatedAt: now } },
+      { session },
+    );
+    return;
+  }
+
   const next = nextOccurrence(taskSchedule(task), occurrence.dueAt);
   if (!(task.nextDueAt instanceof Date) || Number.isNaN(task.nextDueAt.getTime())) {
     throw new Error(`Task ${task._id} has an invalid next occurrence`);
