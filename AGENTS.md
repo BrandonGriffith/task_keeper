@@ -4,7 +4,7 @@ Guidance for AI coding agents (Codex, Copilot, Claude, etc.) working on task_kee
 
 ## What this is
 
-A personal recurring-task manager (daily, weekly, monthly, yearly) with missed-task reminders. JavaScript only: React 19 + Vite client, Express 5 API, MongoDB Atlas, optional Redis for shared authentication rate limits and short-lived per-user API read caching, npm workspaces (`client`, `server`).
+A personal task manager with one-time schedules, recurring daily/weekly/monthly/yearly routines, and missed-task reminders. JavaScript only: React 19 + Vite client, Express 5 API, MongoDB Atlas, optional Redis for shared authentication rate limits and short-lived per-user API read caching, npm workspaces (`client`, `server`).
 
 ## Commands (run from the repo root)
 
@@ -48,7 +48,8 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 - Mongo documents use UUID string `_id` and camelCase fields. API responses use snake_case; keep that mapping.
 - Multi-document changes use `withMongoTransaction` (needs an Atlas or replica-set MongoDB).
-- Scope every user-data query and mutation by the authenticated `userId`. System-wide scheduler and lease queries are not user data.
+- Scope every user-data query and mutation by the authenticated `userId`. System-wide scheduler and lease queries are not user data. One-time tasks have one scheduled occurrence and must never be advanced into a repeat.
+- Completing a one-time task sets its task-level completion timestamp so the task card remains marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
 - Input validation uses zod in `server/src/validation.js`.
 - Users must never see raw server or stack errors. Show short friendly messages.
 - Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup change.
