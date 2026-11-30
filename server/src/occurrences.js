@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { getDatabase } from './db.js';
 import { reserveNotificationSequence } from './notifications.js';
 
-export async function insertOccurrence(task, dueAt, dateAdjusted, session) {
-  const occurrences = getDatabase().collection('occurrences');
+export async function insertOccurrence(task, dueAt, dateAdjusted, session, {
+  database = getDatabase(),
+} = {}) {
+  const occurrences = database.collection('occurrences');
   const document = {
     _id: randomUUID(),
     taskId: task._id,
     userId: task.userId,
+    activeSlot: 'active',
     taskTitle: task.title,
     timezone: task.timezone,
     dueAt,
@@ -23,8 +26,10 @@ export async function insertOccurrence(task, dueAt, dateAdjusted, session) {
   };
   const filter = {
     taskId: task._id,
+    userId: task.userId,
     dueAt,
     status: { $in: ['pending', 'missed'] },
+    supersededAt: { $exists: false },
   };
 
   try {
@@ -61,7 +66,7 @@ export async function insertScheduleAdjustment(task, occurrence, created, sessio
     dateStyle: 'long',
   }).format(occurrence.dueAt);
   await database.collection('notifications').updateOne(
-    { occurrenceId: occurrence._id, kind: 'schedule_adjustment' },
+    { occurrenceId: occurrence._id, userId: task.userId, kind: 'schedule_adjustment' },
     {
       $setOnInsert: {
         _id: randomUUID(),
