@@ -6,7 +6,7 @@ import {
   removeCurrentPushSubscription,
   unsubscribeCurrentPushSubscription,
 } from './push.js';
-import { readThemePreference, saveThemePreference } from './theme.js';
+import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
@@ -106,7 +106,7 @@ function AuthScreen({
     event.preventDefault();
     setError('');
     onClearStartupError();
-    if (new TextEncoder().encode(password).length > 72) {
+    if (mode === 'signup' && new TextEncoder().encode(password).length > 72) {
       setError('Password cannot exceed 72 UTF-8 bytes.');
       return;
     }
@@ -154,9 +154,9 @@ function AuthScreen({
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-            <small>
-              Use at least 10 characters and no more than 72 UTF-8 bytes.
-            </small>
+            {mode === 'signup' && (
+              <small>Use at least 10 characters and no more than 72 UTF-8 bytes.</small>
+            )}
           </label>
           {startupError && (
             <>
@@ -203,7 +203,50 @@ function defaultTaskSchedule(now = new Date()) {
   };
 }
 
-function TaskForm({ task, onClose, onSave }) {
+export function TaskForm({ task, onClose, onSave }) {
+  const dialogRef = useRef(null);
+  const previousFocus = useRef(document.activeElement);
+  const [busy, setBusy] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = () => {
+    if (!busy) onClose();
+  };
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const focusable = () => [...dialog.querySelectorAll(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+    )].filter((element) => element.getClientRects().length);
+    dialog.querySelector('input')?.focus();
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRef.current();
+      } else if (event.key === 'Tab') {
+        const elements = focusable();
+        if (!elements.length) {
+          event.preventDefault();
+          return;
+        }
+        const first = elements[0];
+        const last = elements[elements.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (busy) dialogRef.current?.focus();
+  }, [busy]);
   const now = new Date();
   const defaults = defaultTaskSchedule(now);
   const monthLength = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -219,7 +262,6 @@ function TaskForm({ task, onClose, onSave }) {
     yearlyDay: task?.yearly_day ?? defaults.yearlyDay,
   }));
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const yearDays = new Date(2000, form.yearlyMonth, 0).getDate();
   const allowedYearDays = form.yearlyMonth === 2 ? Math.min(yearDays, 28) : yearDays;
 
@@ -233,6 +275,7 @@ function TaskForm({ task, onClose, onSave }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     setError('');
     setBusy(true);
     const payload = {
@@ -259,133 +302,135 @@ function TaskForm({ task, onClose, onSave }) {
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
+      if (event.target === event.currentTarget) closeRef.current();
     }}>
-      <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-form-title">
+      <section ref={dialogRef} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-form-title" aria-busy={busy} tabIndex="-1">
         <div className="modal-heading">
           <div>
             <p className="eyebrow">{task ? 'Update your routine' : 'Make room for what matters'}</p>
             <h2 id="task-form-title">{task ? 'Edit task' : 'New task'}</h2>
           </div>
-          <button className="icon-button" aria-label="Close" onClick={onClose}>×</button>
+          <button className="icon-button" aria-label="Close" disabled={busy} onClick={onClose}>×</button>
         </div>
         <form className="stack-form" onSubmit={submit}>
-          <label>
-            Task name
-            <input
-              autoFocus
-              required
-              maxLength="120"
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-              placeholder="e.g. Water the plants"
-            />
-          </label>
-          <label>
-            Notes <span className="optional">(optional)</span>
-            <textarea
-              rows="3"
-              maxLength="2000"
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </label>
-          <div className="form-row">
+          <fieldset className="task-form-fields" disabled={busy}>
             <label>
-              Repeats
-              <select value={form.frequency} onChange={(event) => changeFrequency(event.target.value)}>
-                <option value="daily">Every day</option>
-                <option value="weekly">Every week</option>
-                <option value="monthly">Every month</option>
-                <option value="yearly">Every year</option>
-              </select>
-            </label>
-            <label>
-              Due time
+              Task name
               <input
-                type="time"
+                autoFocus
                 required
-                value={form.dueTime}
-                onChange={(event) => setForm({ ...form, dueTime: event.target.value })}
+                maxLength="120"
+                value={form.title}
+                onChange={(event) => setForm({ ...form, title: event.target.value })}
+                placeholder="e.g. Water the plants"
               />
-              {!task && (
-                <small>
-                  Defaults to 10 minutes from now. The first occurrence is today if this time
-                  has not passed; otherwise, it starts at the next scheduled time.
-                </small>
-              )}
             </label>
-          </div>
-          {form.frequency === 'weekly' && (
             <label>
-              Due weekday
-              <select
-                value={form.weeklyDay}
-                onChange={(event) => setForm({ ...form, weeklyDay: Number(event.target.value) })}
-              >
-                {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
-              </select>
+              Notes <span className="optional">(optional)</span>
+              <textarea
+                rows="3"
+                maxLength="2000"
+                value={form.description}
+                onChange={(event) => setForm({ ...form, description: event.target.value })}
+              />
             </label>
-          )}
-          {form.frequency === 'monthly' && (
-            <label>
-              Day of month
-              <select
-                required
-                value={form.monthlyDay}
-                onChange={(event) => setForm({ ...form, monthlyDay: Number(event.target.value) })}
-              >
-                {Array.from({ length: 31 }, (_, index) => index + 1)
-                  .map((day) => <option key={day} value={day}>{day}</option>)}
-              </select>
-              <small>
-                In a shorter month, the task moves to its last day and a notice is added.
-              </small>
-            </label>
-          )}
-          {form.frequency === 'yearly' && (
             <div className="form-row">
               <label>
-                Month
-                <select
-                  value={form.yearlyMonth}
-                  onChange={(event) => {
-                    const yearlyMonth = Number(event.target.value);
-                    const maxDays = yearlyMonth === 2
-                      ? 28
-                      : new Date(2000, yearlyMonth, 0).getDate();
-                    setForm({
-                      ...form,
-                      yearlyMonth,
-                      yearlyDay: Math.min(form.yearlyDay, maxDays),
-                    });
-                  }}
-                >
-                  {Array.from({ length: 12 }, (_, index) => (
-                    <option key={index + 1} value={index + 1}>
-                      {new Date(2000, index, 1).toLocaleString(undefined, { month: 'long' })}
-                    </option>
-                  ))}
+                Repeats
+                <select value={form.frequency} onChange={(event) => changeFrequency(event.target.value)}>
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                  <option value="monthly">Every month</option>
+                  <option value="yearly">Every year</option>
                 </select>
               </label>
               <label>
-                Day
-                <select
-                  value={form.yearlyDay}
-                  onChange={(event) => setForm({ ...form, yearlyDay: Number(event.target.value) })}
-                >
-                  {Array.from({ length: allowedYearDays }, (_, index) => index + 1)
-                    .map((day) => <option key={day} value={day}>{day}</option>)}
-                </select>
+                Due time
+                <input
+                  type="time"
+                  required
+                  value={form.dueTime}
+                  onChange={(event) => setForm({ ...form, dueTime: event.target.value })}
+                />
+                {!task && (
+                  <small>
+                    Defaults to 10 minutes from now. The first occurrence is today if this time
+                    has not passed; otherwise, it starts at the next scheduled time.
+                  </small>
+                )}
               </label>
             </div>
-          )}
+            {form.frequency === 'weekly' && (
+              <label>
+                Due weekday
+                <select
+                  value={form.weeklyDay}
+                  onChange={(event) => setForm({ ...form, weeklyDay: Number(event.target.value) })}
+                >
+                  {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
+                </select>
+              </label>
+            )}
+            {form.frequency === 'monthly' && (
+              <label>
+                Day of month
+                <select
+                  required
+                  value={form.monthlyDay}
+                  onChange={(event) => setForm({ ...form, monthlyDay: Number(event.target.value) })}
+                >
+                  {Array.from({ length: 31 }, (_, index) => index + 1)
+                    .map((day) => <option key={day} value={day}>{day}</option>)}
+                </select>
+                <small>
+                  In a shorter month, the task moves to its last day and a notice is added.
+                </small>
+              </label>
+            )}
+            {form.frequency === 'yearly' && (
+              <div className="form-row">
+                <label>
+                  Month
+                  <select
+                    value={form.yearlyMonth}
+                    onChange={(event) => {
+                      const yearlyMonth = Number(event.target.value);
+                      const maxDays = yearlyMonth === 2
+                        ? 28
+                        : new Date(2000, yearlyMonth, 0).getDate();
+                      setForm({
+                        ...form,
+                        yearlyMonth,
+                        yearlyDay: Math.min(form.yearlyDay, maxDays),
+                      });
+                    }}
+                  >
+                    {Array.from({ length: 12 }, (_, index) => (
+                      <option key={index + 1} value={index + 1}>
+                        {new Date(2000, index, 1).toLocaleString(undefined, { month: 'long' })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Day
+                  <select
+                    value={form.yearlyDay}
+                    onChange={(event) => setForm({ ...form, yearlyDay: Number(event.target.value) })}
+                  >
+                    {Array.from({ length: allowedYearDays }, (_, index) => index + 1)
+                      .map((day) => <option key={day} value={day}>{day}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
+          </fieldset>
           <p className="timezone-note">
             Times follow this task's timezone: <strong>{form.timezone}</strong>
           </p>
           {error && <p className="error-message" role="alert">{error}</p>}
           <div className="form-actions">
-            <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
+            <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button>
             <button className="primary-button" disabled={busy}>
               {busy ? 'Saving…' : task ? 'Save changes' : 'Create task'}
             </button>
@@ -396,13 +441,14 @@ function TaskForm({ task, onClose, onSave }) {
   );
 }
 
-function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRestore, onDelete }) {
+export function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRestore, onDelete }) {
   const isOpen = Boolean(task.occurrence_id);
   const dueNow = task.due_at && new Date(task.due_at) <= new Date();
-  const canComplete = task.due_at
-    && task.timezone
-    && dateKeyInTimezone(new Date(task.due_at), task.timezone)
-      <= dateKeyInTimezone(new Date(), task.timezone);
+  const dueDay = task.due_at && task.timezone
+    ? dateKeyInTimezone(new Date(task.due_at), task.timezone)
+    : null;
+  const canComplete = dueDay !== null
+    && dueDay === dateKeyInTimezone(new Date(), task.timezone);
   const isMissed = task.occurrence_status === 'missed';
   const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > new Date();
   const dueLabel = isSnoozed
@@ -442,7 +488,7 @@ function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRestore, on
               >
                 Complete
               </button>
-              {(isMissed || dueNow) && (
+              {(isMissed || dueNow) && canComplete && (
                 <button className="quiet-button" onClick={() => onSnooze(task.occurrence_id)}>
                   Snooze 30m
                 </button>
@@ -710,7 +756,7 @@ export default function App() {
   ), []);
 
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+    applyTheme(darkMode ? 'dark' : 'light');
     saveThemePreference(darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
@@ -1236,15 +1282,13 @@ export default function App() {
     setSettingsBusy(true);
     setSettingsNotice('');
     try {
-      const registration = await navigator.serviceWorker.getRegistration();
-      const subscription = await registration?.pushManager.getSubscription();
-      if (subscription) {
-        await api('/push-subscriptions', {
+      await removeCurrentPushSubscription(
+        navigator.serviceWorker,
+        (endpoint) => api('/push-subscriptions', {
           method: 'DELETE',
-          body: JSON.stringify({ endpoint: subscription.endpoint }),
-        });
-        await subscription.unsubscribe();
-      }
+          body: JSON.stringify({ endpoint }),
+        }),
+      );
       setBackgroundPushReady(false);
       setSettingsNotice('Background push was removed from this browser.');
     } catch (error) {
