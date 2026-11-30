@@ -555,6 +555,7 @@ export async function expireMissedOccurrences(changedUserIds, {
             : {}),
           missedExpiresAt: expectedExpiry,
           supersededAt: now,
+          activeSlot: randomUUID(),
           snoozedUntil: null,
         },
       }, { session });
