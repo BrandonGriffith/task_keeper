@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  activeTaskForOccurrence,
   buildCompletionUpdate,
   buildHistoryRestoreUpdate,
   buildSnoozeUpdate,
@@ -9,10 +10,233 @@ import {
   historyClearFilter,
   historyCursorFilter,
   historyDeletionPlan,
+  firstOccurrenceForTaskEdit,
   occurrenceCanBeActedOn,
   restoreArchivedTask,
+  saveTask,
   toApiOccurrence,
 } from '../src/tasks.js';
+
+function occurrenceDatabase(rows) {
+  return {
+    collection(name) {
+      assert.equal(name, 'occurrences');
+      return {
+        findOne: async (filter) => rows.find((row) => (
+          row.taskId === filter.taskId
+          && row.userId === filter.userId
+          && row.dueAt.getTime() === filter.dueAt.getTime()
+          && (typeof filter.status === 'string'
+            ? row.status === filter.status
+            : filter.status.$in.includes(row.status))
+          && (!filter.supersededAt || !Object.hasOwn(row, 'supersededAt'))
+        )) ?? null,
+      };
+    },
+  };
+}
+
+test('editing after early completion does not recreate the completed occurrence', async () => {
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '15:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-11-30T15:00:00Z'),
+  };
+  const now = new Date('2026-11-29T12:00:00Z');
+  const completed = {
+    taskId: 'task', userId: 'user', status: 'completed',
+    dueAt: new Date('2026-11-29T15:00:00Z'),
+  };
+  const selected = await firstOccurrenceForTaskEdit(
+    occurrenceDatabase([completed]), task, task, now, {},
+  );
+  assert.equal(selected.dueAt.toISOString(), '2026-11-30T15:00:00.000Z');
+});
+
+test('editing preserves generated slots after completed history is deleted', async () => {
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '15:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-12-01T15:00:00Z'),
+  };
+  const pending = {
+    taskId: 'task', userId: 'user', status: 'pending',
+    dueAt: new Date('2026-11-30T15:00:00Z'),
+  };
+  const now = new Date('2026-11-29T12:00:00Z');
+  const selected = await firstOccurrenceForTaskEdit(
+    occurrenceDatabase([pending]), task, task, now, {},
+  );
+  assert.equal(selected.dueAt.toISOString(), '2026-11-30T15:00:00.000Z');
+
+  const newSchedule = { ...task, dueTime: '16:00' };
+  const rescheduled = await firstOccurrenceForTaskEdit(
+    occurrenceDatabase([pending]), task, newSchedule, now, {},
+  );
+  assert.equal(rescheduled.dueAt.toISOString(), '2026-11-29T16:00:00.000Z');
+});
+
+test('saving an edited task schedules the next slot after an early completion', async () => {
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '15:00', timezone: 'UTC',
+    title: 'Before', description: '', archived: false,
+    nextDueAt: new Date('2026-12-01T15:00:00Z'),
+  };
+  const completed = {
+    _id: 'completed', taskId: 'task', userId: 'user', status: 'completed',
+    dueAt: new Date('2026-11-29T15:00:00Z'),
+  };
+  const pending = {
+    _id: 'pending', taskId: 'task', userId: 'user', status: 'pending',
+    dueAt: new Date('2026-11-30T15:00:00Z'),
+  };
+  const occurrenceLookup = occurrenceDatabase([completed, pending]).collection('occurrences');
+  const calls = [];
+  const database = {
+    collection(name) {
+      if (name === 'tasks') return {
+        findOne: async () => task,
+        replaceOne: async (_filter, replacement) => { calls.push(['saved', replacement]); },
+      };
+      if (name === 'occurrences') return {
+        ...occurrenceLookup,
+        updateMany: async () => {},
+        find: (filter) => ({ toArray: async () => filter.status === 'missed' ? [] : [pending] }),
+        deleteMany: async () => {},
+      };
+      if (name === 'notifications') return {
+        find: () => ({ toArray: async () => [] }),
+      };
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+  };
+  const session = {};
+  const saved = await saveTask('user', 'task', { ...task, title: 'After' }, {
+    database,
+    transaction: (callback) => callback(session),
+    clock: () => new Date('2026-11-29T12:00:00Z'),
+    insert: async (_task, dueAt, _adjusted, actualSession) => {
+      assert.equal(actualSession, session);
+      calls.push(['inserted', dueAt]);
+      return { occurrence: {}, created: true };
+    },
+    insertAdjustment: async () => {},
+  });
+  assert.equal(saved.title, 'After');
+  assert.equal(saved.nextDueAt.toISOString(), '2026-12-01T15:00:00.000Z');
+  assert.equal(calls.find(([kind]) => kind === 'inserted')[1].toISOString(), '2026-11-30T15:00:00.000Z');
+});
+
+test('editing preserves actionable missed occurrences only when the schedule is unchanged', async () => {
+  const now = new Date('2026-11-29T23:00:00Z');
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '09:00',
+    timezone: 'America/New_York', title: 'Before', description: '', archived: false,
+    nextDueAt: new Date('2026-12-01T14:00:00Z'),
+  };
+  for (const changedSchedule of [false, true]) {
+    const active = {
+      _id: 'active', taskId: 'task', userId: 'user', status: 'missed',
+      dueAt: new Date('2026-11-29T14:00:00Z'), timezone: task.timezone,
+      snoozedUntil: new Date('2026-11-29T23:30:00Z'), historyDeletedAt: now,
+    };
+    const expired = {
+      _id: 'expired', taskId: 'task', userId: 'user', status: 'missed',
+      dueAt: new Date('2026-11-28T14:00:00Z'), timezone: task.timezone,
+    };
+    const pending = {
+      _id: 'pending', taskId: 'task', userId: 'user', status: 'pending',
+      dueAt: new Date('2026-11-30T14:00:00Z'),
+    };
+    const rows = [active, expired, pending];
+    const lookup = occurrenceDatabase(rows).collection('occurrences');
+    const database = {
+      collection(name) {
+        if (name === 'tasks') return { findOne: async () => task, replaceOne: async () => {} };
+        if (name === 'notifications') return { find: () => ({ toArray: async () => [] }) };
+        assert.equal(name, 'occurrences');
+        return {
+          ...lookup,
+          find: (filter) => ({ toArray: async () => (
+            filter.status === 'missed' ? [active, expired] : [pending]
+          ) }),
+          updateMany: async (filter, update) => {
+            for (const row of rows) {
+              const statusMatches = typeof filter.status === 'string'
+                ? row.status === filter.status : filter.status.$in.includes(row.status);
+              if (!statusMatches || (filter.dueAt && row.dueAt > filter.dueAt.$lte)
+                || filter._id?.$nin?.includes(row._id)
+                || (filter._id?.$in && !filter._id.$in.includes(row._id))) continue;
+              Object.assign(row, update.$set);
+              if (update.$unset?.historyDeletedAt !== undefined) delete row.historyDeletedAt;
+            }
+          },
+          deleteMany: async () => {},
+        };
+      },
+    };
+    await saveTask('user', 'task', {
+      ...task, title: 'After', dueTime: changedSchedule ? '10:00' : task.dueTime,
+    }, {
+      database,
+      transaction: (callback) => callback({}),
+      clock: () => now,
+      insert: async () => ({ occurrence: {}, created: true }),
+      insertAdjustment: async () => {},
+    });
+    assert.equal(active.supersededAt, changedSchedule ? now : undefined);
+    assert.equal(active.snoozedUntil, null);
+    assert.equal(active.historyDeletedAt, undefined);
+    assert.equal(expired.supersededAt, now);
+  }
+});
+
+test('saving an archived task is rejected before changing its schedule', async () => {
+  const task = { _id: 'task', userId: 'user', archived: true };
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return {
+        findOne: async () => task,
+        replaceOne: async () => assert.fail('An archived task must not be changed'),
+      };
+    },
+  };
+  await assert.rejects(saveTask('user', 'task', {
+    frequency: 'daily', dueTime: '15:00', timezone: 'UTC', title: 'Edited',
+  }, {
+    database,
+    transaction: (callback) => callback({}),
+    insert: async () => assert.fail('An archived task must not receive occurrences'),
+  }), { statusCode: 409 });
+});
+
+test('occurrence actions lock only an active task belonging to the caller', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const session = {};
+  const task = { _id: 'task', userId: 'user', archived: false };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      findOneAndUpdate: async (...args) => {
+        calls.push(args);
+        return task;
+      },
+    }),
+  };
+  assert.equal(await activeTaskForOccurrence(database, { taskId: 'task' }, 'user', now, session), task);
+  assert.deepEqual(calls[0], [
+    { _id: 'task', userId: 'user', archived: false },
+    { $set: { updatedAt: now } },
+    { returnDocument: 'after', session },
+  ]);
+});
+
+test('occurrence actions reject an archived or unavailable task', async () => {
+  const database = { collection: () => ({ findOneAndUpdate: async () => null }) };
+  await assert.rejects(
+    activeTaskForOccurrence(database, { taskId: 'task' }, 'user', new Date(), {}),
+    { statusCode: 409 },
+  );
+});
 
 test('restoring an archived task skips paused slots without recreating missed history', async () => {
   const now = new Date('2026-11-29T12:00:00Z');
