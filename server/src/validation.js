@@ -13,9 +13,10 @@ const credentialsSchema = loginCredentialsSchema.refine(
 const baseTask = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).default(''),
-  frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
+  frequency: z.enum(['once', 'daily', 'weekly', 'monthly', 'yearly']),
   dueTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   timezone: z.string().min(1).max(100),
+  dueDate: z.string().optional(),
   weeklyDay: z.number().int().min(0).max(6).optional(),
   monthlyDay: z.number().int().min(1).max(31).optional(),
   yearlyMonth: z.number().int().min(1).max(12).optional(),
@@ -30,8 +31,20 @@ export function parseLoginCredentials(body) {
   return loginCredentialsSchema.parse(body);
 }
 
+function validCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 export function parseTaskInput(body) {
   const input = baseTask.parse(body);
+  if (input.frequency === 'once' && !input.dueDate) {
+    throw new HttpError(400, 'Choose a date for a one-time task');
+  }
+  if (input.frequency === 'once' && !validCalendarDate(input.dueDate)) {
+    throw new HttpError(400, 'Choose a valid date');
+  }
   if (input.frequency === 'weekly' && input.weeklyDay === undefined) {
     throw new HttpError(400, 'Choose a weekday for a weekly task');
   }
