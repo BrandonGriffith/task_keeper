@@ -5,6 +5,7 @@ import {
   missedOccurrenceExpiresAt,
   nextOccurrence,
   occurrenceDayHasArrived,
+  occurrenceDateAdjusted,
 } from '../src/recurrence.js';
 
 test('monthly recurrence clamps a selected day to the end of shorter months', () => {
@@ -71,6 +72,24 @@ test('one-time schedules resolve the selected local date and never produce a nex
   assert.equal(nextOccurrence(schedule, first.dueAt), null);
 });
 
+test('low four-digit years remain intact during one-time and monthly scheduling', () => {
+  const oneTime = firstOccurrence({
+    frequency: 'once',
+    dueDate: '0099-01-01',
+    dueTime: '09:00',
+    timezone: 'UTC',
+  }, new Date('2026-01-01T00:00:00.000Z'));
+  const monthly = nextOccurrence({
+    frequency: 'monthly',
+    timezone: 'UTC',
+    dueTime: '09:00',
+    monthlyDay: 31,
+  }, '0099-01-31T09:00:00.000Z');
+
+  assert.equal(oneTime.dueAt.toISOString(), '0099-01-01T09:00:00.000Z');
+  assert.equal(monthly.dueAt.toISOString(), '0099-02-28T09:00:00.000Z');
+});
+
 test('a skipped local calendar date shifts forward and daily recurrence advances', () => {
   const task = { frequency: 'daily', timezone: 'Pacific/Apia', dueTime: '12:00' };
   const next = nextOccurrence(task, '2011-12-29T22:00:00.000Z');
@@ -92,10 +111,15 @@ test('monthly and yearly schedules advance after a skipped date crosses a month 
   };
   const shiftedMonthly = nextOccurrence(monthly, '1994-11-30T22:00:00.000Z');
   const shiftedYearly = nextOccurrence(yearly, '1993-12-31T22:00:00.000Z');
+  const afterSkippedMonthly = nextOccurrence(monthly, shiftedMonthly.dueAt);
+  const clampedMonthly = nextOccurrence(monthly, afterSkippedMonthly.dueAt);
   assert.equal(shiftedMonthly.dueAt.toISOString(), '1994-12-31T22:00:00.000Z');
   assert.equal(shiftedYearly.dueAt.toISOString(), '1994-12-31T22:00:00.000Z');
-  assert.equal(nextOccurrence(monthly, shiftedMonthly.dueAt).dueAt.toISOString(), '1995-01-30T22:00:00.000Z');
+  assert.equal(afterSkippedMonthly.dueAt.toISOString(), '1995-01-30T22:00:00.000Z');
+  assert.equal(clampedMonthly.dueAt.toISOString(), '1995-02-27T22:00:00.000Z');
   assert.equal(nextOccurrence(yearly, shiftedYearly.dueAt).dueAt.toISOString(), '1995-12-30T22:00:00.000Z');
+  assert.equal(occurrenceDateAdjusted(monthly, shiftedMonthly.dueAt), false);
+  assert.equal(occurrenceDateAdjusted(monthly, clampedMonthly.dueAt), true);
 });
 
 test('a daily missed occurrence expires at midnight in its schedule timezone', () => {
