@@ -38,12 +38,29 @@ test('push subscription registration reports endpoints owned by another account 
     async updateOne() {
       throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
     },
+    async findOne() {
+      return { userId: 'user-1' };
+    },
   };
 
   await assert.rejects(
     upsertPushSubscription(collection, 'user-2', subscription),
     (error) => error instanceof HttpError && error.statusCode === 409,
   );
+});
+
+test('push subscription registration treats a concurrent insert by the same account as success', async () => {
+  const collection = {
+    async updateOne() {
+      throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
+    },
+    async findOne(filter) {
+      assert.deepEqual(filter, { endpoint: subscription.endpoint });
+      return { userId: 'user-2' };
+    },
+  };
+
+  await assert.doesNotReject(upsertPushSubscription(collection, 'user-2', subscription));
 });
 
 test('push subscription endpoints must use an allowed secure notification host', () => {
