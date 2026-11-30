@@ -39,6 +39,24 @@ test('a nonexistent spring-forward due time shifts forward by the DST gap', () =
   assert.equal(occurrence.dueAt.toISOString(), '2026-03-08T07:30:00.000Z');
 });
 
+test('a repeated local due time uses its first occurrence', () => {
+  const london = { frequency: 'daily', timezone: 'Europe/London', dueTime: '01:30' };
+  assert.equal(
+    nextOccurrence(london, '2026-10-24T00:30:00.000Z').dueAt.toISOString(),
+    '2026-10-25T00:30:00.000Z',
+  );
+  assert.equal(
+    firstOccurrence(london, new Date('2026-10-25T00:45:00.000Z')).dueAt.toISOString(),
+    '2026-10-26T01:30:00.000Z',
+  );
+
+  const lordHowe = { frequency: 'daily', timezone: 'Australia/Lord_Howe', dueTime: '01:45' };
+  assert.equal(
+    nextOccurrence(lordHowe, '2026-04-03T14:45:00.000Z').dueAt.toISOString(),
+    '2026-04-04T14:45:00.000Z',
+  );
+});
+
 test('a skipped local calendar date shifts forward and daily recurrence advances', () => {
   const task = { frequency: 'daily', timezone: 'Pacific/Apia', dueTime: '12:00' };
   const next = nextOccurrence(task, '2011-12-29T22:00:00.000Z');
