@@ -3,11 +3,13 @@ import test from 'node:test';
 import {
   advanceExpiredTask,
   buildReminderNotification,
+  ensureNextOpenOccurrence,
   expireMissedOccurrences,
   loadReminderCandidates,
   loadOccurrencesForExpiry,
   missedOccurrenceReminderEligible,
   processClaimedDelivery,
+  processDeliveryOutbox,
   startScheduler,
   stopScheduler,
 } from '../src/scheduler.js';
@@ -173,6 +175,49 @@ test('archived tasks are filtered before reminder batch limits', async () => {
   assert.equal(pipeline.find((stage) => stage.$lookup).$lookup.pipeline[0].$match.archived, false);
 });
 
+test('ensuring the next occurrence scopes its task lookup and update to the owner', async () => {
+  const task = {
+    _id: 'task-1',
+    userId: 'user-1',
+    archived: false,
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date(Date.now() + 24 * 60 * 60_000),
+  };
+  const session = {};
+  const occurrenceQueries = [];
+  const taskUpdates = [];
+  const database = {
+    collection(name) {
+      if (name === 'occurrences') {
+        return {
+          findOne: async (...args) => {
+            occurrenceQueries.push(args);
+            return null;
+          },
+        };
+      }
+      assert.equal(name, 'tasks');
+      return { updateOne: async (...args) => taskUpdates.push(args) };
+    },
+  };
+
+  await ensureNextOpenOccurrence(task, session, {
+    database,
+    insert: async () => ({ occurrence: {}, created: false }),
+  });
+
+  assert.equal(occurrenceQueries[0][0].userId, task.userId);
+  assert.deepEqual(occurrenceQueries[0][0].supersededAt, { $exists: false });
+  assert.deepEqual(taskUpdates[0][0], {
+    _id: task._id,
+    userId: task.userId,
+    archived: false,
+  });
+  assert.equal(taskUpdates[0][2].session, session);
+});
+
 test('expiry does not invent missed history for pending archived occurrences', async () => {
   await stopScheduler();
   const now = new Date('2026-11-29T12:00:00Z');
@@ -329,17 +374,26 @@ test('a failed expiry batch retries before advancing its recheck cursor', async 
 
 test('a claimed delivery is removed when its notification no longer exists', async () => {
   const deletes = [];
+  const lookups = [];
   const originalConsoleError = console.error;
   console.error = () => {};
   try {
     await processClaimedDelivery({
       _id: 'delivery-1',
       notificationId: 'notification-1',
+      userId: 'user-1',
       status: 'sending',
       attempts: 1,
       channel: 'email',
     }, {
-      database: { collection: () => ({ findOne: async () => null }) },
+      database: {
+        collection: () => ({
+          findOne: async (...args) => {
+            lookups.push(args);
+            return null;
+          },
+        }),
+      },
       collection: {
         deleteOne: async (...args) => deletes.push(args),
         updateOne: async () => assert.fail('orphaned delivery must not be retried'),
@@ -349,6 +403,7 @@ test('a claimed delivery is removed when its notification no longer exists', asy
     console.error = originalConsoleError;
   }
 
+  assert.deepEqual(lookups, [[{ _id: 'notification-1', userId: 'user-1' }]]);
   assert.deepEqual(deletes, [[{ _id: 'delivery-1', status: 'sending' }]]);
 });
 
@@ -425,6 +480,38 @@ test('delivery completion only updates the claim that performed the send', async
   });
 
   assert.deepEqual(updates[0][0], { _id: 'delivery-1', status: 'sending', claimId: 'claim-1' });
+});
+
+test('stale deliveries at the attempt limit fail without another send', async () => {
+  const now = new Date('2026-11-12T05:00:00.000Z');
+  const updates = [];
+  let queryFilter;
+  const collection = {
+    updateMany: async (...args) => updates.push(args),
+    find(filter) {
+      queryFilter = filter;
+      return {
+        sort() { return this; },
+        limit() { return this; },
+        toArray: async () => [],
+      };
+    },
+  };
+
+  await processDeliveryOutbox({
+    database: { collection: () => collection },
+    now,
+  });
+
+  const staleSendingFilter = queryFilter.$or.find((filter) => filter.status === 'sending');
+  assert.deepEqual(staleSendingFilter.attempts, { $lt: 5 });
+  assert.deepEqual(updates[0][0], {
+    status: 'sending',
+    attempts: { $gte: 5 },
+    updatedAt: { $lt: new Date(now.getTime() - 5 * 60_000) },
+  });
+  assert.equal(updates[0][1].$set.status, 'failed');
+  assert.deepEqual(updates[0][1].$unset, { claimId: '' });
 });
 
 test('slow delivery does not block scheduling and shutdown waits for delivery', async () => {
