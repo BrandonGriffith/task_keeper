@@ -12,6 +12,7 @@ import {
   historyDeletionPlan,
   firstOccurrenceForTaskEdit,
   occurrenceCanBeActedOn,
+  parseHistoryPagination,
   restoreArchivedTask,
   saveTask,
   toApiTask,
@@ -441,6 +442,64 @@ test('restoring a one-time task after its date was skipped does not reschedule i
   assert.equal(ensured, false);
 });
 
+test('restoring an expired one-time task after its due time leaves the slot closed', async () => {
+  const now = new Date('2026-11-26T12:00:00Z');
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    archived: true,
+    archivedAt: new Date('2026-11-25T10:00:00Z'),
+    frequency: 'once',
+    dueDate: '2026-11-25',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2026-11-25T09:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      updateMany: async (...args) => calls.push(args),
+      updateOne: async (...args) => calls.push(args),
+    }),
+  };
+  let ensured = false;
+
+  await restoreArchivedTask(database, task, now, {}, async () => { ensured = true; });
+
+  assert.deepEqual(calls[0][0].dueAt, { $lte: now });
+  assert.equal(calls[1][1].$set.nextDueAt, null);
+  assert.equal(ensured, false);
+});
+
+test('restoring a one-time task on its due day preserves a slot due before archival', async () => {
+  const now = new Date('2026-11-25T12:00:00Z');
+  const dueAt = new Date('2026-11-25T09:00:00Z');
+  const archivedAt = new Date('2026-11-25T10:00:00Z');
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    archived: true,
+    archivedAt,
+    frequency: 'once',
+    dueDate: '2026-11-25',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: dueAt,
+  };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      updateMany: async (...args) => calls.push(args),
+      updateOne: async (...args) => calls.push(args),
+    }),
+  };
+
+  await restoreArchivedTask(database, task, now, {}, async () => {});
+
+  assert.deepEqual(calls[0][0].dueAt, { $lte: now, $gt: archivedAt });
+  assert.equal(calls[1][1].$set.nextDueAt, dueAt);
+});
+
 test('restoring preserves a later generated schedule and handles legacy archive records', async () => {
   const task = {
     _id: 'task', userId: 'user', archived: true,
@@ -514,6 +573,14 @@ test('history cursor continues after the last row in the same due-time group', (
       { dueAt, _id: { $lt: 'occurrence-2' } },
     ],
   });
+});
+
+test('history offset rejects integers outside the safe numeric range', () => {
+  assert.deepEqual(parseHistoryPagination({}), { limit: 100, offset: 0 });
+  assert.throws(
+    () => parseHistoryPagination({ offset: '9007199254740992' }),
+    { statusCode: 400 },
+  );
 });
 
 test('archiving cancels undelivered notifications for the task open occurrences', async () => {
@@ -614,11 +681,17 @@ test('completing a history-deleted occurrence restores its history', () => {
 
 test('history restore and supersede updates clear the deletion marker', () => {
   const supersededAt = new Date('2026-11-17T17:00:00.000Z');
+  const update = buildSupersedeOccurrenceUpdate(supersededAt);
 
-  assert.deepEqual(buildSupersedeOccurrenceUpdate(supersededAt), {
-    $set: { snoozedUntil: null, supersededAt },
+  assert.deepEqual(update, {
+    $set: {
+      snoozedUntil: null,
+      supersededAt,
+      activeSlot: update.$set.activeSlot,
+    },
     $unset: { historyDeletedAt: '' },
   });
+  assert.match(update.$set.activeSlot, /^[0-9a-f-]{36}$/);
   assert.deepEqual(buildHistoryRestoreUpdate(), {
     $unset: { historyDeletedAt: '' },
   });
