@@ -14,6 +14,7 @@ import {
   occurrenceCanBeActedOn,
   restoreArchivedTask,
   saveTask,
+  toApiTask,
   toApiOccurrence,
 } from '../src/tasks.js';
 
@@ -72,6 +73,149 @@ test('editing preserves generated slots after completed history is deleted', asy
     occurrenceDatabase([pending]), task, newSchedule, now, {},
   );
   assert.equal(rescheduled.dueAt.toISOString(), '2026-11-29T16:00:00.000Z');
+});
+
+test('saving a one-time task stores its selected date and creates only that occurrence', async () => {
+  const savedTasks = [];
+  const insertedOccurrences = [];
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return { insertOne: async (task) => savedTasks.push(task) };
+    },
+  };
+  const session = {};
+  const saved = await saveTask('user', null, {
+    title: 'Call the dentist',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+  }, {
+    database,
+    transaction: (callback) => callback(session),
+    clock: () => new Date('2026-11-29T12:00:00.000Z'),
+    insert: async (task, dueAt, dateAdjusted, actualSession) => {
+      insertedOccurrences.push({ task, dueAt, dateAdjusted, actualSession });
+      return { occurrence: {}, created: true };
+    },
+    insertAdjustment: async () => {},
+  });
+
+  assert.equal(saved.frequency, 'once');
+  assert.equal(saved.dueDate, '2026-11-30');
+  assert.equal(saved.nextDueAt.toISOString(), '2026-11-30T14:00:00.000Z');
+  assert.equal(savedTasks.length, 1);
+  assert.equal(insertedOccurrences.length, 1);
+  assert.equal(insertedOccurrences[0].dueAt.toISOString(), '2026-11-30T14:00:00.000Z');
+  assert.equal(insertedOccurrences[0].actualSession, session);
+});
+
+test('one-time task API responses include the saved date and completion time', () => {
+  const completedAt = new Date('2026-11-30T15:50:00.000Z');
+  const task = toApiTask({
+    _id: 'task',
+    title: 'Call the dentist',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '10:50',
+    oneTimeCompletedAt: completedAt,
+    timezone: 'America/New_York',
+    archived: false,
+    nextDueAt: null,
+  });
+
+  assert.equal(task.due_date, '2026-11-30');
+  assert.equal(task.one_time_completed_at, completedAt);
+});
+
+test('editing a consumed one-time task without changing its schedule does not reopen it', async () => {
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+    nextDueAt: null,
+  };
+  const database = {
+    collection() {
+      assert.fail('A consumed one-time schedule must not be queried for another occurrence');
+    },
+  };
+
+  assert.equal(
+    await firstOccurrenceForTaskEdit(database, task, task, new Date('2026-12-01T00:00:00Z'), {}),
+    null,
+  );
+});
+
+test('editing a one-time task preserves completion until its schedule changes', async () => {
+  const completedAt = new Date('2026-11-30T15:50:00.000Z');
+  const existing = {
+    _id: 'task',
+    userId: 'user',
+    title: 'Before',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '10:50',
+    timezone: 'America/New_York',
+    oneTimeCompletedAt: completedAt,
+    nextDueAt: null,
+    archived: false,
+  };
+  const savedTasks = [];
+  const insertedOccurrences = [];
+  const database = {
+    collection(name) {
+      if (name === 'tasks') {
+        return {
+          findOne: async () => existing,
+          replaceOne: async (_filter, replacement) => savedTasks.push(replacement),
+        };
+      }
+      assert.equal(name, 'occurrences');
+      return {
+        find: () => ({ toArray: async () => [] }),
+        updateMany: async () => {},
+      };
+    },
+  };
+  const options = {
+    database,
+    transaction: (callback) => callback({}),
+    clock: () => new Date('2026-11-30T16:00:00.000Z'),
+    insert: async (occurrence) => insertedOccurrences.push(occurrence),
+    insertAdjustment: async () => {},
+  };
+
+  await saveTask('user', 'task', {
+    title: 'After',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '10:50',
+    timezone: 'America/New_York',
+  }, options);
+  assert.equal(savedTasks[0].oneTimeCompletedAt, completedAt);
+  assert.equal(savedTasks[0].nextDueAt, null);
+  assert.equal(insertedOccurrences.length, 0);
+
+  await saveTask('user', 'task', {
+    title: 'Rescheduled',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-12-01',
+    dueTime: '11:15',
+    timezone: 'America/New_York',
+  }, options);
+  assert.equal(savedTasks[1].oneTimeCompletedAt, null);
+  assert.equal(savedTasks[1].nextDueAt.toISOString(), '2026-12-01T16:15:00.000Z');
+  assert.equal(insertedOccurrences.length, 1);
 });
 
 test('saving an edited task schedules the next slot after an early completion', async () => {
@@ -264,6 +408,37 @@ test('restoring an archived task skips paused slots without recreating missed hi
   assert.equal(ensured.nextDueAt.toISOString(), '2026-11-30T09:00:00.000Z');
   assert.equal(ensured.archived, false);
   assert.equal(calls[1][2].$unset.archivedAt, '');
+});
+
+test('restoring a one-time task after its date was skipped does not reschedule it', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const archivedAt = new Date('2026-11-20T08:00:00Z');
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    archived: true,
+    archivedAt,
+    frequency: 'once',
+    dueDate: '2026-11-25',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2026-11-25T09:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection(name) {
+      return {
+        updateMany: async (...args) => calls.push([name, ...args]),
+        updateOne: async (...args) => calls.push([name, ...args]),
+      };
+    },
+  };
+  let ensured = false;
+
+  await restoreArchivedTask(database, task, now, {}, async () => { ensured = true; });
+
+  assert.equal(calls[1][2].$set.nextDueAt, null);
+  assert.equal(ensured, false);
 });
 
 test('restoring preserves a later generated schedule and handles legacy archive records', async () => {
