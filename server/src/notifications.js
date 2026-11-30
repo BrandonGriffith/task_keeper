@@ -46,6 +46,8 @@ export async function upsertPushSubscription(collection, userId, subscription, n
     );
   } catch (error) {
     if (error.code === 11000) {
+      const existing = await collection.findOne({ endpoint: subscription.endpoint });
+      if (existing?.userId === userId) return;
       throw new HttpError(409, 'This browser push subscription is already registered to another account');
     }
     throw error;
