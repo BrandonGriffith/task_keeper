@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`task_keeper` is a personal-first recurring-task manager. It helps people keep daily, weekly, monthly, and yearly routines in view, records whether individual scheduled occurrences were completed or missed, and creates reminders when an occurrence becomes due.
+`task_keeper` is a personal-first task manager. It helps people schedule one-time tasks and daily, weekly, monthly, and yearly routines, records whether individual scheduled occurrences were completed or missed, and creates reminders when an occurrence becomes due.
 
 The application is written in JavaScript and Node.js. It consists of a React browser client, an Express API, MongoDB persistence, and optional Redis-backed authentication rate limiting and short-lived API read caching. The API process also runs the background scheduler that creates occurrences and dispatches notifications.
 
@@ -46,12 +46,13 @@ MongoDB driver 7 requires Node.js 20.19 or later. A standalone local `mongod` is
 - Authenticated user-data access is scoped to the current user ID; system-wide scheduler operations use separate coordination records.
 - Each user document stores their in-app, system-push, and email notification preferences.
 
-### Recurring tasks
+### Task schedules
 
-Tasks have a title, optional notes, frequency, local due time, timezone, and recurrence-specific settings.
+Tasks have a title, optional notes, frequency, local due time, timezone, and schedule-specific settings.
 
 | Frequency | Schedule |
 | --- | --- |
+| One time | On one selected local calendar date at the selected time; it does not repeat |
 | Daily | Every local calendar day at the selected time |
 | Weekly | On a selected weekday at the selected time |
 | Monthly | On a selected day of the month at the selected time |
@@ -59,26 +60,28 @@ Tasks have a title, optional notes, frequency, local due time, timezone, and rec
 
 Additional scheduling behavior:
 
-- New tasks default to a due time 10 minutes from the current device time; the browser's local timezone is used. The first occurrence is today if its scheduled time has not passed yet, otherwise it begins at the next matching schedule.
-- Server validation checks required recurrence fields, title and notes length, due-time format, timezone identifiers, and valid yearly calendar dates.
+- New tasks default to a due time 10 minutes from the current device time; the browser's local timezone is used. A one-time task's date defaults to that suggested time's local date. A recurring task's first occurrence is today if its scheduled time has not passed yet, otherwise it begins at the next matching schedule.
+- One-time tasks require a valid local calendar date and create exactly one occurrence; after it is completed, expires, or is skipped while archived, it is not recreated unless its schedule date or time is changed.
+- Completing a one-time task records its completion on the task so its active card remains marked **Completed** even if its history entry is deleted. Changing the one-time schedule clears this marker and creates the newly scheduled occurrence.
+- Server validation checks required schedule fields, title and notes length, due-time format, timezone identifiers, one-time calendar dates, and valid yearly calendar dates.
 - Monthly dates unavailable in a particular month are clamped to that month's final day. For example, a task scheduled on the 31st occurs on February's final day. The app records the adjustment and creates a schedule-adjustment notification.
 - February 29 is excluded from yearly schedules.
-- Recurrences are calculated in the schedule's IANA timezone so the local due hour remains stable across daylight-saving transitions. If a scheduled local time falls in a clock gap, it shifts forward by the gap (for example, 02:30 becomes 03:30), including a skipped calendar date. A repeated local time uses its first occurrence.
+- Scheduled local dates and times use the schedule's IANA timezone. Recurrences keep the local due hour stable across daylight-saving transitions; if a scheduled local time falls in a clock gap, it shifts forward by the gap (for example, 02:30 becomes 03:30), including a skipped calendar date. A repeated local time uses its first occurrence.
 - Users can create, edit, complete, snooze, archive, and restore tasks.
 - Task dialogs keep keyboard focus inside, close with Escape, and restore focus to the opening control. Their fields and close controls are disabled while a save is in progress.
 - Editing a task clears snoozes, supersedes obsolete open occurrences, and replaces future occurrences for the old schedule while preserving completed history. An unchanged schedule preserves an actionable missed occurrence and does not recreate a completed slot, even if its history was deleted.
-- Archiving hides a task from the active list without deleting its occurrences or history, prevents edits and completing or snoozing its occurrences, and cancels undelivered reminder deliveries for its open occurrences. Pending slots due while archived are skipped rather than recorded as missed; restoring resumes the schedule without backfilling the archived period. Archived tasks can be permanently deleted, along with their occurrences, linked notifications, and delivery records.
+- Archiving hides a task from the active list without deleting its occurrences or history, prevents edits and completing or snoozing its occurrences, and cancels undelivered reminder deliveries for its open occurrences. Pending slots due while archived are skipped rather than recorded as missed; restoring resumes recurring schedules without backfilling the archived period, while a one-time slot skipped during archive stays skipped. Archived tasks can be permanently deleted, along with their occurrences, linked notifications, and delivery records.
 - Individual history entries and in-app notifications can be deleted from their respective views, and each view can be cleared in full. Deleting a history entry never deletes an active task occurrence: a still-active missed occurrence is hidden from history, while completed and superseded occurrences are removed. Linked notifications and delivery records are deleted; clearing notifications removes all of the user's notifications and associated delivery records.
 
 ### Occurrences, missed work, and history
 
-A task is the recurring schedule; an occurrence is one scheduled instance. Occurrence documents keep snapshots of the task title, timezone, and due instant, plus lifecycle state, snooze state and event times, and reminder timestamps. History uses the timezone saved with each occurrence so editing a task's timezone does not change how earlier dates are displayed.
+A task is the schedule; an occurrence is one scheduled instance. A one-time schedule creates one occurrence and is never advanced automatically; if the user changes its date or time after it closes, a new occurrence is created while prior occurrences remain in history. Recurring tasks continue to create occurrences according to their schedule. Occurrence documents keep snapshots of the task title, timezone, and due instant, plus lifecycle state, snooze state and event times, and reminder timestamps. History uses the timezone saved with each occurrence so editing a task's timezone does not change how earlier dates are displayed.
 
 - New occurrences start as `pending`.
 - When a due time passes without completion or an active snooze, the scheduler marks the occurrence `missed`, records `missedAt`, and creates a reminder. A pending occurrence already snoozed is skipped until the snooze expires.
 - Open missed occurrences generate another reminder every 10 minutes from the last reminder. Snoozing pauses repeats until the snooze expires; the snooze-expiry reminder restarts the interval. The scheduler checks every 15 seconds, so reminders can arrive just after the 10-minute boundary. Completing the occurrence stops reminders.
 - A missed occurrence remains in history and its notifications remain available, but it stops blocking the active task and repeat reminders when its own local due day ends. The scheduler recalculates the boundary from the task's current schedule and timezone, correcting missing or stale persisted expiries before superseding; this also protects restart recovery from outdated timestamps. Backlog recovery does not recreate later occurrences that were already generated or completed, including entries removed from history.
-- Pending or missed occurrences can be completed on or after their due day in the occurrence's timezone, but not early. Completing an occurrence advances the task to its next open occurrence.
+- Pending or missed occurrences can be completed on or after their due day in the occurrence's timezone, but not early. Completing a recurring occurrence advances the task to its next open occurrence; completing a one-time occurrence closes its schedule.
 - Each snooze click adds 30 minutes to the later of the existing snooze deadline or the current time. The task card shows the updated deadline, and the scheduler creates a follow-up reminder when it arrives.
 - History shows each recorded snooze time and the completion time for completed occurrences. Snooze times are recorded from the change that introduced this field onward; older occurrences have no snooze event times to display.
 - Editing a task clears snoozes and retains an actionable missed occurrence when the schedule is unchanged. Otherwise, already-due open occurrences are superseded, with missed occurrences retained in history. Future occurrences for the old schedule are removed and replaced with the edited schedule.
@@ -212,7 +215,7 @@ The server uses the official MongoDB Node.js driver directly. Documents use UUID
 | Collection | Purpose |
 | --- | --- |
 | `users` | Email, password hash, user ID, creation time, and embedded notification preferences |
-| `tasks` | User-owned recurrence definitions, timezone, next due instant, and archive state |
+| `tasks` | User-owned schedule definitions (including a one-time local due date and completion timestamp when applicable), timezone, next due instant, and archive state |
 | `occurrences` | Scheduled task instances, task-title snapshot, status, due time, completion/missed/superseded and missed-expiry timestamps, snooze state and snooze event times, and last-reminder time |
 | `notifications` | In-app notifications and read state; optionally linked to an occurrence |
 | `pushSubscriptions` | Browser subscriptions keyed by endpoint and owner |
@@ -255,7 +258,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 | --- | --- | --- |
 | `GET` | `/api/tasks` | Lists active tasks |
 | `GET` | `/api/tasks?archived=true` | Lists archived tasks |
-| `POST` | `/api/tasks` | Creates a recurring task |
+| `POST` | `/api/tasks` | Creates a one-time or recurring task |
 | `PATCH` | `/api/tasks/:id` | Updates a task and its open future schedule |
 | `DELETE` | `/api/tasks/:id` | Archives a task without deleting history |
 | `DELETE` | `/api/tasks/:id/permanent` | Permanently deletes an archived task and its related records |
@@ -285,10 +288,10 @@ The API process runs the reminder scheduler and delivery worker; neither needs a
 
 Each scheduler tick:
 
-1. Creates occurrences for active tasks that lack an open future occurrence, maintaining a future occurrence and a rolling seven-day schedule horizon.
+1. Creates occurrences for recurring tasks that lack an open future occurrence, maintaining a future occurrence and a rolling seven-day schedule horizon. One-time tasks are created with their sole occurrence and are not advanced.
 2. Marks due, unnotified occurrences as missed and creates reminders plus delivery records for enabled external channels.
 3. Creates a reminder when a snooze expires. If the occurrence remains missed and open, it gets another reminder every 10 minutes; snoozing pauses that interval and expiry starts it over.
-4. Supersedes a missed occurrence when its own local due day ends and ensures that the next scheduled occurrence exists. The missed history entry and its notifications remain, but the old occurrence no longer blocks the current task or receives repeat reminders. Before superseding, the scheduler reconciles missing or stale expiry timestamps against the task's current schedule and timezone.
+4. Supersedes a missed occurrence when its own local due day ends and ensures that the next scheduled occurrence exists for recurring tasks. A one-time task is closed instead of advanced. The missed history entry and its notifications remain, but the old occurrence no longer blocks the current task or receives repeat reminders. Before superseding, the scheduler reconciles missing or stale expiry timestamps against the task's current schedule and timezone.
 
 The independent delivery worker claims eligible email/push records atomically, dispatches them, and records success or retry state. Active claims are renewed while delivery is in progress and an individual claim ID prevents an old worker from updating a reclaimed delivery.
 
