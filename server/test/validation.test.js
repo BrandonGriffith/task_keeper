@@ -75,6 +75,27 @@ test('daily task input trims the title and defaults the description', () => {
   });
 });
 
+test('one-time task input requires a real local calendar date', () => {
+  const input = {
+    ...dailyTask,
+    frequency: 'once',
+    dueDate: '2026-11-30',
+  };
+  assert.equal(parseTaskInput(input).dueDate, '2026-11-30');
+
+  assertHttpError(() => parseTaskInput({
+    ...dailyTask,
+    frequency: 'once',
+  }), 'Choose a date for a one-time task');
+
+  for (const dueDate of ['2026-02-29', '2026-13-01', '2026-11-3']) {
+    assertHttpError(() => parseTaskInput({
+      ...input,
+      dueDate,
+    }), 'Choose a valid date');
+  }
+});
+
 test('task input rejects blank or oversized titles and invalid due times', () => {
   for (const title of ['   ', 'x'.repeat(121)]) {
     assert.throws(() => parseTaskInput({ ...dailyTask, title }));
