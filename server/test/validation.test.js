@@ -88,7 +88,7 @@ test('one-time task input requires a real local calendar date', () => {
     frequency: 'once',
   }), 'Choose a date for a one-time task');
 
-  for (const dueDate of ['2026-02-29', '2026-13-01', '2026-11-3']) {
+  for (const dueDate of ['0000-01-01', '2026-02-29', '2026-13-01', '2026-11-3']) {
     assertHttpError(() => parseTaskInput({
       ...input,
       dueDate,
