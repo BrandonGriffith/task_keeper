@@ -43,6 +43,23 @@ test('push subscription is removed from the account before unsubscribing the bro
   ]);
 });
 
+test('push cleanup reports a failed browser unsubscribe', async () => {
+  const serviceWorkerContainer = {
+    getRegistration: async () => ({
+      pushManager: {
+        getSubscription: async () => ({
+          endpoint: 'https://push.example.test/subscription',
+          unsubscribe: async () => false,
+        }),
+      },
+    }),
+  };
+  await assert.rejects(
+    removeCurrentPushSubscription(serviceWorkerContainer, async () => {}),
+    /Could not unsubscribe this browser/,
+  );
+});
+
 test('push cleanup is a no-op when this browser has no subscription', async () => {
   let removeCalled = false;
   const result = await removeCurrentPushSubscription({
