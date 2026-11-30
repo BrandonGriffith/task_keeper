@@ -68,6 +68,7 @@ Additional scheduling behavior:
 - February 29 is excluded from yearly schedules.
 - Scheduled local dates and times use the schedule's IANA timezone. Recurrences keep the local due hour stable across daylight-saving transitions; if a scheduled local time falls in a clock gap, it shifts forward by the gap (for example, 02:30 becomes 03:30), including a skipped calendar date. A repeated local time uses its first occurrence.
 - Users can create, edit, complete, snooze, archive, and restore tasks.
+- The Agenda view groups open occurrences due within the next seven days by the viewer's local date, shows scheduled times in each task's timezone, and includes still-actionable occurrences from their current local due day. Its Complete and Snooze actions follow the same rules as task cards.
 - Task dialogs keep keyboard focus inside, close with Escape, and restore focus to the opening control. Their fields and close controls are disabled while a save is in progress.
 - Editing a task clears snoozes, supersedes obsolete open occurrences, and replaces future occurrences for the old schedule while preserving completed history. An unchanged schedule preserves an actionable missed occurrence and does not recreate a completed slot, even if its history was deleted.
 - Archiving hides a task from the active list without deleting its occurrences or history, prevents edits and completing or snoozing its occurrences, and cancels undelivered reminder deliveries for its open occurrences. Pending slots due while archived are skipped rather than recorded as missed; restoring resumes recurring schedules without backfilling the archived period, while a one-time slot skipped during archive stays skipped. Archived tasks can be permanently deleted, along with their occurrences, linked notifications, and delivery records.
@@ -93,7 +94,7 @@ A task is the schedule; an occurrence is one scheduled instance. A one-time sche
 
 The application supports three notification channels:
 
-1. **In-app and foreground browser alerts:** Durable notification documents are stored in MongoDB and displayed in the paginated Notifications view. While signed in, the browser checks for new notifications and refreshes tasks and history every 15 seconds, including when in-app reminders are disabled. The browser tab title shows the total unread notification count. After the user grants browser notification permission, due-task reminders appear as native browser alerts while task_keeper is open. If alerts have not been enabled, a toast appears while the app tab is visible. Foreground alerts use the service worker and require In-app reminders to be enabled; they do not require VAPID configuration. Foreground and background alerts use the same notification tag so overlapping delivery replaces the existing alert instead of showing a duplicate.
+1. **In-app and foreground browser alerts:** Durable notification documents are stored in MongoDB and displayed in the paginated Notifications view. While signed in, the browser checks for new notifications and refreshes tasks and history every 15 seconds, including when in-app reminders are disabled; the Agenda refreshes while it is open. The browser tab title shows the total unread notification count. After the user grants browser notification permission, due-task reminders appear as native browser alerts while task_keeper is open. If alerts have not been enabled, a toast appears while the app tab is visible. Foreground alerts use the service worker and require In-app reminders to be enabled; they do not require VAPID configuration. Foreground and background alerts use the same notification tag so overlapping delivery replaces the existing alert instead of showing a duplicate.
 2. **Email:** Optional delivery through SMTP using Nodemailer.
 3. **Background browser push:** Optional Web Push delivery using VAPID, the browser Push API, and a service worker. The Reminders panel manages the account preference and current browser subscription. Signing out removes that browser's subscription from the account and unsubscribes it locally. This can deliver while the app tab is closed.
 
@@ -168,7 +169,7 @@ The root package uses npm workspaces to coordinate the client and server:
 
 ### Client
 
-- `client/src/App.jsx` implements account forms, task creation/editing, active/archived lists, task actions, history, notifications, and reminder settings, including foreground browser alerts and background push subscription management. Email remains a server-side integration without UI controls.
+- `client/src/App.jsx` implements account forms, task creation/editing, active/archived lists, the seven-day Agenda, task actions, history, notifications, and reminder settings, including foreground browser alerts and background push subscription management. Email remains a server-side integration without UI controls.
 - `client/src/feeds.js` loads cursor-paginated history and notification pages, including unread notifications used by foreground alerts.
 - `client/src/api.js` is the same-origin JSON API helper; it includes session cookies and normalizes network and server errors for the UI.
 - `client/src/main.jsx` mounts React.
@@ -258,6 +259,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 | --- | --- | --- |
 | `GET` | `/api/tasks` | Lists active tasks |
 | `GET` | `/api/tasks?archived=true` | Lists archived tasks |
+| `GET` | `/api/tasks/agenda` | Lists active open occurrences due within the next seven days or still actionable on their local due day |
 | `POST` | `/api/tasks` | Creates a one-time or recurring task |
 | `PATCH` | `/api/tasks/:id` | Updates a task and its open future schedule |
 | `DELETE` | `/api/tasks/:id` | Archives a task without deleting history |
