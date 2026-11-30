@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import bcrypt from 'bcryptjs';
 import { HttpError } from '../src/errors.js';
-import { parseCredentials, parseTaskInput } from '../src/validation.js';
+import { parseCredentials, parseLoginCredentials, parseTaskInput } from '../src/validation.js';
 
 const dailyTask = {
   title: '  Stretch  ',
@@ -45,6 +46,17 @@ test('credentials enforce bcrypt byte limits for multibyte passwords', () => {
     email: 'user@example.com',
     password: 'é'.repeat(37),
   }));
+});
+
+test('legacy passwords over the bcrypt byte limit remain usable for sign-in', async () => {
+  const password = `${'a'.repeat(71)}é-old-password`;
+  const hash = await bcrypt.hash(password, 4);
+  const input = parseLoginCredentials({ email: 'User@Example.com', password });
+
+  assert.equal(input.email, 'user@example.com');
+  assert.equal(await bcrypt.compare(input.password, hash), true);
+  assert.throws(() => parseCredentials({ email: input.email, password }));
+  assert.throws(() => parseLoginCredentials({ email: input.email, password: 'x'.repeat(129) }));
 });
 
 test('credentials reject malformed or overlong email addresses', () => {
