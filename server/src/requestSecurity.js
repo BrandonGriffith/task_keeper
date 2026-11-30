@@ -30,3 +30,11 @@ export function hasTrustedMutationOrigin(method, origin, requestHost, forwardedH
     throw error;
   }
 }
+
+export function trustedForwardedHost(request) {
+  const isTrustedProxy = request.app.get('trust proxy fn')(
+    request.socket.remoteAddress,
+    0,
+  );
+  return isTrustedProxy ? request.get('x-forwarded-host') : undefined;
+}
