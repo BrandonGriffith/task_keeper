@@ -11,7 +11,8 @@ export async function removeCurrentPushSubscription(serviceWorkerContainer, remo
   if (!subscription) return false;
 
   await removeSubscription(subscription.endpoint);
-  return subscription.unsubscribe();
+  if (!await subscription.unsubscribe()) throw new Error('Could not unsubscribe this browser.');
+  return true;
 }
 
 export async function unsubscribeCurrentPushSubscription(serviceWorkerContainer) {
