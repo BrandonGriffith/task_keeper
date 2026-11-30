@@ -208,3 +208,92 @@ test('missed task cards offer actions only during their scheduled local due day'
     assert.match(dueToday, />Snooze 30m<\/button>/);
   });
 });
+
+test('agenda groups upcoming occurrences by the viewer’s local date', async () => {
+  await withAppModule(async ({ AgendaView }) => {
+    const html = renderToStaticMarkup(React.createElement(AgendaView, {
+      now: new Date('2030-01-02T10:00:00.000Z'),
+      occurrences: [
+        {
+          id: 'morning',
+          title: 'Water the plants',
+          timezone: 'UTC',
+          due_at: '2030-01-02T12:00:00.000Z',
+          status: 'pending',
+        },
+        {
+          id: 'afternoon',
+          title: 'Read a chapter',
+          timezone: 'UTC',
+          due_at: '2030-01-02T13:00:00.000Z',
+          status: 'pending',
+        },
+        {
+          id: 'tomorrow',
+          title: 'Take out recycling',
+          timezone: 'UTC',
+          due_at: '2030-01-03T12:00:00.000Z',
+          status: 'pending',
+        },
+      ],
+      onComplete: () => {},
+      onSnooze: () => {},
+    }));
+
+    assert.equal((html.match(/class="agenda-day"/g) ?? []).length, 2);
+    assert.match(html, /Water the plants/);
+    assert.match(html, /Read a chapter/);
+    assert.match(html, /Take out recycling/);
+    assert.match(html, /UTC/);
+  });
+});
+
+test('agenda actions follow occurrence due-day and snooze rules', async () => {
+  await withAppModule(async ({ AgendaView }) => {
+    const html = renderToStaticMarkup(React.createElement(AgendaView, {
+      now: new Date('2030-01-02T10:00:00.000Z'),
+      occurrences: [
+        {
+          id: 'missed',
+          title: 'Missed task',
+          timezone: 'UTC',
+          due_at: '2030-01-02T09:00:00.000Z',
+          status: 'missed',
+          snoozed_until: '2030-01-02T10:30:00.000Z',
+        },
+        {
+          id: 'tomorrow',
+          title: 'Future task',
+          timezone: 'UTC',
+          due_at: '2030-01-03T09:00:00.000Z',
+          status: 'pending',
+        },
+      ],
+      onComplete: () => {},
+      onSnooze: () => {},
+    }));
+
+    const missedComplete = html.match(/<button([^>]*)aria-label="Complete Missed task"([^>]*)>/);
+    assert.ok(missedComplete);
+    assert.doesNotMatch(missedComplete[0], /\bdisabled=""/);
+    assert.match(html, /aria-label="Snooze Missed task for 30 minutes"/);
+
+    const futureComplete = html.match(/<button([^>]*)aria-label="Complete Future task"([^>]*)>/);
+    assert.ok(futureComplete);
+    assert.match(futureComplete[0], /\bdisabled=""/);
+    assert.doesNotMatch(html, /aria-label="Snooze Future task for 30 minutes"/);
+  });
+});
+
+test('agenda shows an empty state when no occurrences are scheduled', async () => {
+  await withAppModule(async ({ AgendaView }) => {
+    const html = renderToStaticMarkup(React.createElement(AgendaView, {
+      occurrences: [],
+      onComplete: () => {},
+      onSnooze: () => {},
+    }));
+
+    assert.match(html, /Nothing on the agenda/);
+    assert.match(html, /Upcoming task occurrences will appear here/);
+  });
+});
