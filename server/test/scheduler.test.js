@@ -218,6 +218,41 @@ test('ensuring the next occurrence scopes its task lookup and update to the owne
   assert.equal(taskUpdates[0][2].session, session);
 });
 
+test('one-time tasks do not receive another occurrence after expiry', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  let taskUpdate;
+  let inserted = false;
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return {
+        updateOne: async (...args) => { taskUpdate = args; },
+      };
+    },
+  };
+
+  await advanceExpiredTask(
+    database,
+    { _id: 'task-1', userId: 'user-1', frequency: 'once' },
+    { dueAt: new Date('2026-11-28T09:00:00Z') },
+    now,
+    {},
+    { insert: async () => { inserted = true; } },
+  );
+
+  assert.deepEqual(taskUpdate[0], { _id: 'task-1', userId: 'user-1', archived: false });
+  assert.equal(taskUpdate[1].$set.nextDueAt, null);
+  assert.equal(inserted, false);
+});
+
+test('ensuring a one-time task never generates a following occurrence', async () => {
+  await ensureNextOpenOccurrence(
+    { _id: 'task-1', userId: 'user-1', frequency: 'once' },
+    {},
+    { database: { collection: () => assert.fail('One-time tasks have no next occurrence') } },
+  );
+});
+
 test('expiry does not invent missed history for pending archived occurrences', async () => {
   await stopScheduler();
   const now = new Date('2026-11-29T12:00:00Z');
