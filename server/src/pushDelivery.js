@@ -5,12 +5,23 @@ export async function sendPendingPushSubscriptions({
   markDelivered,
 }) {
   const delivered = new Set(deliveredSubscriptionIds);
+  const failures = [];
 
   for (const subscription of subscriptions) {
     if (delivered.has(subscription._id)) continue;
 
-    if (await send(subscription) === false) continue;
+    let result;
+    try {
+      result = await send(subscription);
+    } catch (error) {
+      failures.push(error);
+      continue;
+    }
+    if (result === false) continue;
     await markDelivered(subscription._id);
     delivered.add(subscription._id);
   }
+
+  if (failures.length) throw failures[0];
+  if (!delivered.size) throw new Error('No browser push subscription is registered');
 }
