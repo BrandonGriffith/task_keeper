@@ -1,15 +1,14 @@
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 
-const credentialsSchema = z.object({
+const loginCredentialsSchema = z.object({
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
-  password: z.string()
-    .min(10)
-    .max(128)
-    .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, {
-      message: 'Password must not exceed 72 UTF-8 bytes',
-    }),
+  password: z.string().min(10).max(128),
 });
+const credentialsSchema = loginCredentialsSchema.refine(
+  ({ password }) => Buffer.byteLength(password, 'utf8') <= 72,
+  { message: 'Password must not exceed 72 UTF-8 bytes', path: ['password'] },
+);
 
 const baseTask = z.object({
   title: z.string().trim().min(1).max(120),
@@ -25,6 +24,10 @@ const baseTask = z.object({
 
 export function parseCredentials(body) {
   return credentialsSchema.parse(body);
+}
+
+export function parseLoginCredentials(body) {
+  return loginCredentialsSchema.parse(body);
 }
 
 export function parseTaskInput(body) {
