@@ -17,6 +17,8 @@ const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
 const dueFormatters = new Map();
 const dateKeyFormatters = new Map();
+const agendaDateFormatters = new Map();
+const agendaTimeFormatters = new Map();
 const oneTimeDateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeZone: 'UTC',
@@ -78,6 +80,46 @@ function dateKeyInTimezone(instant, timezone) {
       .map((part) => [part.type, Number(part.value)]),
   );
   return values.year * 10_000 + values.month * 100 + values.day;
+}
+
+function formatAgendaDate(instant, timezone) {
+  return formatterFor(agendaDateFormatters, timezone, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(instant);
+}
+
+function formatAgendaTime(instant, timezone) {
+  return formatterFor(agendaTimeFormatters, timezone, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(new Date(instant));
+}
+
+function groupAgendaOccurrences(occurrences) {
+  const viewerTimezone = localTimezone();
+  const groups = new Map();
+  const sorted = [...occurrences].sort((left, right) => (
+    new Date(left.due_at) - new Date(right.due_at) || left.id.localeCompare(right.id)
+  ));
+
+  for (const occurrence of sorted) {
+    const dueAt = new Date(occurrence.due_at);
+    const dateKey = dateKeyInTimezone(dueAt, viewerTimezone);
+    if (!groups.has(dateKey)) {
+      groups.set(dateKey, {
+        dateKey,
+        label: formatAgendaDate(dueAt, viewerTimezone),
+        occurrences: [],
+      });
+    }
+    groups.get(dateKey).occurrences.push(occurrence);
+  }
+
+  return [...groups.values()];
 }
 
 function sameNotifications(current, next) {
@@ -554,6 +596,87 @@ export function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRest
   );
 }
 
+export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date() }) {
+  const groups = groupAgendaOccurrences(occurrences);
+  if (!groups.length) {
+    return (
+      <div className="empty-state">
+        <h2>Nothing on the agenda</h2>
+        <p>Upcoming task occurrences will appear here.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="agenda-list">
+      {groups.map((group) => (
+        <section className="agenda-day" key={group.dateKey} aria-label={group.label}>
+          <h2 className="agenda-day-heading">{group.label}</h2>
+          <div className="agenda-day-items">
+            {group.occurrences.map((occurrence) => {
+              const dueAt = new Date(occurrence.due_at);
+              const dueToday = dateKeyInTimezone(dueAt, occurrence.timezone)
+                === dateKeyInTimezone(now, occurrence.timezone);
+              const dueNow = dueAt <= now;
+              const isMissed = occurrence.status === 'missed';
+              const isSnoozed = occurrence.snoozed_until
+                && new Date(occurrence.snoozed_until) > now;
+              return (
+                <article
+                  className={`agenda-item ${isMissed ? 'agenda-item-missed' : ''}`}
+                  key={occurrence.id}
+                >
+                  <span className="agenda-indicator" aria-hidden="true" />
+                  <div className="agenda-item-copy">
+                    <h3>{occurrence.title}</h3>
+                    <div className="agenda-item-meta">
+                      <time dateTime={dueAt.toISOString()}>
+                        {formatAgendaTime(dueAt, occurrence.timezone)}
+                      </time>
+                      <span className={`agenda-status ${isMissed ? 'agenda-status-missed' : ''}`}>
+                        {isMissed ? 'Missed' : dueNow ? 'Due' : 'Upcoming'}
+                      </span>
+                    </div>
+                    {isSnoozed && (
+                      <p className="agenda-snooze-note">
+                        Snoozed until {formatAgendaTime(occurrence.snoozed_until, occurrence.timezone)}
+                      </p>
+                    )}
+                    {occurrence.date_adjusted && (
+                      <p className="agenda-adjustment-note">Moved to this month’s last day.</p>
+                    )}
+                  </div>
+                  <div className="agenda-item-actions">
+                    <button
+                      type="button"
+                      className="secondary-button small-button"
+                      aria-label={`Complete ${occurrence.title}`}
+                      onClick={() => onComplete(occurrence.id)}
+                      disabled={!dueToday}
+                    >
+                      Complete
+                    </button>
+                    {dueToday && (isMissed || dueNow) && (
+                      <button
+                        type="button"
+                        className="quiet-button"
+                        aria-label={`Snooze ${occurrence.title} for 30 minutes`}
+                        onClick={() => onSnooze(occurrence.id)}
+                      >
+                        Snooze 30m
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function NotificationSettings({
   settings,
   browserPermission,
@@ -709,6 +832,8 @@ export default function App() {
   });
   const [tab, setTab] = useState('tasks');
   const [tasks, setTasks] = useState([]);
+  const [agenda, setAgenda] = useState([]);
+  const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [archivedTasks, setArchivedTasks] = useState([]);
   const [history, setHistory] = useState([]);
   const [historyNextCursor, setHistoryNextCursor] = useState(null);
@@ -745,6 +870,7 @@ export default function App() {
   const notificationPageCount = useRef(1);
   const notificationLoadInFlight = useRef(false);
   const taskGeneration = useRef(0);
+  const agendaGeneration = useRef(0);
 
   function activateUser(nextUser) {
     activeUserId.current = nextUser?.id ?? null;
@@ -753,6 +879,9 @@ export default function App() {
     historyGeneration.current += 1;
     notificationGeneration.current += 1;
     taskGeneration.current += 1;
+    agendaGeneration.current += 1;
+    setAgenda([]);
+    setAgendaLoaded(false);
     historyPageCount.current = 1;
     notificationPageCount.current = 1;
     historyLoadInFlight.current = false;
@@ -766,6 +895,8 @@ export default function App() {
   function clearUserData(message = '') {
     activateUser(null);
     setTasks([]);
+    setAgenda([]);
+    setAgendaLoaded(false);
     setArchivedTasks([]);
     setHistory([]);
     setHistoryNextCursor(null);
@@ -852,6 +983,17 @@ export default function App() {
     }
   }, [api]);
 
+  const refreshAgenda = useCallback(async () => {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    const requestGeneration = ++agendaGeneration.current;
+    const result = await api('/tasks/agenda');
+    if (activeUserId.current === requestUserId && agendaGeneration.current === requestGeneration) {
+      setAgenda(result.occurrences);
+      setAgendaLoaded(true);
+    }
+  }, [api]);
+
   const refreshHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
     if (!requestUserId || historyLoadInFlight.current) return;
@@ -913,6 +1055,14 @@ export default function App() {
   }, [user, refreshData]);
 
   useEffect(() => {
+    if (!user || tab !== 'agenda') return;
+    const requestUserId = user.id;
+    refreshAgenda().catch((error) => {
+      if (activeUserId.current === requestUserId) setPageError(error.message);
+    });
+  }, [user, tab, refreshAgenda]);
+
+  useEffect(() => {
     if (!user) return undefined;
     let active = true;
     let polling = false;
@@ -927,6 +1077,11 @@ export default function App() {
         void refreshHistory().catch((error) => {
           if (active) console.error('History refresh failed; it will retry automatically.', error);
         });
+        if (tab === 'agenda') {
+          void refreshAgenda().catch((error) => {
+            if (active) console.error('Agenda refresh failed; it will retry automatically.', error);
+          });
+        }
         if (!settingsLoaded) {
           void api('/settings/notifications').then((result) => {
             if (active && activeUserId.current === requestUserId) setSettings(result);
@@ -999,7 +1154,7 @@ export default function App() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [user, api, refreshTasks, refreshHistory, browserAlertsReady, settingsLoaded]);
+  }, [user, api, refreshTasks, refreshHistory, refreshAgenda, browserAlertsReady, settingsLoaded, tab]);
 
   useEffect(() => {
     let active = true;
@@ -1065,12 +1220,16 @@ export default function App() {
 
   async function refreshSavedData() {
     const requestUserId = activeUserId.current;
-    await refreshAfterMutation(refreshData, (error) => {
+    const reportRefreshFailure = (error) => {
       if (activeUserId.current === requestUserId) {
         console.error('Could not refresh data after a successful change.', error);
         setPageError('Your change was saved, but the latest data could not be loaded. Please refresh.');
       }
-    });
+    };
+    await refreshAfterMutation(refreshData, reportRefreshFailure);
+    if (tab === 'agenda') {
+      await refreshAfterMutation(refreshAgenda, reportRefreshFailure);
+    }
   }
 
   async function saveTask(payload) {
@@ -1490,6 +1649,9 @@ export default function App() {
           <button className={tab === 'tasks' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('tasks')}>
             <span>○</span> My tasks
           </button>
+          <button className={tab === 'agenda' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('agenda')}>
+            <span>▦</span> Agenda
+          </button>
           <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('history')}>
             <span>↺</span> History
           </button>
@@ -1509,7 +1671,7 @@ export default function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">My space <span>/</span> {tab === 'tasks' ? 'Tasks' : tab === 'history' ? 'History' : 'Notifications'}</div>
+          <div className="breadcrumb">My space <span>/</span> {tab === 'tasks' ? 'Tasks' : tab === 'agenda' ? 'Agenda' : tab === 'history' ? 'History' : 'Notifications'}</div>
           {tab === 'tasks' && !showArchived && (
             <button className="primary-button add-button" onClick={() => setModalTask(null)}>＋ New task</button>
           )}
@@ -1645,6 +1807,29 @@ export default function App() {
                 )}
               </>
             ) : <div className="empty-state"><h2>Your history starts here</h2><p>Task occurrences will appear as they come due.</p></div>}
+          </div>
+        )}
+
+        {tab === 'agenda' && (
+          <div className="page-content">
+            <div className="page-intro">
+              <div>
+                <p className="eyebrow">Plan the week ahead</p>
+                <h1>Upcoming agenda</h1>
+                <p className="muted">The next seven days, with times shown in each task’s timezone.</p>
+              </div>
+            </div>
+            {agendaLoaded ? (
+              <AgendaView
+                occurrences={agenda}
+                onComplete={completeOccurrence}
+                onSnooze={snoozeOccurrence}
+              />
+            ) : (
+              <div className="empty-state" role="status">
+                <h2>Loading your agenda…</h2>
+              </div>
+            )}
           </div>
         )}
 
