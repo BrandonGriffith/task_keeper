@@ -9,7 +9,7 @@
   --green-dark: #23483b;
   --green-light: #e9f0eb;
   --ink: #27352f;
-  --muted: #82908a;
+  --muted: #5f6e65;
   --line: #e8e9e3;
   --paper: #fff;
   --canvas: #f7f6f2;
@@ -21,20 +21,22 @@
   --red: #a84c40;
   --shadow: 0 18px 60px rgb(31 50 41 / 12%);
   --canvas-glow: rgb(196 218 231 / 48%);
-  --accent-teal: #397e78;
-  --accent-blue: #5876ad;
-  --accent-violet: #8064a7;
-  --accent-amber: #ad7842;
-  --accent-coral: #b46b62;
+  --accent-teal: #326e68;
+  --accent-blue: #46659d;
+  --accent-violet: #705692;
+  --accent-amber: #87572a;
+  --accent-coral: #915146;
   --accent-blue-soft: #edf1fa;
   --accent-violet-soft: #f2eef8;
   --accent-amber-soft: #f8f1e7;
+  --switch-track: #dce2dc;
+  --switch-border: #5f6e65;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
   --green: #3f805d;
-  --green-dark: #326b4b;
+  --green-dark: #23483b;
   --green-light: #182c20;
   --ink: #aab2ad;
   --muted: #7d8680;
@@ -57,6 +59,8 @@
   --accent-blue-soft: #1b2537;
   --accent-violet-soft: #282033;
   --accent-amber-soft: #30271d;
+  --switch-track: #1b1f1c;
+  --switch-border: #7d8680;
 }
 
 * {
@@ -112,7 +116,7 @@ h3,
 
 .eyebrow {
   margin-bottom: 8px;
-  color: #688274;
+  color: var(--accent-teal);
   font-size: 0.69rem;
   font-weight: 700;
   letter-spacing: 0.13em;
@@ -175,6 +179,15 @@ h3,
 .stack-form {
   display: grid;
   gap: 17px;
+}
+
+.task-form-fields {
+  display: grid;
+  gap: 17px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .stack-form label,
@@ -322,7 +335,7 @@ h3,
 
 .sidebar-caption {
   margin: 49px 10px 12px;
-  color: #a0aaa4;
+  color: var(--muted);
   font-size: 0.65rem;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -341,7 +354,7 @@ h3,
   padding: 0 12px;
   border: 0;
   border-radius: 9px;
-  color: #76827b;
+  color: var(--muted);
   background: transparent;
   font-size: 0.82rem;
   font-weight: 600;
@@ -417,7 +430,7 @@ h3,
 
 .user-email {
   overflow: hidden;
-  color: #69766f;
+  color: var(--muted);
   font-size: 0.73rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -444,13 +457,13 @@ h3,
 }
 
 .breadcrumb {
-  color: #7e8983;
+  color: var(--muted);
   font-size: 0.78rem;
 }
 
 .breadcrumb span {
   margin: 0 8px;
-  color: #b4bcb7;
+  color: var(--muted);
 }
 
 .add-button {
@@ -530,9 +543,9 @@ h3,
   width: 44px;
   height: 25px;
   flex: 0 0 auto;
-  border: 1px solid #aeb8b0;
+  border: 1px solid var(--switch-border);
   border-radius: 999px;
-  background: #dce2dc;
+  background: var(--switch-track);
   transition: background 160ms ease, border-color 160ms ease;
 }
 
@@ -543,7 +556,8 @@ h3,
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: #fff;
+  border: 1px solid var(--switch-border);
+  background: var(--paper);
   box-shadow: 0 1px 3px rgb(0 0 0 / 24%);
   content: '';
   transition: transform 160ms ease;
@@ -559,7 +573,7 @@ h3,
 }
 
 .theme-switch input:focus-visible + .theme-switch-track {
-  outline: 3px solid color-mix(in srgb, var(--green) 38%, transparent);
+  outline: 3px solid var(--accent-blue);
   outline-offset: 3px;
 }
 
@@ -681,7 +695,7 @@ h3,
 
 .due-label {
   margin-bottom: 3px;
-  color: #98a19b;
+  color: var(--muted);
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -697,7 +711,7 @@ h3,
 
 .adjustment-note {
   margin: 5px 0 0;
-  color: #9b6c40;
+  color: var(--accent-amber);
   font-size: 0.71rem;
 }
 
@@ -719,7 +733,7 @@ h3,
 }
 
 .danger-button {
-  color: #a26a61;
+  color: var(--accent-coral);
 }
 
 .danger-button:hover {
@@ -778,7 +792,7 @@ h3,
 }
 
 .preference-row small {
-  color: #919b95;
+  color: var(--muted);
   font-size: 0.69rem;
 }
 
@@ -983,14 +997,14 @@ h3,
 }
 
 .notification-copy > span {
-  color: #748078;
+  color: var(--muted);
   font-size: 0.76rem;
   line-height: 1.5;
 }
 
 .notification-copy small {
   margin-top: 3px;
-  color: #a0aaa4;
+  color: var(--muted);
   font-size: 0.68rem;
 }
 
@@ -1048,7 +1062,7 @@ h3,
 }
 
 .optional {
-  color: #99a39d;
+  color: var(--muted);
   font-weight: 400;
 }
 
@@ -1123,6 +1137,32 @@ h3,
 :root[data-theme='dark'] .count-badge,
 :root[data-theme='dark'] .toast {
   color: #b7bfba;
+}
+
+:root[data-theme='dark'] .primary-button {
+  border-color: var(--green);
+  color: var(--ink);
+  background: var(--green-dark);
+}
+
+:root[data-theme='dark'] .primary-button:hover {
+  background: var(--green-light);
+}
+
+:root[data-theme='dark'] .text-button,
+:root[data-theme='dark'] .quiet-button {
+  color: var(--accent-teal);
+}
+
+:root[data-theme='dark'] .text-button:hover,
+:root[data-theme='dark'] .quiet-button:hover {
+  color: var(--accent-blue);
+}
+
+:root[data-theme='dark'] .brand-mark,
+:root[data-theme='dark'] .count-badge {
+  color: var(--paper);
+  background: var(--accent-teal);
 }
 
 :root[data-theme='dark'] .stack-form input,
