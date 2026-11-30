@@ -129,22 +129,31 @@ async function createUpcomingOccurrences(changedUserIds) {
   for (const task of tasks) {
     const future = await occurrences.findOne({
       taskId: task._id,
+      userId: task.userId,
       status: 'pending',
       dueAt: { $gt: new Date(now) },
+      supersededAt: { $exists: false },
     });
     if (future) continue;
 
     const changed = await withMongoTransaction(async (session) => {
       const currentTask = await database.collection('tasks').findOne(
-        { _id: task._id, archived: false, nextDueAt: task.nextDueAt },
+        {
+          _id: task._id,
+          userId: task.userId,
+          archived: false,
+          nextDueAt: task.nextDueAt,
+        },
         { session },
       );
       if (!currentTask) return false;
       const future = await occurrences.findOne(
         {
           taskId: currentTask._id,
+          userId: currentTask.userId,
           status: 'pending',
           dueAt: { $gt: new Date(now) },
+          supersededAt: { $exists: false },
         },
         { session },
       );
@@ -171,7 +180,11 @@ async function createUpcomingOccurrences(changedUserIds) {
         iterations += 1;
       }
       await database.collection('tasks').updateOne(
-        { _id: currentTask._id, nextDueAt: currentTask.nextDueAt },
+        {
+          _id: currentTask._id,
+          userId: currentTask.userId,
+          nextDueAt: currentTask.nextDueAt,
+        },
         { $set: { nextDueAt: scheduledAt, updatedAt: new Date() } },
         { session },
       );
@@ -181,14 +194,19 @@ async function createUpcomingOccurrences(changedUserIds) {
   }
 }
 
-export async function ensureNextOpenOccurrence(task, session) {
-  const database = getDatabase();
+export async function ensureNextOpenOccurrence(task, session, {
+  database = getDatabase(),
+  insert = insertOccurrence,
+  insertAdjustment = insertScheduleAdjustment,
+} = {}) {
   const occurrences = database.collection('occurrences');
   const future = await occurrences.findOne(
     {
       taskId: task._id,
+      userId: task.userId,
       status: 'pending',
       dueAt: { $gt: new Date() },
+      supersededAt: { $exists: false },
     },
     session ? { session } : {},
   );
@@ -200,15 +218,15 @@ export async function ensureNextOpenOccurrence(task, session) {
   let iterations = 0;
   while (!hasFutureOccurrence && iterations < 400) {
     const adjusted = occurrenceDateAdjusted(config, scheduledAt);
-    const { occurrence, created } = await insertOccurrence(task, scheduledAt, adjusted, session);
-    await insertScheduleAdjustment(task, occurrence, created, session);
+    const { occurrence, created } = await insert(task, scheduledAt, adjusted, session);
+    await insertAdjustment(task, occurrence, created, session);
     hasFutureOccurrence = scheduledAt.getTime() > Date.now();
     scheduledAt = nextOccurrence(config, scheduledAt).dueAt;
     iterations += 1;
   }
   if (!hasFutureOccurrence) throw new Error(`Could not find a future occurrence for task ${task._id}`);
   await database.collection('tasks').updateOne(
-    { _id: task._id },
+    { _id: task._id, userId: task.userId, archived: false },
     { $set: { nextDueAt: scheduledAt, updatedAt: new Date() } },
     session ? { session } : {},
   );
@@ -666,7 +684,7 @@ export async function processClaimedDelivery(
   let notification;
   try {
     notification = await database.collection('notifications')
-      .findOne({ _id: claimed.notificationId });
+      .findOne({ _id: claimed.notificationId, userId: claimed.userId });
   } catch (error) {
     await recordDeliveryFailure(claimed, collection, error, false);
     return;
@@ -703,15 +721,28 @@ export async function processClaimedDelivery(
   }
 }
 
-async function processDeliveryOutbox() {
-  const database = getDatabase();
+export async function processDeliveryOutbox({ database = getDatabase(), now = new Date() } = {}) {
   const collection = database.collection('notificationDeliveries');
-  const now = new Date();
   const staleSendingBefore = new Date(now.getTime() - 5 * 60_000);
   const configuredChannels = [
     ...(emailConfigured() ? ['email'] : []),
     ...(pushConfigured() ? ['system'] : []),
   ];
+  await collection.updateMany(
+    {
+      status: 'sending',
+      attempts: { $gte: maxDeliveryAttempts },
+      updatedAt: { $lt: staleSendingBefore },
+    },
+    {
+      $set: {
+        status: 'failed',
+        lastError: 'Delivery stopped after reaching the maximum number of attempts',
+        updatedAt: now,
+      },
+      $unset: { claimId: '' },
+    },
+  );
   const deliveries = await collection.find({
     $or: [
       {
@@ -725,14 +756,23 @@ async function processDeliveryOutbox() {
         attempts: { $lt: maxDeliveryAttempts },
         retryAfter: { $lte: now },
       },
-      { status: 'sending', updatedAt: { $lt: staleSendingBefore } },
+      {
+        status: 'sending',
+        attempts: { $lt: maxDeliveryAttempts },
+        updatedAt: { $lt: staleSendingBefore },
+      },
     ],
   }).sort({ updatedAt: 1 }).limit(50).toArray();
 
   for (const delivery of deliveries) {
     const stale = delivery.status === 'sending';
     const filter = stale
-      ? { _id: delivery._id, status: 'sending', updatedAt: { $lt: staleSendingBefore } }
+      ? {
+        _id: delivery._id,
+        status: 'sending',
+        attempts: { $lt: maxDeliveryAttempts },
+        updatedAt: { $lt: staleSendingBefore },
+      }
       : {
         _id: delivery._id,
         status: { $in: ['pending', 'failed', 'waiting_for_configuration'] },
