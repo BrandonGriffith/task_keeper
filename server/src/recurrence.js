@@ -157,6 +157,8 @@ function candidateForDate(config, date) {
 }
 
 function followingOccurrence(config, previousDueAt) {
+  if (config.frequency === 'once') return null;
+
   const previous = localDateParts(previousDueAt, config.timezone);
   const previousDate = dateString(previous);
 
@@ -187,6 +189,8 @@ function followingOccurrence(config, previousDueAt) {
 }
 
 export function firstOccurrence(config, now = new Date()) {
+  if (config.frequency === 'once') return dueForDate(config, config.dueDate);
+
   const today = dateString(localDateParts(now, config.timezone));
   const { year, month, day } = parseDate(today);
   let first;
