@@ -77,12 +77,22 @@ function taskDocument(userId, input, nextDueAt, existing = {}) {
   };
 }
 
-async function ownedTask(userId, taskId, session) {
-  const task = await getDatabase().collection('tasks').findOne(
+async function ownedTask(userId, taskId, session, database = getDatabase()) {
+  const task = await database.collection('tasks').findOne(
     { _id: taskId, userId },
     session ? { session } : {},
   );
   if (!task) throw new HttpError(404, 'Task not found');
+  return task;
+}
+
+export async function activeTaskForOccurrence(database, occurrence, userId, now, session) {
+  const task = await database.collection('tasks').findOneAndUpdate(
+    { _id: occurrence.taskId, userId, archived: false },
+    { $set: { updatedAt: now } },
+    { returnDocument: 'after', session },
+  );
+  if (!task) throw new HttpError(409, 'This task is archived or no longer available');
   return task;
 }
 
@@ -256,25 +266,86 @@ export function occurrenceCanBeActedOn(occurrence, timezone, now = new Date()) {
   return occurrenceHasNotExpired(occurrence, timezone, now);
 }
 
-async function saveTask(userId, taskId, input) {
+function hasSameSchedule(task, schedule) {
+  return task.frequency === schedule.frequency
+    && task.dueTime === schedule.dueTime
+    && task.timezone === schedule.timezone
+    && (task.frequency !== 'weekly' || task.weeklyDay === schedule.weeklyDay)
+    && (task.frequency !== 'monthly' || task.monthlyDay === schedule.monthlyDay)
+    && (task.frequency !== 'yearly' || (
+      task.yearlyMonth === schedule.yearlyMonth && task.yearlyDay === schedule.yearlyDay
+    ));
+}
+
+export async function firstOccurrenceForTaskEdit(database, task, schedule, now, session) {
+  const sameSchedule = hasSameSchedule(task, schedule);
+  const occurrences = database.collection('occurrences');
+  let first = firstOccurrence(schedule, now);
+
+  for (let iterations = 0; iterations < 400; iterations += 1) {
+    const filter = { taskId: task._id, userId: task.userId, dueAt: first.dueAt };
+    const completed = await occurrences.findOne(
+      { ...filter, status: 'completed' },
+      { projection: { _id: 1 }, session },
+    );
+    if (!completed) {
+      if (!sameSchedule || !(first.dueAt < task.nextDueAt)) return first;
+      const open = await occurrences.findOne(
+        { ...filter, status: { $in: ['pending', 'missed'] }, supersededAt: { $exists: false } },
+        { projection: { _id: 1 }, session },
+      );
+      if (open) return first;
+    }
+    first = nextOccurrence(schedule, first.dueAt);
+  }
+  throw new Error(`Could not find an occurrence for task ${task._id}`);
+}
+
+export async function saveTask(userId, taskId, input, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  insert = insertOccurrence,
+  insertAdjustment = insertScheduleAdjustment,
+  clock = () => new Date(),
+} = {}) {
   const schedule = { ...input };
-  const first = firstOccurrence(schedule);
-  const next = nextOccurrence(schedule, first.dueAt);
-  const database = getDatabase();
-  return withMongoTransaction(async (session) => {
+  return transaction(async (session) => {
     const tasks = database.collection('tasks');
+    const now = clock();
+    let first;
     let task;
 
     if (taskId) {
-      const existing = await ownedTask(userId, taskId, session);
+      const existing = await ownedTask(userId, taskId, session, database);
+      if (existing.archived) throw new HttpError(409, 'Restore this task before editing it');
+      first = await firstOccurrenceForTaskEdit(database, existing, schedule, now, session);
+      const next = nextOccurrence(schedule, first.dueAt);
       task = taskDocument(userId, input, next.dueAt, existing);
       await tasks.replaceOne({ _id: taskId, userId }, task, { session });
 
       const occurrences = database.collection('occurrences');
-      const now = new Date();
+      const activeMissed = hasSameSchedule(existing, schedule)
+        ? await occurrences.find(
+          {
+            taskId,
+            userId,
+            dueAt: { $lte: now },
+            status: 'missed',
+            supersededAt: { $exists: false },
+          },
+          { projection: { _id: 1, dueAt: 1, timezone: 1 }, session },
+        ).toArray()
+        : [];
+      const preservedIds = activeMissed
+        .filter((occurrence) => occurrenceCanBeActedOn(
+          occurrence, occurrence.timezone ?? existing.timezone, now,
+        ))
+        .map((occurrence) => occurrence._id);
       await occurrences.updateMany(
         {
           taskId,
+          userId,
+          ...(preservedIds.length ? { _id: { $nin: preservedIds } } : {}),
           dueAt: { $lte: now },
           status: { $in: ['pending', 'missed'] },
           supersededAt: { $exists: false },
@@ -282,9 +353,17 @@ async function saveTask(userId, taskId, input) {
         buildSupersedeOccurrenceUpdate(now),
         { session },
       );
+      if (preservedIds.length) {
+        await occurrences.updateMany(
+          { _id: { $in: preservedIds }, taskId, userId, status: 'missed', supersededAt: { $exists: false } },
+          { $set: { snoozedUntil: null }, ...buildHistoryRestoreUpdate() },
+          { session },
+        );
+      }
       const removed = await occurrences.find(
         {
           taskId,
+          userId,
           dueAt: { $gt: now },
           status: { $in: ['pending', 'missed'] },
           supersededAt: { $exists: false },
@@ -294,9 +373,11 @@ async function saveTask(userId, taskId, input) {
       const occurrenceIds = removed.map((occurrence) => occurrence._id);
       if (occurrenceIds.length) {
         await deleteOccurrenceNotifications(database, userId, occurrenceIds, session);
-        await occurrences.deleteMany({ _id: { $in: occurrenceIds } }, { session });
+        await occurrences.deleteMany({ _id: { $in: occurrenceIds }, userId }, { session });
       }
     } else {
+      first = firstOccurrence(schedule, now);
+      const next = nextOccurrence(schedule, first.dueAt);
       task = {
         _id: randomUUID(),
         ...taskDocument(userId, input, next.dueAt),
@@ -304,13 +385,13 @@ async function saveTask(userId, taskId, input) {
       await tasks.insertOne(task, { session });
     }
 
-    const { occurrence, created } = await insertOccurrence(
+    const { occurrence, created } = await insert(
       task,
       first.dueAt,
       first.dateAdjusted,
       session,
     );
-    await insertScheduleAdjustment(task, occurrence, created, session);
+    await insertAdjustment(task, occurrence, created, session);
     return task;
   });
 }
@@ -581,14 +662,10 @@ router.post('/occurrences/:id/complete', async (request, response) => {
     };
     const occurrence = await occurrences.findOne(filter, { session });
     if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
-    let timezone = occurrence.timezone;
-    if (!timezone) {
-      const task = await getDatabase().collection('tasks').findOne(
-        { _id: occurrence.taskId, userId: request.user.id },
-        { projection: { timezone: 1 }, session },
-      );
-      timezone = task?.timezone;
-    }
+    const task = await activeTaskForOccurrence(
+      getDatabase(), occurrence, request.user.id, now, session,
+    );
+    const timezone = occurrence.timezone ?? task.timezone;
     if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
     if (!occurrenceDayHasArrived(occurrence.dueAt, timezone, now)) {
       throw new HttpError(409, 'Task occurrence cannot be completed before its due day');
@@ -615,12 +692,7 @@ router.post('/occurrences/:id/complete', async (request, response) => {
       { returnDocument: 'after', session },
     );
     if (!completed) throw new HttpError(404, 'Open task occurrence not found');
-    const task = await getDatabase().collection('tasks').findOne({
-      _id: completed.taskId,
-      userId: request.user.id,
-      archived: false,
-    }, { session });
-    if (task) await ensureNextOpenOccurrence(task, session);
+    await ensureNextOpenOccurrence(task, session);
     return completed;
   });
   await invalidateUserReadCache(request.user.id);
@@ -652,14 +724,10 @@ router.post('/occurrences/:id/snooze', async (request, response) => {
     if (occurrence.status === 'pending' && occurrence.dueAt > now) {
       throw new HttpError(409, 'Task occurrence cannot be snoozed before it is due');
     }
-    let timezone = occurrence.timezone;
-    if (!timezone) {
-      const task = await getDatabase().collection('tasks').findOne(
-        { _id: occurrence.taskId, userId: request.user.id },
-        { projection: { timezone: 1 }, session },
-      );
-      timezone = task?.timezone;
-    }
+    const task = await activeTaskForOccurrence(
+      getDatabase(), occurrence, request.user.id, now, session,
+    );
+    const timezone = occurrence.timezone ?? task.timezone;
     if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
     if (!occurrenceCanBeActedOn(occurrence, timezone, now)) {
       throw new HttpError(
