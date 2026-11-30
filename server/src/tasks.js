@@ -14,6 +14,7 @@ import { ensureNextOpenOccurrence } from './scheduler.js';
 import { parseTaskInput } from './validation.js';
 
 const router = Router();
+const agendaHorizonMs = 7 * 24 * 60 * 60 * 1000;
 
 export function toApiTask(task, occurrence = null) {
   return {
@@ -55,6 +56,20 @@ export function toApiOccurrence(occurrence, timezone) {
     missed_at: occurrence.missedAt ?? null,
     completed_at: occurrence.completedAt ?? null,
     snooze_history: occurrence.snoozeHistory ?? [],
+  };
+}
+
+export function toApiAgendaOccurrence(occurrence, task) {
+  return {
+    id: occurrence._id,
+    task_id: occurrence.taskId,
+    title: task.title,
+    timezone: occurrence.timezone ?? task.timezone,
+    due_at: occurrence.dueAt,
+    status: occurrence.status,
+    date_adjusted: occurrence.dateAdjusted ?? false,
+    missed_at: occurrence.missedAt ?? null,
+    snoozed_until: occurrence.snoozedUntil ?? null,
   };
 }
 
@@ -298,6 +313,37 @@ export function occurrenceCanBeActedOn(occurrence, timezone, now = new Date()) {
   return occurrenceHasNotExpired(occurrence, timezone, now);
 }
 
+export async function loadAgendaOccurrences(database, userId, now = new Date()) {
+  const end = new Date(now.getTime() + agendaHorizonMs);
+  const tasks = await database.collection('tasks')
+    .find(
+      { userId, archived: false },
+      { projection: { _id: 1, title: 1, timezone: 1 } },
+    )
+    .toArray();
+  if (!tasks.length) return [];
+
+  const tasksById = new Map(tasks.map((task) => [task._id, task]));
+  const occurrences = await database.collection('occurrences')
+    .find({
+      userId,
+      taskId: { $in: tasks.map((task) => task._id) },
+      status: { $in: ['pending', 'missed'] },
+      supersededAt: { $exists: false },
+      dueAt: { $lt: end },
+    })
+    .sort({ dueAt: 1, _id: 1 })
+    .toArray();
+
+  return occurrences.flatMap((occurrence) => {
+    const task = tasksById.get(occurrence.taskId);
+    const timezone = occurrence.timezone ?? task.timezone;
+    const isUpcoming = occurrence.dueAt >= now && occurrence.dueAt < end;
+    if (!isUpcoming && !occurrenceCanBeActedOn(occurrence, timezone, now)) return [];
+    return [toApiAgendaOccurrence(occurrence, task)];
+  });
+}
+
 function hasSameSchedule(task, schedule) {
   return task.frequency === schedule.frequency
     && task.dueTime === schedule.dueTime
@@ -493,6 +539,17 @@ router.get('/', async (request, response) => {
           .sort((left, right) => new Date(left.due_at ?? left.next_due_at) - new Date(right.due_at ?? right.next_due_at)),
       };
     },
+  );
+  return response.json(result);
+});
+
+router.get('/agenda', async (request, response) => {
+  const result = await getCachedJsonResponse(
+    request.user.id,
+    'agenda',
+    async () => ({
+      occurrences: await loadAgendaOccurrences(getDatabase(), request.user.id),
+    }),
   );
   return response.json(result);
 });
