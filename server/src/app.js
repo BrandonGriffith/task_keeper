@@ -8,7 +8,7 @@ import { configureProxyTrust } from './config.js';
 import { getDatabase } from './db.js';
 import { errorHandler, HttpError } from './errors.js';
 import notificationsRouter from './notifications.js';
-import { hasTrustedMutationOrigin } from './requestSecurity.js';
+import { hasTrustedMutationOrigin, trustedForwardedHost } from './requestSecurity.js';
 import tasksRouter from './tasks.js';
 
 const app = express();
@@ -34,7 +34,7 @@ app.use((request, _response, next) => {
     request.method,
     request.get('origin'),
     request.get('host'),
-    request.get('x-forwarded-host'),
+    trustedForwardedHost(request),
   )) {
     return next(new HttpError(403, 'Request origin is not allowed'));
   }
