@@ -581,8 +581,7 @@ function emailTransport() {
   });
 }
 
-async function sendDelivery(delivery) {
-  const database = getDatabase();
+export async function sendDelivery(delivery, database = getDatabase()) {
   const occurrenceId = delivery.notification?.sourceOccurrenceId
     ?? delivery.notification?.occurrenceId;
   if (occurrenceId) {
@@ -607,7 +606,7 @@ async function sendDelivery(delivery) {
   const user = await database.collection('users').findOne({ _id: delivery.userId });
   if (!user) throw new Error('Notification recipient no longer exists');
   const preferences = notificationPreferences(user);
-  if (!preferences[delivery.channel === 'email' ? 'emailEnabled' : 'systemEnabled']) return;
+  if (!preferences[delivery.channel === 'email' ? 'emailEnabled' : 'systemEnabled']) return false;
 
   if (delivery.channel === 'email') {
     if (!emailConfigured()) throw new Error('Email SMTP settings are incomplete');
