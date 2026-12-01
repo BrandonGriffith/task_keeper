@@ -10,6 +10,7 @@ import {
   missedOccurrenceReminderEligible,
   processClaimedDelivery,
   processDeliveryOutbox,
+  sendDelivery,
   startScheduler,
   stopScheduler,
 } from '../src/scheduler.js';
@@ -493,6 +494,40 @@ test('a delivery skipped as stale is marked cancelled instead of sent', async ()
       updateOne: async (...args) => updates.push(args),
     },
     send: async () => false,
+  });
+
+  assert.equal(updates[0][1].$set.status, 'cancelled');
+});
+
+test('a delivery disabled by the user preference is marked cancelled', async () => {
+  const updates = [];
+  const database = {
+    collection(name) {
+      if (name === 'notifications') {
+        return {
+          findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }),
+        };
+      }
+      if (name === 'users') {
+        return {
+          findOne: async () => ({ notificationPreferences: { emailEnabled: false } }),
+        };
+      }
+      assert.fail(`Unexpected collection: ${name}`);
+    },
+  };
+
+  await processClaimedDelivery({
+    _id: 'delivery-1',
+    notificationId: 'notification-1',
+    userId: 'user-1',
+    status: 'sending',
+    attempts: 1,
+    channel: 'email',
+  }, {
+    database,
+    collection: { updateOne: async (...args) => updates.push(args) },
+    send: (delivery) => sendDelivery(delivery, database),
   });
 
   assert.equal(updates[0][1].$set.status, 'cancelled');
