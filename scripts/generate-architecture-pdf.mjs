@@ -111,16 +111,16 @@ class Page {
 
   rect(x, top, width, height, fill, stroke, lineWidth = 1) {
     const y = pageHeight - top - height;
-    if (stroke) {
-      const [red, green, blue] = rgb(stroke);
-      this.commands.push(
-        `q ${pdfNumber(red)} ${pdfNumber(green)} ${pdfNumber(blue)} RG ${pdfNumber(lineWidth)} w ${pdfNumber(x)} ${pdfNumber(y)} ${pdfNumber(width)} ${pdfNumber(height)} re S Q`,
-      );
-    }
     if (fill) {
       const [red, green, blue] = rgb(fill);
       this.commands.push(
         `q ${pdfNumber(red)} ${pdfNumber(green)} ${pdfNumber(blue)} rg ${pdfNumber(x)} ${pdfNumber(y)} ${pdfNumber(width)} ${pdfNumber(height)} re f Q`,
+      );
+    }
+    if (stroke) {
+      const [red, green, blue] = rgb(stroke);
+      this.commands.push(
+        `q ${pdfNumber(red)} ${pdfNumber(green)} ${pdfNumber(blue)} RG ${pdfNumber(lineWidth)} w ${pdfNumber(x)} ${pdfNumber(y)} ${pdfNumber(width)} ${pdfNumber(height)} re S Q`,
       );
     }
   }
@@ -379,7 +379,7 @@ function makeApiSchedulerPage() {
     ['Auth', 'POST /auth/register, /auth/login, /auth/logout; GET /auth/me', 'Bcrypt passwords, signed session cookie, and rate-limited sign-in.'],
     ['Tasks', 'GET/POST /tasks; PATCH/DELETE /tasks/:id', 'List, create, edit, or archive recurring tasks.'],
     ['Occurrences', 'POST /tasks/occurrences/:id/complete|snooze', 'Complete only on/after local due day; snooze for 30 minutes.'],
-    ['History', 'GET/DELETE /tasks/history[/:id]', 'Offset-paginated history; clear or delete entries and linked records.'],
+    ['History', 'GET/DELETE /tasks/history[/:id]', 'Cursor-paginated history (offset-compatible); clear or delete entries and linked records.'],
     ['Archive', 'GET /tasks?archived=true; POST /tasks/:id/restore; DELETE /tasks/:id/permanent', 'Restore or permanently remove archived tasks and related data.'],
     ['Notifications', 'GET/DELETE /notifications; PATCH|DELETE /notifications/:id', 'Page, read, delete, or clear in-app notices and delivery records.'],
     ['Settings', 'GET/PUT /settings/notifications; POST/DELETE /push-subscriptions', 'Manage preferences and account-owned browser subscriptions.'],
