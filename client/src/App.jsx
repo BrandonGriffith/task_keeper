@@ -11,7 +11,12 @@ import {
   removeCurrentPushSubscription,
   unsubscribeCurrentPushSubscription,
 } from './push.js';
+import {
+  shouldShowBackgroundPushControls,
+  shouldShowBrowserAlertsSetup,
+} from './notificationSettings.js';
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
+import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
@@ -695,6 +700,14 @@ function NotificationSettings({
     && 'serviceWorker' in navigator
     && 'PushManager' in window
     && window.isSecureContext;
+  const showBrowserAlertsSetup = shouldShowBrowserAlertsSetup({
+    inAppEnabled: preferences.in_app_enabled,
+    browserAlertsReady,
+    browserPermission,
+    browserAlertsSupported: 'Notification' in window
+      && 'serviceWorker' in navigator
+      && window.isSecureContext,
+  });
   let browserAlertStatus = 'Permission is needed to show task reminders';
   if (!('Notification' in window) || !('serviceWorker' in navigator)) {
     browserAlertStatus = 'Not supported by this browser';
@@ -710,9 +723,7 @@ function NotificationSettings({
   let backgroundPushStatus = browserPermission === 'granted'
     ? 'No push subscription is set up in this browser'
     : 'Permission is needed to set up background push';
-  if (!settings.availability.system) {
-    backgroundPushStatus = 'Background push is not configured on the server';
-  } else if (!supportsBackgroundPush) {
+  if (!supportsBackgroundPush) {
     backgroundPushStatus = 'Requires a supported browser and HTTPS or localhost';
   } else if (browserPermission === 'denied') {
     backgroundPushStatus = 'Blocked in browser site settings';
@@ -729,27 +740,22 @@ function NotificationSettings({
           <h2>Reminders</h2>
         </div>
       </div>
-      <div className="preference-row browser-alert-row">
-        <span>
-          <strong>Browser alerts while open</strong>
-          <small>{browserAlertStatus}. Requires In-app reminders to be enabled.</small>
-        </span>
-        {!browserAlertsReady && browserPermission !== 'denied' && (
+      {showBrowserAlertsSetup && (
+        <div className="preference-row browser-alert-row">
+          <span>
+            <strong>Browser alerts while open</strong>
+            <small>{browserAlertStatus}. Requires In-app reminders to be enabled.</small>
+          </span>
           <button
             type="button"
             className="secondary-button"
             onClick={onEnableBrowser}
-            disabled={
-              busy
-              || !('Notification' in window)
-              || !('serviceWorker' in navigator)
-              || !window.isSecureContext
-            }
+            disabled={busy}
           >
             Enable browser notifications
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <label className="preference-row">
         <span><strong>In-app</strong><small>Keep a record in Notifications</small></span>
         <input
@@ -776,7 +782,10 @@ function NotificationSettings({
           />
         </label>
       )}
-      {(settings.availability.system || backgroundPushReady) ? (
+      {shouldShowBackgroundPushControls({
+        systemAvailable: settings.availability.system,
+        browserPushReady: backgroundPushReady,
+      }) && (
         <div className="preference-row browser-alert-row">
           <span>
             <strong>This browser</strong>
@@ -809,13 +818,6 @@ function NotificationSettings({
             )}
           </div>
         </div>
-      ) : (
-        <div className="preference-row browser-alert-row">
-          <span>
-            <strong>Background push</strong>
-            <small>Unavailable until the server is configured with VAPID keys.</small>
-          </span>
-        </div>
       )}
       {notice && <p className="settings-notice" role="status">{notice}</p>}
     </section>
@@ -824,6 +826,7 @@ function NotificationSettings({
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
   const [authChecked, setAuthChecked] = useState(false);
   const [authRetryKey, setAuthRetryKey] = useState(0);
   const [darkMode, setDarkMode] = useState(() => {
@@ -1662,8 +1665,22 @@ export default function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="user-chip">
-            <span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span>
-            <span className="user-email">{user.email}</span>
+            <button
+              className="avatar avatar-toggle"
+              type="button"
+              aria-label={showUserEmail ? 'Hide email address' : 'Show email address'}
+              aria-expanded={showUserEmail}
+              aria-controls="user-email-display"
+              title={showUserEmail ? 'Hide email address' : 'Show email address'}
+              onClick={() => {
+                const nextVisibility = !showUserEmail;
+                setShowUserEmail(nextVisibility);
+                saveUserEmailVisibility(nextVisibility);
+              }}
+            >
+              {user.email.slice(0, 1).toUpperCase()}
+            </button>
+            <span className="user-email" id="user-email-display" hidden={!showUserEmail}>{user.email}</span>
           </div>
           <button className="nav-item signout-button" onClick={signOut}>↗ Sign out</button>
         </div>
@@ -1671,7 +1688,13 @@ export default function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">My space <span>/</span> {tab === 'tasks' ? 'Tasks' : tab === 'agenda' ? 'Agenda' : tab === 'history' ? 'History' : 'Notifications'}</div>
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            <span className="breadcrumb-root">Workspace</span>
+            <span className="breadcrumb-separator" aria-hidden="true">/</span>
+            <span className="breadcrumb-current" aria-current="page">
+              {tab === 'tasks' ? 'Tasks' : tab === 'agenda' ? 'Agenda' : tab === 'history' ? 'History' : 'Notifications'}
+            </span>
+          </nav>
           {tab === 'tasks' && !showArchived && (
             <button className="primary-button add-button" onClick={() => setModalTask(null)}>＋ New task</button>
           )}
@@ -1694,16 +1717,21 @@ export default function App() {
                   {showArchived ? 'Past schedules stay here, with their history intact.' : 'One-time tasks and recurring routines, all in view.'}
                 </p>
               </div>
-              <button
-                className="text-button archive-toggle"
-                disabled={loadingArchived}
-                onClick={() => {
-                  if (showArchived) setShowArchived(false);
-                  else void openArchivedTasks();
-                }}
-              >
-                {loadingArchived ? 'Loading archived tasks…' : showArchived ? '← Back to active tasks' : 'View archived'}
-              </button>
+              <div className="page-intro-actions">
+                {!showArchived && (
+                  <button className="primary-button add-button" onClick={() => setModalTask(null)}>＋ New task</button>
+                )}
+                <button
+                  className="text-button archive-toggle"
+                  disabled={loadingArchived}
+                  onClick={() => {
+                    if (showArchived) setShowArchived(false);
+                    else void openArchivedTasks();
+                  }}
+                >
+                  {loadingArchived ? 'Loading archived tasks…' : showArchived ? '← Back to active tasks' : 'View archived'}
+                </button>
+              </div>
             </div>
             {visibleTasks.length ? (
               <div className="task-list">
