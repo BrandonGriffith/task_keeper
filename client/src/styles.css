@@ -426,11 +426,26 @@ h3,
   height: 31px;
   flex: 0 0 auto;
   place-items: center;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   color: var(--green);
   background: #e4ede7;
   font-size: 0.77rem;
   font-weight: 700;
+}
+
+.avatar-toggle {
+  transition: background-color 140ms ease;
+}
+
+.avatar-toggle:hover {
+  background: var(--green-light);
+}
+
+.avatar-toggle:focus-visible {
+  outline: 3px solid var(--accent-teal);
+  outline-offset: 3px;
 }
 
 .user-email {
@@ -462,13 +477,34 @@ h3,
 }
 
 .breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
   color: var(--muted);
   font-size: 0.78rem;
 }
 
-.breadcrumb span {
-  margin: 0 8px;
+.breadcrumb-root {
+  font-weight: 600;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.breadcrumb-separator {
   color: var(--muted);
+  opacity: 0.55;
+}
+
+.breadcrumb-current {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .add-button {
@@ -604,6 +640,14 @@ h3,
 .page-intro .muted {
   margin-bottom: 0;
   font-size: 0.89rem;
+}
+
+.page-intro-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .archive-toggle {
@@ -1487,6 +1531,7 @@ h3,
 
   .breadcrumb {
     font-size: 0.7rem;
+    gap: 7px;
   }
 
   .add-button {
