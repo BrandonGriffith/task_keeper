@@ -53,18 +53,26 @@ function localDateTimeParts(instant, timeZone) {
 }
 
 function dateString({ year, month, day }) {
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const yearString = year < 0
+    ? `-${String(Math.abs(year)).padStart(6, '0')}`
+    : String(year).padStart(4, '0');
+  return `${yearString}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 function parseDate(value) {
-  const [year, month, day] = value.split('-').map(Number);
-  return { year, month, day };
+  const match = /^(-\d{6}|\d{4,6})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new RangeError(`Invalid calendar date ${value}`);
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
 }
 
 function addDays(value, count) {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
+  const { year, month, day } = parseDate(value);
+  const date = utcDate(year, month - 1, day + count);
+  return dateString({
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+  });
 }
 
 function utcDate(year, month = 0, day = 1, hour = 0, minute = 0, second = 0) {
@@ -88,7 +96,8 @@ function addYears(year, count) {
 }
 
 function weekday(value) {
-  return new Date(`${value}T00:00:00.000Z`).getUTCDay();
+  const { year, month, day } = parseDate(value);
+  return utcDate(year, month - 1, day).getUTCDay();
 }
 
 function representedUtc(instant, timeZone) {
@@ -234,18 +243,31 @@ export function scheduledOccurrencesBetween(config, rangeStart, rangeEnd) {
     throw new RangeError('Choose a valid calendar range');
   }
 
-  const firstLocalDate = dateString(localDateParts(start, config.timezone));
-  const lastLocalDate = dateString(localDateParts(new Date(end.getTime() - 1), config.timezone));
-  const firstDate = addDays(firstLocalDate, -1);
-  const lastDate = addDays(lastLocalDate, 1);
+  const firstLocalDate = parseDate(dateString(localDateParts(start, config.timezone)));
+  const lastLocalDate = parseDate(dateString(
+    localDateParts(new Date(end.getTime() - 1), config.timezone),
+  ));
+  const firstDate = utcDate(firstLocalDate.year, firstLocalDate.month - 1, firstLocalDate.day - 1);
+  const lastDate = utcDate(lastLocalDate.year, lastLocalDate.month - 1, lastLocalDate.day + 1);
   const createdAt = config.frequency !== 'once' && config.createdAt
     ? new Date(config.createdAt)
     : null;
   const scheduled = [];
   const seenDueTimes = new Set();
 
-  for (let date = firstDate; date <= lastDate; date = addDays(date, 1)) {
-    const parts = parseDate(date);
+  for (
+    let timestamp = firstDate.getTime();
+    timestamp <= lastDate.getTime();
+    timestamp += 24 * 60 * 60 * 1000
+  ) {
+    const utcDay = new Date(timestamp);
+    const parts = {
+      year: utcDay.getUTCFullYear(),
+      month: utcDay.getUTCMonth() + 1,
+      day: utcDay.getUTCDate(),
+    };
+    if (parts.year < 1 || parts.year > 9999) continue;
+    const date = dateString(parts);
     let candidate = null;
 
     if (config.frequency === 'once' && date === config.dueDate) {
