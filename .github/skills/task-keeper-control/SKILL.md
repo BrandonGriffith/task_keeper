@@ -1,6 +1,6 @@
 ---
 name: task-keeper-control
-description: 'Use the task_keeper browser UI to test or manage accounts, one-time and recurring tasks, snoozes, history, notifications, archive/restore, login/logout, and themes. Use for frontend smoke tests or end-to-end task_keeper operations.'
+description: 'Use the task_keeper browser UI to test or manage accounts, tasks, Calendar month/day views, snoozes, history, notifications, archive/restore, login/logout, and themes. Use for frontend smoke tests or end-to-end task_keeper operations.'
 argument-hint: 'Describe the task_keeper account, workflow, or UI checks'
 user-invocable: true
 ---
@@ -23,9 +23,10 @@ Development Vite and API servers bind to all interfaces by default. Only start o
 ## UI map (use these exact labels)
 
 - **Auth page**: fields **Email** and **Password** (10–128 characters; new passwords are also limited to 72 UTF-8 bytes); submit button is **Sign in** or **Create account**; the mode link at the bottom is **Create an account** / **Sign in**. Errors appear in a `role="alert"` paragraph. The **Dark mode** switch sits at the bottom.
-- **Signed-in shell**: sidebar buttons **My tasks**, **Agenda**, **History**, **Notifications**, **Sign out**; header button **＋ New task**. The signed-in account email is not always displayed, so confirm sign-in by the sidebar plus the **Your tasks** heading.
+- **Signed-in shell**: sidebar buttons **My tasks**, **Agenda**, **Calendar** (a separate, indented item directly below Agenda), **History**, **Notifications**, **Sign out**; header button **＋ New task**. The signed-in account email is not always displayed, so confirm sign-in by the sidebar plus the **Your tasks** heading.
 - **Tasks view** (heading **Your tasks**): task cards show title, schedule (`One time`, `Daily`, `Weekly · Tuesday`, `Monthly · day 31`, `Yearly · 12/25`), notes, and a **Next due**, **Scheduled for**, **Completed**, **No upcoming occurrence**, **Snoozed until**, or **Missed occurrence** value. A missed occurrence remains actionable until completed or the end of its scheduled local due day. Cards have **Edit**, **Complete**, **Snooze 30m** (only when due/missed), and **Archive** buttons. The **View archived** button toggles an **Archived tasks** list (**← Back to active tasks** returns) whose cards have **Restore** and **Delete permanently**; Edit is disabled there. The **Reminders** panel below the list exposes **Browser alerts while open**, **In-app**, and (when server VAPID keys are configured) **Background push**. Background push includes an account preference and controls to set up/sync or remove the current browser subscription. Email remains server-side and is not exposed in the UI.
 - **Agenda view** (heading **Upcoming agenda**): groups open occurrences due within the next seven days by the viewer’s local date, displays times in each task’s saved timezone, and includes still-actionable occurrences from their local due day. **Complete** and **Snooze 30m** follow the same availability rules as the Tasks view.
+- **Calendar view** (heading **Calendar**): use **Previous month**, **Next month**, and **Today** to browse the month grid. Selecting a date opens **Tasks for this day**, with **← Back to calendar** and **＋ New task**. The Calendar New task form defaults to a one-time task on the selected date. Task times use each task’s saved timezone; projected future tasks keep **Complete** visible but disabled until an open occurrence can be completed.
 - **New task / Edit task dialog** (`role="dialog"`): **Task name** (required, max 120), **Notes** (optional), **Repeats** (`Doesn't repeat`, `Every day`, `Every week`, `Every month`, `Every year`), **Due time**, and (for one-time tasks) **Due date**, then **Due weekday** (weekly), **Day of month** (monthly), or **Month** and **Day** (yearly). Buttons: **Create task** / **Save changes**, **Cancel**, and **Close** (×). The timezone is read-only: new tasks use the device timezone, while edits retain the task's saved timezone. Clicking the backdrop closes the dialog and discards input, except while a save is in progress.
 - **History view** (**Task history**): rows show title, due date/time, and a status of **Completed**, **Completed late**, or **Missed**, with a per-row **Delete** button and **Load older history** at the bottom. **Clear history** appears when entries are listed and clears all completed/missed history, including entries not yet loaded by pagination; notifications and delivery records linked to those occurrences are also removed.
 - **Notifications view**: each item is a button named `Mark <title> as read` while unread (shows **New**) and a separate `Delete notification: <title>` button. **Load older notifications** opens the next page. **Clear notifications** appears when items are listed and removes all of the signed-in user's notifications, including items not yet loaded, and their associated delivery records.
@@ -36,6 +37,7 @@ Development Vite and API servers bind to all interfaces by default. Only start o
 
 - Use only an account supplied by the user or explicitly designated for testing. For a broad test with no signed-in test account, create one through the UI using a unique `test-…@example.com` address and a throwaway password; passwords must be at least 10 characters and no more than 72 UTF-8 bytes. Never invent credentials for a real account.
 - Prefer reusing a designated disposable test account. Authentication is limited to 10 requests per minute: do not create repeated test accounts or rapidly retry failed sign-in/registration. Verify app/API readiness before a single retry.
+- Never store account credentials in repository files or documentation. Use an account only when the user explicitly authorizes it, enter credentials through the app UI, and do not include them in logs or summaries.
 - Treat tasks, history, notifications, reminder preferences, and account data as user data. Do not mutate existing data unless the user requested that specific operation. For smoke tests, create uniquely named test tasks and only mutate those tasks and test-generated notifications.
 - Do not permanently delete tasks, history, notifications, or accounts to clean up a test unless explicitly requested. Never clean up through direct database access. The UI has no account-deletion flow; disclose any test account/data that remains.
 - Never ask the user to paste a production password in chat. Have them enter it directly in the browser. Do not include passwords, cookies, tokens, or private account data in logs, screenshots, or summaries.
@@ -43,6 +45,7 @@ Development Vite and API servers bind to all interfaces by default. Only start o
 ## Browser interaction and verification
 
 - Prefer accessible roles, labels, and current page references over coordinates. Read the UI after each important action and verify the expected result before continuing.
+- In the same browser tab, reloading restores the selected app section, Calendar month/day, and archived-task mode. Verify this when refresh persistence is in scope.
 - Wait for expected values/states after saves instead of using short fixed sleeps. Controls may be disabled during a save; wait for them to become enabled and verify the saved value before another action.
 - Browser page references may expire. Reopen the app origin, read the current page, and resume from its actual state. Do not blindly repeat an action because a page or reference disappeared.
 - Native confirmation dialogs can interrupt clicks. Use the browser dialog handler and choose according to the requested action. An aborted-request log after handling a dialog does not establish whether the action succeeded; inspect or reload the relevant view.
@@ -71,6 +74,8 @@ New task schedules use the device timezone and default to 10 minutes from the cu
 
 Use when asked to "test the frontend" without finer detail. Keep a short running log of each step and its observed result.
 
+Calendar check: after reaching tasks, open Calendar, browse months, select a day, and confirm its task list. If reload persistence is in scope, reload in the same tab and verify the selected day remains.
+
 1. Complete the first-run setup, then reach a designated test account (sign in, or register once with a unique `test-…@example.com`). Registration verifies account creation and signs in automatically; if login itself is in scope, sign out from this disposable account and sign back in once. Verify the **Your tasks** heading.
 2. Create one task per frequency with unique names; verify each card.
 3. Edit one task's title and notes; wait for `Task updated.` and the new title on the card.
@@ -94,7 +99,7 @@ For a missed-task persistence check, use a disposable test task and verify its c
 ## Theme and responsive UI checks
 
 - Dark mode is the default when no preference is saved; saved light/dark preferences should persist through navigation and reload.
-- Inspect auth and signed-in views at about 390 px and desktop width when responsive behavior is in scope. Check horizontal overflow with `document.documentElement.scrollWidth <= document.documentElement.clientWidth`, and ensure cards/dialogs fit.
+- Inspect auth and signed-in views, including Calendar month and day views, at about 390 px and desktop width when responsive behavior is in scope. Check horizontal overflow with `document.documentElement.scrollWidth <= document.documentElement.clientWidth`, and ensure cards/dialogs fit.
 - The theme switch is in normal document flow, not fixed/sticky. On long pages scroll `.theme-footer` into view before judging whether it is visible. Restore any theme preference you changed.
 
 ## Finish and report
