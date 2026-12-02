@@ -100,6 +100,21 @@ test('one-time task form exposes a non-repeating option and required date field'
   });
 });
 
+test('calendar-created tasks default to one-time on the selected calendar date', async () => {
+  await withAppModule(async ({ TaskForm }) => {
+    const html = renderToStaticMarkup(React.createElement(TaskForm, {
+      task: null,
+      initialFrequency: 'once',
+      initialDueDate: '2030-01-15',
+      onClose: () => {},
+      onSave: async () => {},
+    }));
+
+    assert.match(html, /<option value="once" selected="">Doesn&#x27;t repeat<\/option>/);
+    assert.match(html, /<input type="date" required="" value="2030-01-15"/);
+  });
+});
+
 test('completed one-time task cards retain their scheduled date and time', async () => {
   await withAppModule(async ({ TaskCard }) => {
     const html = renderToStaticMarkup(React.createElement(TaskCard, {
@@ -295,5 +310,105 @@ test('agenda shows an empty state when no occurrences are scheduled', async () =
 
     assert.match(html, /Nothing on the agenda/);
     assert.match(html, /Upcoming task occurrences will appear here/);
+  });
+});
+
+test('calendar renders a full month grid, navigation, and scheduled task entries', async () => {
+  await withAppModule(async ({ CalendarView }) => {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const html = renderToStaticMarkup(React.createElement(CalendarView, {
+      month: new Date(2030, 0, 1),
+      now: new Date(2030, 0, 15, 8),
+      occurrences: [{
+        id: 'monthly-review',
+        title: 'Review monthly budget',
+        timezone,
+        due_at: new Date(2030, 0, 15, 9).toISOString(),
+        date_adjusted: true,
+      }],
+      onMonthChange: () => {},
+      onGoToToday: () => {},
+    }));
+
+    assert.match(html, /January 2030/);
+    assert.match(html, /aria-label="Previous month"/);
+    assert.match(html, /aria-label="Next month"/);
+    assert.match(html, /aria-label="View tasks for/);
+    assert.match(html, />Today<\/button>/);
+    assert.equal((html.match(/class="calendar-day /g) ?? []).length, 35);
+    assert.match(html, /Review monthly budget/);
+    assert.match(html, /class="calendar-event-adjusted"/);
+    assert.match(html, /dateTime="2030-01-15"/);
+  });
+});
+
+test('calendar day view shows task actions and disables completion for future and projected occurrences', async () => {
+  await withAppModule(async ({ CalendarDayView }) => {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const dueAt = new Date(2030, 0, 15, 9);
+    const task = {
+      id: 'task-1',
+      title: 'Review monthly budget',
+      description: '',
+      frequency: 'daily',
+      due_date: null,
+      due_time: '09:00',
+      timezone,
+      weekly_day: null,
+      monthly_day: null,
+      yearly_month: null,
+      yearly_day: null,
+      archived: false,
+      next_due_at: dueAt.toISOString(),
+    };
+    const html = renderToStaticMarkup(React.createElement(CalendarDayView, {
+      date: new Date(2030, 0, 15),
+      occurrences: [
+        {
+          id: 'monthly-review',
+          task_id: 'task-1',
+          title: 'Review monthly budget',
+          timezone,
+          due_at: dueAt.toISOString(),
+          date_adjusted: true,
+          task,
+          open_occurrence_id: 'occurrence-1',
+          open_occurrence_status: 'pending',
+          open_snoozed_until: null,
+        },
+        {
+          id: 'daily-projection',
+          task_id: 'task-2',
+          title: 'Daily routine',
+          timezone,
+          due_at: dueAt.toISOString(),
+          date_adjusted: false,
+          task: { ...task, id: 'task-2', title: 'Daily routine' },
+          open_occurrence_id: null,
+          open_occurrence_status: null,
+          open_snoozed_until: null,
+        },
+      ],
+      onBack: () => {},
+      onCreateTask: () => {},
+      onEdit: () => {},
+      onComplete: () => {},
+      onSnooze: () => {},
+      onArchive: () => {},
+      onRestore: () => {},
+      onDelete: () => {},
+    }));
+
+    assert.match(html, /Tasks for this day/);
+    assert.match(html, /Review monthly budget/);
+    assert.match(html, /Daily routine/);
+    assert.match(html, /Moved to this month/);
+    assert.match(html, /Back to calendar/);
+    assert.match(html, /2 tasks scheduled/);
+    assert.match(html, /＋ New task/);
+    assert.match(html, /Edit<\/button>/);
+    assert.equal((html.match(/disabled="">Complete<\/button>/g) ?? []).length, 2);
+    assert.match(html, /Archive<\/button>/);
+    assert.doesNotMatch(html, /Snooze 30m/);
   });
 });
