@@ -10,6 +10,11 @@ const credentialsSchema = loginCredentialsSchema.refine(
   { message: 'Password must not exceed 72 UTF-8 bytes', path: ['password'] },
 );
 
+const calendarRangeSchema = z.object({
+  start_at: z.iso.datetime(),
+  end_at: z.iso.datetime(),
+});
+
 const baseTask = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).default(''),
@@ -29,6 +34,17 @@ export function parseCredentials(body) {
 
 export function parseLoginCredentials(body) {
   return loginCredentialsSchema.parse(body);
+}
+
+export function parseCalendarRange(query) {
+  const input = calendarRangeSchema.parse(query);
+  const startAt = new Date(input.start_at);
+  const endAt = new Date(input.end_at);
+  if (endAt <= startAt) throw new HttpError(400, 'Choose a valid calendar range');
+  if (endAt - startAt > 43 * 24 * 60 * 60 * 1000) {
+    throw new HttpError(400, 'Choose a shorter calendar range');
+  }
+  return { startAt, endAt };
 }
 
 function validCalendarDate(value) {
