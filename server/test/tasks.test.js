@@ -12,6 +12,7 @@ import {
   historyDeletionPlan,
   firstOccurrenceForTaskEdit,
   loadAgendaOccurrences,
+  loadCalendarOccurrences,
   occurrenceCanBeActedOn,
   parseHistoryPagination,
   restoreArchivedTask,
@@ -19,6 +20,49 @@ import {
   toApiTask,
   toApiOccurrence,
 } from '../src/tasks.js';
+
+test('calendar schedule projection includes only active tasks owned by the user', async () => {
+  let filter;
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return {
+        find: (query) => {
+          filter = query;
+          return {
+            toArray: async () => [{
+              _id: 'task-1',
+              title: 'Month end review',
+              frequency: 'monthly',
+              monthlyDay: 31,
+              dueTime: '09:00',
+              timezone: 'UTC',
+            }],
+          };
+        },
+      };
+    },
+  };
+  const occurrences = await loadCalendarOccurrences(
+    database,
+    'user-1',
+    new Date('2026-02-01T00:00:00.000Z'),
+    new Date('2026-03-01T00:00:00.000Z'),
+  );
+
+  assert.deepEqual(filter, { userId: 'user-1', archived: false });
+  assert.deepEqual(occurrences.map((occurrence) => ({
+    task_id: occurrence.task_id,
+    title: occurrence.title,
+    due_at: occurrence.due_at.toISOString(),
+    date_adjusted: occurrence.date_adjusted,
+  })), [{
+    task_id: 'task-1',
+    title: 'Month end review',
+    due_at: '2026-02-28T09:00:00.000Z',
+    date_adjusted: true,
+  }]);
+});
 
 function occurrenceDatabase(rows) {
   return {
