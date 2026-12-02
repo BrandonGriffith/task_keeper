@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import { HttpError } from '../src/errors.js';
-import { parseCredentials, parseLoginCredentials, parseTaskInput } from '../src/validation.js';
+import {
+  parseCalendarRange,
+  parseCredentials,
+  parseLoginCredentials,
+  parseTaskInput,
+} from '../src/validation.js';
 
 const dailyTask = {
   title: '  Stretch  ',
@@ -27,6 +32,28 @@ test('credentials trim and normalize email addresses', () => {
     email: 'user@example.com',
     password: 'a secure password',
   });
+});
+
+test('calendar range requires a valid positive range of no more than 43 days', () => {
+  const range = parseCalendarRange({
+    start_at: '2030-01-01T00:00:00.000Z',
+    end_at: '2030-02-12T00:00:00.000Z',
+  });
+  assert.equal(range.startAt.toISOString(), '2030-01-01T00:00:00.000Z');
+  assert.equal(range.endAt.toISOString(), '2030-02-12T00:00:00.000Z');
+
+  assertHttpError(() => parseCalendarRange({
+    start_at: '2030-02-12T00:00:00.000Z',
+    end_at: '2030-01-01T00:00:00.000Z',
+  }), 'Choose a valid calendar range');
+  assertHttpError(() => parseCalendarRange({
+    start_at: '2030-01-01T00:00:00.000Z',
+    end_at: '2030-02-14T00:00:00.000Z',
+  }), 'Choose a shorter calendar range');
+  assert.throws(() => parseCalendarRange({
+    start_at: 'not-a-date',
+    end_at: '2030-01-02T00:00:00.000Z',
+  }));
 });
 
 test('credentials enforce the minimum password length', () => {
