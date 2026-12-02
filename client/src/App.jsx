@@ -17,6 +17,7 @@ import {
 } from './notificationSettings.js';
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
+import { readViewPreference, saveViewPreference } from './viewPreferences.js';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
@@ -24,6 +25,7 @@ const dueFormatters = new Map();
 const dateKeyFormatters = new Map();
 const agendaDateFormatters = new Map();
 const agendaTimeFormatters = new Map();
+const calendarTimeFormatters = new Map();
 const oneTimeDateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeZone: 'UTC',
@@ -104,6 +106,34 @@ function formatAgendaTime(instant, timezone) {
   }).format(new Date(instant));
 }
 
+function formatCalendarTime(instant, timezone) {
+  return formatterFor(calendarTimeFormatters, timezone, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(instant));
+}
+
+function calendarDaysForMonth(month) {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstDay = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const dayCount = Math.ceil((firstDay + daysInMonth) / 7) * 7;
+
+  return Array.from(
+    { length: dayCount },
+    (_value, index) => new Date(year, monthIndex, index - firstDay + 1),
+  );
+}
+
+function localDateKey(date) {
+  return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+function localDateString(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function groupAgendaOccurrences(occurrences) {
   const viewerTimezone = localTimezone();
   const groups = new Map();
@@ -125,6 +155,259 @@ function groupAgendaOccurrences(occurrences) {
   }
 
   return [...groups.values()];
+}
+
+export function CalendarView({
+  month,
+  occurrences,
+  tasks = [],
+  onMonthChange,
+  onGoToToday,
+  onEdit,
+  onComplete,
+  onSnooze,
+  onArchive,
+  onRestore,
+  onDelete,
+  onCreateTask,
+  selectedDate: selectedDateProp,
+  onSelectedDateChange,
+  now = new Date(),
+}) {
+  const days = calendarDaysForMonth(month);
+  const timezone = localTimezone();
+  const todayKey = dateKeyInTimezone(now, timezone);
+  const [internalSelectedDate, setInternalSelectedDate] = useState(null);
+  const selectedDate = selectedDateProp === undefined ? internalSelectedDate : selectedDateProp;
+  const setSelectedDate = onSelectedDateChange ?? setInternalSelectedDate;
+  const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  const eventsByDay = new Map();
+  for (const occurrence of occurrences) {
+    const task = tasksById.get(occurrence.task_id) ?? null;
+    const isOpenOccurrence = task?.occurrence_id
+      && task.due_at
+      && new Date(task.due_at).getTime() === new Date(occurrence.due_at).getTime();
+    const calendarTask = {
+      ...occurrence,
+      task,
+      open_occurrence_id: isOpenOccurrence ? task.occurrence_id : null,
+      open_occurrence_status: isOpenOccurrence ? task.occurrence_status : null,
+      open_snoozed_until: isOpenOccurrence ? task.snoozed_until : null,
+    };
+    const dateKey = dateKeyInTimezone(new Date(occurrence.due_at), timezone);
+    if (!eventsByDay.has(dateKey)) eventsByDay.set(dateKey, []);
+    eventsByDay.get(dateKey).push(calendarTask);
+  }
+  const monthLabel = new Intl.DateTimeFormat(undefined, {
+    month: 'long',
+    year: 'numeric',
+  }).format(month);
+  const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  function navigateMonth(offset) {
+    setSelectedDate(null);
+    onMonthChange(offset);
+  }
+
+  function goToToday() {
+    setSelectedDate(null);
+    onGoToToday();
+  }
+
+  if (selectedDate) {
+    const selectedDay = new Date(`${selectedDate}T00:00:00`);
+    const dayOccurrences = eventsByDay.get(dateKeyInTimezone(selectedDay, timezone)) ?? [];
+    return (
+      <CalendarDayView
+        date={selectedDay}
+        occurrences={dayOccurrences}
+        onBack={() => setSelectedDate(null)}
+        onEdit={onEdit}
+        onComplete={onComplete}
+        onSnooze={onSnooze}
+        onArchive={onArchive}
+        onRestore={onRestore}
+        onDelete={onDelete}
+        onCreateTask={onCreateTask}
+      />
+    );
+  }
+
+  return (
+    <section className="calendar-panel" aria-label={`${monthLabel} task calendar`}>
+      <div className="calendar-toolbar">
+        <div className="calendar-month-navigation">
+          <button
+            type="button"
+            className="quiet-button calendar-nav-button"
+            aria-label="Previous month"
+            onClick={() => navigateMonth(-1)}
+          >
+            ‹
+          </button>
+          <h2 aria-live="polite">{monthLabel}</h2>
+          <button
+            type="button"
+            className="quiet-button calendar-nav-button"
+            aria-label="Next month"
+            onClick={() => navigateMonth(1)}
+          >
+            ›
+          </button>
+        </div>
+        <button type="button" className="text-button calendar-today-button" onClick={goToToday}>
+          Today
+        </button>
+      </div>
+      {occurrences.length === 0 && (
+        <p className="muted calendar-empty-note">No tasks are scheduled in these calendar dates.</p>
+      )}
+      <div className="calendar-grid">
+        <div className="calendar-weekdays" aria-hidden="true">
+          {weekdayLabels.map((weekday) => <span key={weekday}>{weekday}</span>)}
+        </div>
+        <div className="calendar-days">
+          {days.map((day) => {
+            const dateKey = localDateKey(day);
+            const dayOccurrences = eventsByDay.get(dateKeyInTimezone(day, timezone)) ?? [];
+            const inMonth = day.getMonth() === month.getMonth()
+              && day.getFullYear() === month.getFullYear();
+            const isToday = dateKeyInTimezone(day, timezone) === todayKey;
+            const dayLabel = formatAgendaDate(day, timezone);
+            return (
+              <button
+                type="button"
+                className={`calendar-day ${inMonth ? '' : 'calendar-day-outside'} ${isToday ? 'calendar-day-today' : ''}`}
+                key={dateKey}
+                aria-label={`View tasks for ${dayLabel}${dayOccurrences.length
+                  ? `: ${dayOccurrences.map((occurrence) => occurrence.title).join(', ')}`
+                  : ': no tasks'}`}
+                onClick={() => setSelectedDate(localDateString(day))}
+              >
+                <span className="calendar-day-heading">
+                  <time dateTime={localDateString(day)}>{day.getDate()}</time>
+                  {isToday && <span>Today</span>}
+                </span>
+                {dayOccurrences.length > 0 && (
+                  <span className="calendar-events">
+                    {dayOccurrences.map((occurrence) => {
+                      const dueAt = new Date(occurrence.due_at);
+                      return (
+                        <span
+                          className="calendar-event"
+                          key={occurrence.id}
+                          title={`${occurrence.title} · ${formatAgendaTime(dueAt, occurrence.timezone)}`}
+                          aria-label={`${occurrence.title}, ${formatAgendaTime(dueAt, occurrence.timezone)}`}
+                        >
+                          <time dateTime={dueAt.toISOString()}>
+                            {formatCalendarTime(dueAt, occurrence.timezone)}
+                          </time>
+                          <span>{occurrence.title}</span>
+                          {occurrence.date_adjusted && (
+                            <small className="calendar-event-adjusted">Adjusted</small>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function CalendarDayView({
+  date,
+  occurrences,
+  onBack,
+  onEdit,
+  onComplete,
+  onSnooze,
+  onArchive,
+  onRestore,
+  onDelete,
+  onCreateTask,
+}) {
+  const timezone = localTimezone();
+  const label = formatAgendaDate(date, timezone);
+  return (
+    <section className="calendar-day-view" aria-label={`${label} tasks`}>
+      <button
+        type="button"
+        className="text-button calendar-back-button"
+        onClick={onBack}
+      >
+        ← Back to calendar
+      </button>
+      <div className="calendar-day-view-header">
+        <div className="calendar-day-view-copy">
+          <p className="eyebrow">Tasks for this day</p>
+          <h2>{label}</h2>
+          <p className="muted">
+            {occurrences.length} {occurrences.length === 1 ? 'task' : 'tasks'} scheduled
+          </p>
+        </div>
+        <button
+          type="button"
+          className="primary-button add-button"
+          onClick={() => onCreateTask(localDateString(date))}
+        >
+          ＋ New task
+        </button>
+      </div>
+      {occurrences.length > 0 ? (
+        <div className="calendar-day-task-list">
+          {occurrences.map((occurrence) => {
+            if (occurrence.task) {
+              return (
+                <TaskCard
+                  key={occurrence.id}
+                  task={{
+                    ...occurrence.task,
+                    due_at: occurrence.due_at,
+                    occurrence_id: occurrence.open_occurrence_id,
+                    occurrence_status: occurrence.open_occurrence_status,
+                    snoozed_until: occurrence.open_snoozed_until,
+                    date_adjusted: occurrence.date_adjusted,
+                  }}
+                  showDisabledComplete
+                  onEdit={() => onEdit(occurrence.task)}
+                  onComplete={onComplete}
+                  onSnooze={onSnooze}
+                  onArchive={onArchive}
+                  onRestore={onRestore}
+                  onDelete={onDelete}
+                />
+              );
+            }
+            const dueAt = new Date(occurrence.due_at);
+            return (
+              <article className="calendar-day-task" key={occurrence.id}>
+                <time dateTime={dueAt.toISOString()}>
+                  {formatAgendaTime(dueAt, occurrence.timezone)}
+                </time>
+                <div className="calendar-day-task-copy">
+                  <h3>{occurrence.title}</h3>
+                  {occurrence.date_adjusted && (
+                    <p>Moved to this month’s last day.</p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="empty-state calendar-day-empty">
+          <h2>No tasks scheduled</h2>
+          <p>There are no tasks on this date.</p>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function sameNotifications(current, next) {
@@ -273,7 +556,7 @@ function defaultTaskSchedule(now = new Date()) {
   };
 }
 
-export function TaskForm({ task, onClose, onSave }) {
+export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', initialDueDate }) {
   const dialogRef = useRef(null);
   const previousFocus = useRef(document.activeElement);
   const [busy, setBusy] = useState(false);
@@ -324,8 +607,8 @@ export function TaskForm({ task, onClose, onSave }) {
   const [form, setForm] = useState(() => ({
     title: task?.title ?? '',
     description: task?.description ?? '',
-    frequency: task?.frequency ?? 'daily',
-    dueDate: task?.due_date ?? defaults.dueDate,
+    frequency: task?.frequency ?? initialFrequency,
+    dueDate: task?.due_date ?? initialDueDate ?? defaults.dueDate,
     dueTime: task?.due_time?.slice(0, 5) ?? defaults.dueTime,
     timezone: task?.timezone ?? localTimezone(),
     weeklyDay: task?.weekly_day ?? defaults.weeklyDay,
@@ -440,7 +723,7 @@ export function TaskForm({ task, onClose, onSave }) {
                 <input
                   type="date"
                   required
-                  min={!task ? today : undefined}
+                  min={!task && !initialDueDate ? today : undefined}
                   value={form.dueDate}
                   onChange={(event) => setForm({ ...form, dueDate: event.target.value })}
                 />
@@ -528,7 +811,16 @@ export function TaskForm({ task, onClose, onSave }) {
   );
 }
 
-export function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRestore, onDelete }) {
+export function TaskCard({
+  task,
+  onEdit,
+  onComplete,
+  onSnooze,
+  onArchive,
+  onRestore,
+  onDelete,
+  showDisabledComplete = false,
+}) {
   const isOpen = Boolean(task.occurrence_id);
   const dueNow = task.due_at && new Date(task.due_at) <= new Date();
   const dueDay = task.due_at && task.timezone
@@ -573,16 +865,16 @@ export function TaskCard({ task, onEdit, onComplete, onSnooze, onArchive, onRest
           )}
         </div>
         <div className="task-actions">
-          {!task.archived && isOpen && (
+          {!task.archived && (isOpen || showDisabledComplete) && (
             <>
               <button
                 className="secondary-button small-button"
                 onClick={() => onComplete(task.occurrence_id)}
-                disabled={!canComplete}
+                disabled={!isOpen || !canComplete}
               >
                 Complete
               </button>
-              {(isMissed || dueNow) && canComplete && (
+              {isOpen && (isMissed || dueNow) && canComplete && (
                 <button className="quiet-button" onClick={() => onSnooze(task.occurrence_id)}>
                   Snooze 30m
                 </button>
@@ -826,6 +1118,7 @@ function NotificationSettings({
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [restoredView] = useState(readViewPreference);
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
   const [authChecked, setAuthChecked] = useState(false);
   const [authRetryKey, setAuthRetryKey] = useState(0);
@@ -833,10 +1126,22 @@ export default function App() {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
   });
-  const [tab, setTab] = useState('tasks');
+  const [tab, setTab] = useState(restoredView.tab);
+  const [agendaSection, setAgendaSection] = useState(restoredView.agendaSection);
   const [tasks, setTasks] = useState([]);
   const [agenda, setAgenda] = useState([]);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    if (restoredView.calendarMonth) {
+      const [year, month] = restoredView.calendarMonth.split('-').map(Number);
+      return new Date(year, month - 1, 1);
+    }
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [calendarSelectedDate, setCalendarSelectedDate] = useState(restoredView.calendarSelectedDate);
+  const [calendarOccurrences, setCalendarOccurrences] = useState([]);
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
   const [archivedTasks, setArchivedTasks] = useState([]);
   const [history, setHistory] = useState([]);
   const [historyNextCursor, setHistoryNextCursor] = useState(null);
@@ -848,10 +1153,12 @@ export default function App() {
   const [settings, setSettings] = useState(null);
   const settingsLoaded = settings !== null;
   const [modalTask, setModalTask] = useState(undefined);
+  const [newTaskDefaults, setNewTaskDefaults] = useState(null);
   const [pageError, setPageError] = useState('');
   const [toast, setToast] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const [loadingArchived, setLoadingArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(restoredView.showArchived);
+  const [archivedLoaded, setArchivedLoaded] = useState(false);
+  const [loadingArchived, setLoadingArchived] = useState(restoredView.showArchived);
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState('');
   const [clearingHistory, setClearingHistory] = useState(false);
@@ -874,6 +1181,17 @@ export default function App() {
   const notificationLoadInFlight = useRef(false);
   const taskGeneration = useRef(0);
   const agendaGeneration = useRef(0);
+  const archivedRestoreRequested = useRef(false);
+  const calendarGeneration = useRef(0);
+  const calendarGrid = useMemo(() => calendarDaysForMonth(calendarMonth), [calendarMonth]);
+  const calendarRange = useMemo(() => {
+    const first = calendarGrid[0];
+    const last = calendarGrid.at(-1);
+    return {
+      startAt: new Date(first.getFullYear(), first.getMonth(), first.getDate()),
+      endAt: new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1),
+    };
+  }, [calendarGrid]);
 
   function activateUser(nextUser) {
     activeUserId.current = nextUser?.id ?? null;
@@ -883,8 +1201,11 @@ export default function App() {
     notificationGeneration.current += 1;
     taskGeneration.current += 1;
     agendaGeneration.current += 1;
+    calendarGeneration.current += 1;
     setAgenda([]);
     setAgendaLoaded(false);
+    setCalendarOccurrences([]);
+    setCalendarLoaded(false);
     historyPageCount.current = 1;
     notificationPageCount.current = 1;
     historyLoadInFlight.current = false;
@@ -901,6 +1222,7 @@ export default function App() {
     setAgenda([]);
     setAgendaLoaded(false);
     setArchivedTasks([]);
+    setArchivedLoaded(false);
     setHistory([]);
     setHistoryNextCursor(null);
     setNotifications([]);
@@ -911,7 +1233,9 @@ export default function App() {
     setPageError(message);
     setShowArchived(false);
     setLoadingArchived(false);
+    setAgendaSection('agenda');
     setTab('tasks');
+    setCalendarSelectedDate(null);
   }
 
   const api = useMemo(() => createAuthenticatedApi(
@@ -997,6 +1321,21 @@ export default function App() {
     }
   }, [api]);
 
+  const refreshCalendar = useCallback(async () => {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    const requestGeneration = ++calendarGeneration.current;
+    const query = new URLSearchParams({
+      start_at: calendarRange.startAt.toISOString(),
+      end_at: calendarRange.endAt.toISOString(),
+    });
+    const result = await api(`/tasks/calendar?${query}`);
+    if (activeUserId.current === requestUserId && calendarGeneration.current === requestGeneration) {
+      setCalendarOccurrences(result.occurrences);
+      setCalendarLoaded(true);
+    }
+  }, [api, calendarRange]);
+
   const refreshHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
     if (!requestUserId || historyLoadInFlight.current) return;
@@ -1058,12 +1397,29 @@ export default function App() {
   }, [user, refreshData]);
 
   useEffect(() => {
+    if (!showArchived) {
+      archivedRestoreRequested.current = false;
+      return;
+    }
+    if (!user || tab !== 'tasks' || archivedLoaded || archivedRestoreRequested.current) return;
+    archivedRestoreRequested.current = true;
+    void openArchivedTasks();
+  }, [user, tab, showArchived, archivedLoaded]);
+
+  useEffect(() => {
     if (!user || tab !== 'agenda') return;
     const requestUserId = user.id;
-    refreshAgenda().catch((error) => {
-      if (activeUserId.current === requestUserId) setPageError(error.message);
-    });
-  }, [user, tab, refreshAgenda]);
+    if (agendaSection === 'calendar') {
+      setCalendarLoaded(false);
+      refreshCalendar().catch((error) => {
+        if (activeUserId.current === requestUserId) setPageError(error.message);
+      });
+    } else {
+      refreshAgenda().catch((error) => {
+        if (activeUserId.current === requestUserId) setPageError(error.message);
+      });
+    }
+  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar]);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -1081,7 +1437,8 @@ export default function App() {
           if (active) console.error('History refresh failed; it will retry automatically.', error);
         });
         if (tab === 'agenda') {
-          void refreshAgenda().catch((error) => {
+          const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
+          void refresh().catch((error) => {
             if (active) console.error('Agenda refresh failed; it will retry automatically.', error);
           });
         }
@@ -1157,7 +1514,18 @@ export default function App() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [user, api, refreshTasks, refreshHistory, refreshAgenda, browserAlertsReady, settingsLoaded, tab]);
+  }, [
+    user,
+    api,
+    refreshTasks,
+    refreshHistory,
+    refreshAgenda,
+    refreshCalendar,
+    browserAlertsReady,
+    settingsLoaded,
+    tab,
+    agendaSection,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -1210,6 +1578,16 @@ export default function App() {
     document.title = unreadCount > 0 ? `(${unreadCount}) task_keeper` : 'task_keeper';
   }, [unreadCount]);
 
+  useEffect(() => {
+    saveViewPreference({
+      tab,
+      agendaSection,
+      calendarMonth: `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`,
+      calendarSelectedDate,
+      showArchived,
+    });
+  }, [tab, agendaSection, calendarMonth, calendarSelectedDate, showArchived]);
+
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   function notify(message) {
@@ -1219,6 +1597,11 @@ export default function App() {
       toastTimer.current = null;
       setToast('');
     }, 3200);
+  }
+
+  function openNewTask(defaults = null) {
+    setNewTaskDefaults(defaults);
+    setModalTask(null);
   }
 
   async function refreshSavedData() {
@@ -1231,7 +1614,8 @@ export default function App() {
     };
     await refreshAfterMutation(refreshData, reportRefreshFailure);
     if (tab === 'agenda') {
-      await refreshAfterMutation(refreshAgenda, reportRefreshFailure);
+      const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
+      await refreshAfterMutation(refresh, reportRefreshFailure);
     }
   }
 
@@ -1590,6 +1974,7 @@ export default function App() {
       const result = await api('/tasks?archived=true');
       if (activeUserId.current !== requestUserId) return;
       setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
+      setArchivedLoaded(true);
       setShowArchived(true);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(error.message);
@@ -1643,22 +2028,76 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="task_keeper home">
+        <a
+          className="brand"
+          href="/"
+          aria-label="task_keeper home"
+          onClick={(event) => {
+            event.preventDefault();
+            setCalendarSelectedDate(null);
+            setShowArchived(false);
+            setAgendaSection('agenda');
+            setTab('tasks');
+          }}
+        >
           <span className="brand-mark small-mark">t</span>
           <span>task_keeper</span>
         </a>
         <p className="sidebar-caption">YOUR SPACE</p>
         <nav className="main-nav" aria-label="Main navigation">
-          <button className={tab === 'tasks' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('tasks')}>
+          <button
+            className={tab === 'tasks' ? 'nav-item active' : 'nav-item'}
+            onClick={() => {
+              setCalendarSelectedDate(null);
+              setTab('tasks');
+            }}
+          >
             <span>○</span> My tasks
           </button>
-          <button className={tab === 'agenda' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('agenda')}>
-            <span>▦</span> Agenda
-          </button>
-          <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('history')}>
+          <div className="nav-group">
+            <button
+              className={tab === 'agenda' && agendaSection === 'agenda'
+                ? 'nav-item nav-agenda active'
+                : 'nav-item nav-agenda'}
+              aria-current={tab === 'agenda' && agendaSection === 'agenda' ? 'page' : undefined}
+              onClick={() => {
+                setCalendarSelectedDate(null);
+                setTab('agenda');
+                setAgendaSection('agenda');
+              }}
+            >
+              <span>▦</span> Agenda
+            </button>
+            <button
+              className={tab === 'agenda' && agendaSection === 'calendar'
+                ? 'nav-item nav-subitem nav-calendar active'
+                : 'nav-item nav-subitem nav-calendar'}
+              aria-current={tab === 'agenda' && agendaSection === 'calendar' ? 'page' : undefined}
+              onClick={() => {
+                setCalendarSelectedDate(null);
+                setTab('agenda');
+                setAgendaSection('calendar');
+              }}
+            >
+              <span aria-hidden="true">↳</span> Calendar
+            </button>
+          </div>
+          <button
+            className={tab === 'history' ? 'nav-item nav-history active' : 'nav-item nav-history'}
+            onClick={() => {
+              setCalendarSelectedDate(null);
+              setTab('history');
+            }}
+          >
             <span>↺</span> History
           </button>
-          <button className={tab === 'notifications' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('notifications')}>
+          <button
+            className={tab === 'notifications' ? 'nav-item nav-notifications active' : 'nav-item nav-notifications'}
+            onClick={() => {
+              setCalendarSelectedDate(null);
+              setTab('notifications');
+            }}
+          >
             <span>♧</span> Notifications
             {unreadCount > 0 && <span className="count-badge">{unreadCount}</span>}
           </button>
@@ -1691,12 +2130,21 @@ export default function App() {
           <nav className="breadcrumb" aria-label="Breadcrumb">
             <span className="breadcrumb-root">Workspace</span>
             <span className="breadcrumb-separator" aria-hidden="true">/</span>
-            <span className="breadcrumb-current" aria-current="page">
+            <span
+              className="breadcrumb-current"
+              aria-current={tab !== 'agenda' || agendaSection === 'agenda' ? 'page' : undefined}
+            >
               {tab === 'tasks' ? 'Tasks' : tab === 'agenda' ? 'Agenda' : tab === 'history' ? 'History' : 'Notifications'}
             </span>
+            {tab === 'agenda' && agendaSection === 'calendar' && (
+              <>
+                <span className="breadcrumb-separator" aria-hidden="true">/</span>
+                <span className="breadcrumb-current" aria-current="page">Calendar</span>
+              </>
+            )}
           </nav>
           {tab === 'tasks' && !showArchived && (
-            <button className="primary-button add-button" onClick={() => setModalTask(null)}>＋ New task</button>
+            <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
           )}
         </header>
 
@@ -1719,7 +2167,7 @@ export default function App() {
               </div>
               <div className="page-intro-actions">
                 {!showArchived && (
-                  <button className="primary-button add-button" onClick={() => setModalTask(null)}>＋ New task</button>
+                  <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
                 )}
                 <button
                   className="text-button archive-toggle"
@@ -1733,7 +2181,19 @@ export default function App() {
                 </button>
               </div>
             </div>
-            {visibleTasks.length ? (
+            {showArchived && loadingArchived ? (
+              <div className="empty-state" role="status">
+                <h2>Loading archived tasks…</h2>
+              </div>
+            ) : showArchived && !archivedLoaded ? (
+              <div className="empty-state">
+                <h2>Archived tasks could not be loaded</h2>
+                <p>Try again or return to active tasks.</p>
+                <button className="secondary-button" onClick={() => void openArchivedTasks()}>
+                  Retry
+                </button>
+              </div>
+            ) : visibleTasks.length ? (
               <div className="task-list">
                 {visibleTasks.map((task) => (
                   <TaskCard
@@ -1753,7 +2213,7 @@ export default function App() {
                 <div className="empty-illustration">✳</div>
                 <h2>{showArchived ? 'No archived tasks' : 'Start with one small task'}</h2>
                 <p>{showArchived ? 'Archived tasks will appear here.' : 'Add a one-time task or recurring routine and we’ll help you keep it in view.'}</p>
-                {!showArchived && <button className="primary-button" onClick={() => setModalTask(null)}>Create your first task</button>}
+                {!showArchived && <button className="primary-button" onClick={() => openNewTask()}>Create your first task</button>}
               </div>
             )}
             <NotificationSettings
@@ -1842,20 +2302,58 @@ export default function App() {
           <div className="page-content">
             <div className="page-intro">
               <div>
-                <p className="eyebrow">Plan the week ahead</p>
-                <h1>Upcoming agenda</h1>
-                <p className="muted">The next seven days, with times shown in each task’s timezone.</p>
+                <p className="eyebrow">{agendaSection === 'calendar' ? 'Plan the month ahead' : 'Plan the week ahead'}</p>
+                <h1>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
+                <p className="muted">
+                  {agendaSection === 'calendar'
+                    ? 'Browse scheduled tasks by month; task times follow their saved timezones.'
+                    : 'The next seven days, with times shown in each task’s timezone.'}
+                </p>
               </div>
             </div>
-            {agendaLoaded ? (
-              <AgendaView
-                occurrences={agenda}
+            {agendaSection === 'agenda' ? (
+              agendaLoaded ? (
+                <AgendaView
+                  occurrences={agenda}
+                  onComplete={completeOccurrence}
+                  onSnooze={snoozeOccurrence}
+                />
+              ) : (
+                <div className="empty-state" role="status">
+                  <h2>Loading your agenda…</h2>
+                </div>
+              )
+            ) : calendarLoaded ? (
+              <CalendarView
+                month={calendarMonth}
+                occurrences={calendarOccurrences}
+                tasks={tasks}
+                onEdit={(task) => setModalTask(task)}
                 onComplete={completeOccurrence}
                 onSnooze={snoozeOccurrence}
+                onArchive={archiveTask}
+                onRestore={restoreTask}
+                onDelete={deleteArchivedTask}
+                onCreateTask={(dueDate) => openNewTask({ frequency: 'once', dueDate })}
+                onMonthChange={(offset) => {
+                  setCalendarLoaded(false);
+                  setCalendarMonth((current) => new Date(
+                    current.getFullYear(),
+                    current.getMonth() + offset,
+                    1,
+                  ));
+                }}
+                onGoToToday={() => {
+                  const now = new Date();
+                  setCalendarLoaded(false);
+                  setCalendarMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+                }}
+                selectedDate={calendarSelectedDate}
+                onSelectedDateChange={setCalendarSelectedDate}
               />
             ) : (
               <div className="empty-state" role="status">
-                <h2>Loading your agenda…</h2>
+                <h2>Loading your calendar…</h2>
               </div>
             )}
           </div>
@@ -1931,7 +2429,12 @@ export default function App() {
         <TaskForm
           key={modalTask?.id ?? 'new'}
           task={modalTask}
-          onClose={() => setModalTask(undefined)}
+          initialFrequency={newTaskDefaults?.frequency ?? 'daily'}
+          initialDueDate={newTaskDefaults?.dueDate}
+          onClose={() => {
+            setModalTask(undefined);
+            setNewTaskDefaults(null);
+          }}
           onSave={saveTask}
         />
       )}
