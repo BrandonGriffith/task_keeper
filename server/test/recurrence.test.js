@@ -6,7 +6,64 @@ import {
   nextOccurrence,
   occurrenceDayHasArrived,
   occurrenceDateAdjusted,
+  scheduledOccurrencesBetween,
 } from '../src/recurrence.js';
+
+test('calendar projections include all monthly dates and flag dates clamped to month end', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'monthly',
+    timezone: 'UTC',
+    dueTime: '09:00',
+    monthlyDay: 31,
+  }, new Date('2026-02-01T00:00:00.000Z'), new Date('2026-04-01T00:00:00.000Z'));
+
+  assert.deepEqual(occurrences.map(({ dueAt, dateAdjusted }) => ({
+    dueAt: dueAt.toISOString(),
+    dateAdjusted,
+  })), [
+    { dueAt: '2026-02-28T09:00:00.000Z', dateAdjusted: true },
+    { dueAt: '2026-03-31T09:00:00.000Z', dateAdjusted: false },
+  ]);
+});
+
+test('calendar projections preserve daily local times through daylight-saving changes', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'daily',
+    timezone: 'America/New_York',
+    dueTime: '09:00',
+  }, new Date('2026-03-07T05:00:00.000Z'), new Date('2026-03-10T04:00:00.000Z'));
+
+  assert.deepEqual(occurrences.map(({ dueAt }) => dueAt.toISOString()), [
+    '2026-03-07T14:00:00.000Z',
+    '2026-03-08T13:00:00.000Z',
+    '2026-03-09T13:00:00.000Z',
+  ]);
+});
+
+test('calendar projections include only dates within the instant range', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+  }, new Date('2026-11-30T14:00:00.001Z'), new Date('2026-12-01T14:00:00.000Z'));
+
+  assert.deepEqual(occurrences, []);
+});
+
+test('calendar projections do not show recurring dates before a task was created', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    createdAt: new Date('2026-03-02T10:00:00.000Z'),
+  }, new Date('2026-03-01T00:00:00.000Z'), new Date('2026-03-05T00:00:00.000Z'));
+
+  assert.deepEqual(occurrences.map(({ dueAt }) => dueAt.toISOString()), [
+    '2026-03-03T09:00:00.000Z',
+    '2026-03-04T09:00:00.000Z',
+  ]);
+});
 
 test('monthly recurrence clamps a selected day to the end of shorter months', () => {
   const occurrence = nextOccurrence({
