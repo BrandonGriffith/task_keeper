@@ -8,10 +8,11 @@ import {
   missedOccurrenceExpiresAt,
   nextOccurrence,
   occurrenceDayHasArrived,
+  scheduledOccurrencesBetween,
 } from './recurrence.js';
 import { getCachedJsonResponse, invalidateUserReadCache } from './redis.js';
 import { ensureNextOpenOccurrence } from './scheduler.js';
-import { parseTaskInput } from './validation.js';
+import { parseCalendarRange, parseTaskInput } from './validation.js';
 
 const router = Router();
 const agendaHorizonMs = 7 * 24 * 60 * 60 * 1000;
@@ -344,6 +345,25 @@ export async function loadAgendaOccurrences(database, userId, now = new Date()) 
   });
 }
 
+export async function loadCalendarOccurrences(database, userId, startAt, endAt) {
+  const tasks = await database.collection('tasks')
+    .find({ userId, archived: false })
+    .toArray();
+  return tasks
+    .flatMap((task) => scheduledOccurrencesBetween(task, startAt, endAt)
+      .map(({ dueAt, dateAdjusted }) => ({
+        id: `${task._id}:${dueAt.toISOString()}`,
+        task_id: task._id,
+        title: task.title,
+        timezone: task.timezone,
+        due_at: dueAt,
+        date_adjusted: dateAdjusted,
+      })))
+    .sort((left, right) => (
+      left.due_at - right.due_at || left.id.localeCompare(right.id)
+    ));
+}
+
 function hasSameSchedule(task, schedule) {
   return task.frequency === schedule.frequency
     && task.dueTime === schedule.dueTime
@@ -549,6 +569,23 @@ router.get('/agenda', async (request, response) => {
     'agenda',
     async () => ({
       occurrences: await loadAgendaOccurrences(getDatabase(), request.user.id),
+    }),
+  );
+  return response.json(result);
+});
+
+router.get('/calendar', async (request, response) => {
+  const { startAt, endAt } = parseCalendarRange(request.query);
+  const result = await getCachedJsonResponse(
+    request.user.id,
+    `calendar:${startAt.toISOString()}:${endAt.toISOString()}`,
+    async () => ({
+      occurrences: await loadCalendarOccurrences(
+        getDatabase(),
+        request.user.id,
+        startAt,
+        endAt,
+      ),
     }),
   );
   return response.json(result);
