@@ -147,6 +147,22 @@ test('low four-digit years remain intact during one-time and monthly scheduling'
   assert.equal(monthly.dueAt.toISOString(), '0099-02-28T09:00:00.000Z');
 });
 
+test('calendar projection and expiry handle dates at the upper supported year boundary', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'daily',
+    timezone: 'UTC',
+    dueTime: '09:00',
+  }, new Date('9999-12-30T00:00:00.000Z'), new Date('9999-12-31T00:00:00.000Z'));
+
+  assert.deepEqual(occurrences.map(({ dueAt }) => dueAt.toISOString()), [
+    '9999-12-30T09:00:00.000Z',
+  ]);
+  assert.equal(
+    missedOccurrenceExpiresAt({ timezone: 'UTC' }, new Date('9999-12-31T09:00:00.000Z')).toISOString(),
+    '+010000-01-01T00:00:00.000Z',
+  );
+});
+
 test('a skipped local calendar date shifts forward and daily recurrence advances', () => {
   const task = { frequency: 'daily', timezone: 'Pacific/Apia', dueTime: '12:00' };
   const next = nextOccurrence(task, '2011-12-29T22:00:00.000Z');
