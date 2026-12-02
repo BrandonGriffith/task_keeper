@@ -227,6 +227,59 @@ export function nextOccurrence(config, previousDueAt) {
   return followingOccurrence(config, new Date(previousDueAt));
 }
 
+export function scheduledOccurrencesBetween(config, rangeStart, rangeEnd) {
+  const start = new Date(rangeStart);
+  const end = new Date(rangeEnd);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+    throw new RangeError('Choose a valid calendar range');
+  }
+
+  const firstLocalDate = dateString(localDateParts(start, config.timezone));
+  const lastLocalDate = dateString(localDateParts(new Date(end.getTime() - 1), config.timezone));
+  const firstDate = addDays(firstLocalDate, -1);
+  const lastDate = addDays(lastLocalDate, 1);
+  const createdAt = config.frequency !== 'once' && config.createdAt
+    ? new Date(config.createdAt)
+    : null;
+  const scheduled = [];
+  const seenDueTimes = new Set();
+
+  for (let date = firstDate; date <= lastDate; date = addDays(date, 1)) {
+    const parts = parseDate(date);
+    let candidate = null;
+
+    if (config.frequency === 'once' && date === config.dueDate) {
+      candidate = dueForDate(config, date);
+    } else if (config.frequency === 'daily') {
+      candidate = dueForDate(config, date);
+    } else if (config.frequency === 'weekly' && weekday(date) === config.weeklyDay) {
+      candidate = dueForDate(config, date);
+    } else if (config.frequency === 'monthly') {
+      const actualDay = Math.min(config.monthlyDay, daysInMonth(parts.year, parts.month));
+      if (parts.day === actualDay) candidate = monthlyDue(config, parts.year, parts.month);
+    } else if (
+      config.frequency === 'yearly'
+      && parts.month === config.yearlyMonth
+      && parts.day === config.yearlyDay
+    ) {
+      candidate = dueForDate(config, date);
+    }
+
+    if (
+      candidate
+      && candidate.dueAt >= start
+      && candidate.dueAt < end
+      && (!createdAt || candidate.dueAt >= createdAt)
+      && !seenDueTimes.has(candidate.dueAt.getTime())
+    ) {
+      scheduled.push(candidate);
+      seenDueTimes.add(candidate.dueAt.getTime());
+    }
+  }
+
+  return scheduled.sort((left, right) => left.dueAt - right.dueAt);
+}
+
 export function missedOccurrenceExpiresAt(config, dueAt) {
   const dueDate = dateString(localDateParts(new Date(dueAt), config.timezone));
   return toUtcInstant(addDays(dueDate, 1), '00:00', config.timezone);
