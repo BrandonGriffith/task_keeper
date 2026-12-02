@@ -36,12 +36,13 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 - `server/src/tasks.js`: task/occurrence routes and lifecycle (create, edit, snooze, complete, archive, delete).
 - `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates and sends notifications.
-- `server/src/recurrence.js`: timezone-aware next-due calculation.
+- `server/src/recurrence.js`: timezone-aware next-due calculations and Calendar range projections.
 - `server/src/deliveryRetry.js` and `server/src/pushDelivery.js`: notification delivery retry state and push progress tracking.
 - `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.
 - `server/test/`: focused Node.js regression tests.
 - `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
-- `client/src/App.jsx`: the whole UI (auth, tasks, history, notifications, theme switch).
+- `client/src/App.jsx`: the whole UI (auth, tasks, Agenda, Calendar, history, notifications, theme switch).
+- `client/src/viewPreferences.js`: validated same-tab persistence for the active view, Calendar month/day, and archived-task mode.
 - `client/src/styles.css`: all styling, with CSS-variable light and dark themes.
 
 ## Conventions
@@ -59,7 +60,8 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Mobile must remain a full-width single column. Do not shrink it into a small box or leave large empty areas.
 - Dark mode is the default when no theme preference is saved. The switch lives in `.theme-footer` at the bottom of sign-in/sign-up and signed-in pages, in normal flow. Do not make it `fixed` or `sticky`: that has repeatedly covered content or hidden it.
 - Dark mode uses gray text (not white) and keeps colored accents. Reuse the `--accent-*` and `--task-accent` tokens instead of hard-coded hex.
-- Verify UI changes at about 390 px and desktop widths, in both themes, on Tasks, History, and Notifications.
+- Calendar is a separate, indented sidebar item directly below Agenda. Its day view creates one-time tasks prefilled for the selected date, and the active view restores after reload in the same tab.
+- Verify UI changes at about 390 px and desktop widths, in both themes, on Tasks, Agenda, Calendar month/day views, History, and Notifications.
 
 ## Verification notes
 
