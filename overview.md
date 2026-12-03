@@ -308,7 +308,7 @@ The API process runs the reminder scheduler and delivery worker; neither needs a
 
 Each scheduler tick:
 
-1. Creates occurrences for recurring tasks that lack an open future occurrence, maintaining a future occurrence and a rolling seven-day schedule horizon. One-time tasks are created with their sole occurrence and are not advanced.
+1. Creates and extends occurrences for recurring tasks through the rolling seven-day schedule horizon, even when an earlier future occurrence is already open. One-time tasks are created with their sole occurrence and are not advanced.
 2. Marks due, unnotified occurrences as missed and creates reminders plus delivery records for enabled external channels.
 3. Creates a reminder when a snooze expires. If the occurrence remains missed and open, it gets another reminder every 10 minutes; snoozing pauses that interval and expiry starts it over.
 4. Supersedes a missed occurrence when its own local due day ends and ensures that the next scheduled occurrence exists for recurring tasks. A one-time task is closed instead of advanced. The missed history entry and its notifications remain, but the old occurrence no longer blocks the current task or receives repeat reminders. Before superseding, the scheduler reconciles missing or stale expiry timestamps against the task's current schedule and timezone.
