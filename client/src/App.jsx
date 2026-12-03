@@ -210,7 +210,7 @@ export function CalendarView({
   }
 
   function goToToday() {
-    setSelectedDate(null);
+    setSelectedDate(localDateString(now));
     onGoToToday();
   }
 
@@ -2299,7 +2299,7 @@ export default function App() {
         )}
 
         {tab === 'agenda' && (
-          <div className="page-content">
+          <div className={agendaSection === 'calendar' ? 'page-content calendar-page-content' : 'page-content'}>
             <div className="page-intro">
               <div>
                 <p className="eyebrow">{agendaSection === 'calendar' ? 'Plan the month ahead' : 'Plan the week ahead'}</p>
