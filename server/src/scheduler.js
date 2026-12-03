@@ -114,31 +114,26 @@ export function loadReminderCandidates(occurrences, filter, sort) {
   ]).toArray();
 }
 
-async function createUpcomingOccurrences(changedUserIds) {
-  const database = getDatabase();
+export async function createUpcomingOccurrences(changedUserIds, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  now = new Date(),
+  insert = insertOccurrence,
+  insertAdjustment = insertScheduleAdjustment,
+} = {}) {
+  const horizonEnd = new Date(now.getTime() + occurrenceHorizonMs);
   const tasks = await database.collection('tasks')
     .find({
       archived: false,
       frequency: { $ne: 'once' },
-      nextDueAt: { $lte: new Date(Date.now() + occurrenceHorizonMs) },
+      nextDueAt: { $lte: horizonEnd },
     })
     .sort({ nextDueAt: 1 })
     .limit(100)
     .toArray();
-  const occurrences = database.collection('occurrences');
-  const now = Date.now();
 
   for (const task of tasks) {
-    const future = await occurrences.findOne({
-      taskId: task._id,
-      userId: task.userId,
-      status: 'pending',
-      dueAt: { $gt: new Date(now) },
-      supersededAt: { $exists: false },
-    });
-    if (future) continue;
-
-    const changed = await withMongoTransaction(async (session) => {
+    const changed = await transaction(async (session) => {
       const currentTask = await database.collection('tasks').findOne(
         {
           _id: task._id,
@@ -149,35 +144,25 @@ async function createUpcomingOccurrences(changedUserIds) {
         { session },
       );
       if (!currentTask) return false;
-      const future = await occurrences.findOne(
-        {
-          taskId: currentTask._id,
-          userId: currentTask.userId,
-          status: 'pending',
-          dueAt: { $gt: new Date(now) },
-          supersededAt: { $exists: false },
-        },
-        { session },
-      );
-      if (future) return false;
 
       const config = taskSchedule(currentTask);
       let scheduledAt = currentTask.nextDueAt;
       let hasFutureOccurrence = false;
       let iterations = 0;
       while (
-        (scheduledAt.getTime() <= now + occurrenceHorizonMs || !hasFutureOccurrence)
+        (scheduledAt <= horizonEnd || !hasFutureOccurrence)
         && iterations < 400
       ) {
         const adjusted = occurrenceDateAdjusted(config, scheduledAt);
-        const { occurrence, created } = await insertOccurrence(
+        const { occurrence, created } = await insert(
           currentTask,
           scheduledAt,
           adjusted,
           session,
+          { database },
         );
-        await insertScheduleAdjustment(currentTask, occurrence, created, session);
-        hasFutureOccurrence = scheduledAt.getTime() > now;
+        await insertAdjustment(currentTask, occurrence, created, session, { database });
+        hasFutureOccurrence = scheduledAt > now;
         scheduledAt = nextOccurrence(config, scheduledAt).dueAt;
         iterations += 1;
       }
