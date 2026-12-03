@@ -342,6 +342,43 @@ test('calendar renders a full month grid, navigation, and scheduled task entries
   });
 });
 
+test("calendar Today button opens today's task list", async () => {
+  await withAppModule(async ({ CalendarView }, setSaving) => {
+    let selectedDate = null;
+    let todayNavigationCount = 0;
+    setSaving(false);
+    const calendar = CalendarView({
+      month: new Date(2030, 0, 1),
+      now: new Date(2030, 0, 15, 8),
+      occurrences: [],
+      onMonthChange: () => {},
+      onGoToToday: () => { todayNavigationCount += 1; },
+      selectedDate: null,
+      onSelectedDateChange: (date) => { selectedDate = date; },
+    });
+
+    function findTodayButton(element) {
+      if (Array.isArray(element)) {
+        for (const child of element) {
+          const button = findTodayButton(child);
+          if (button) return button;
+        }
+      } else if (React.isValidElement(element)) {
+        if (element.type === 'button' && element.props.children === 'Today') return element;
+        return findTodayButton(element.props.children);
+      }
+      return null;
+    }
+
+    const todayButton = findTodayButton(calendar);
+    assert.ok(todayButton, 'Calendar should render its Today button');
+    todayButton.props.onClick();
+
+    assert.equal(selectedDate, '2030-01-15');
+    assert.equal(todayNavigationCount, 1);
+  });
+});
+
 test('calendar day view shows task actions and disables completion for future and projected occurrences', async () => {
   await withAppModule(async ({ CalendarDayView }) => {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
