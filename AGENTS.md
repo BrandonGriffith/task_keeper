@@ -60,7 +60,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Mobile must remain a full-width single column. Do not shrink it into a small box or leave large empty areas.
 - Dark mode is the default when no theme preference is saved. The switch lives in `.theme-footer` at the bottom of sign-in/sign-up and signed-in pages, in normal flow. Do not make it `fixed` or `sticky`: that has repeatedly covered content or hidden it.
 - Dark mode uses gray text (not white) and keeps colored accents. Reuse the `--accent-*` and `--task-accent` tokens instead of hard-coded hex.
-- Calendar is a separate, indented sidebar item directly below Agenda. Its day view creates one-time tasks prefilled for the selected date, and the active view restores after reload in the same tab.
+- Calendar is a separate, indented sidebar item directly below Agenda. Its Today button opens the current day's task list; its day view creates one-time tasks prefilled for the selected date, and the active view restores after reload in the same tab. The month grid uses a wider desktop content area and larger text, while staying full-width and seven columns on mobile.
 - Verify UI changes at about 390 px and desktop widths, in both themes, on Tasks, Agenda, Calendar month/day views, History, and Notifications.
 
 ## Verification notes
