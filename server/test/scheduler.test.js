@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   advanceExpiredTask,
   buildReminderNotification,
+  createUpcomingOccurrences,
   ensureNextOpenOccurrence,
   expireMissedOccurrences,
   loadReminderCandidates,
@@ -252,6 +253,70 @@ test('ensuring a one-time task never generates a following occurrence', async ()
     {},
     { database: { collection: () => assert.fail('One-time tasks have no next occurrence') } },
   );
+});
+
+test('upcoming recurrence fills the seven-day horizon when a future occurrence already exists', async () => {
+  const now = new Date('2030-01-02T10:00:00.000Z');
+  const task = {
+    _id: 'task-1',
+    userId: 'user-1',
+    archived: false,
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2030-01-04T09:00:00.000Z'),
+  };
+  const inserted = [];
+  const taskUpdates = [];
+  const session = {};
+  const tasks = {
+    find: () => ({
+      sort() { return this; },
+      limit() { return this; },
+      toArray: async () => [task],
+    }),
+    findOne: async () => task,
+    updateOne: async (...args) => taskUpdates.push(args),
+  };
+  const occurrences = {
+    findOne: async () => ({
+      _id: 'existing-future',
+      dueAt: new Date('2030-01-03T09:00:00.000Z'),
+    }),
+  };
+  const database = {
+    collection(name) {
+      if (name === 'tasks') return tasks;
+      assert.equal(name, 'occurrences');
+      return occurrences;
+    },
+  };
+  const changedUserIds = new Set();
+
+  await createUpcomingOccurrences(changedUserIds, {
+    database,
+    now,
+    transaction: (callback) => callback(session),
+    insert: async (_task, dueAt) => {
+      inserted.push(dueAt);
+      return { occurrence: {}, created: true };
+    },
+    insertAdjustment: async () => {},
+  });
+
+  assert.deepEqual(
+    inserted.map((dueAt) => dueAt.toISOString()),
+    [
+      '2030-01-04T09:00:00.000Z',
+      '2030-01-05T09:00:00.000Z',
+      '2030-01-06T09:00:00.000Z',
+      '2030-01-07T09:00:00.000Z',
+      '2030-01-08T09:00:00.000Z',
+      '2030-01-09T09:00:00.000Z',
+    ],
+  );
+  assert.equal(taskUpdates[0][1].$set.nextDueAt.toISOString(), '2030-01-10T09:00:00.000Z');
+  assert.deepEqual([...changedUserIds], ['user-1']);
 });
 
 test('expiry does not invent missed history for pending archived occurrences', async () => {
