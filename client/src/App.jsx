@@ -2016,6 +2016,21 @@ export default function App() {
     }
   }
 
+  function navigateToPage(page) {
+    if (page === 'calendar') {
+      setCalendarSelectedDate(null);
+      setTab('agenda');
+      setAgendaSection('calendar');
+    } else if (page === 'agenda') {
+      setCalendarSelectedDate(null);
+      setTab('agenda');
+      setAgendaSection('agenda');
+    } else if (page === 'tasks' || page === 'history' || page === 'notifications') {
+      setCalendarSelectedDate(null);
+      setTab(page);
+    }
+  }
+
   if (!authChecked) {
     return <main className="loading-screen"><div className="brand-mark">t</div><p>Getting things ready…</p></main>;
   }
@@ -2061,65 +2076,67 @@ export default function App() {
         </a>
         <p className="sidebar-caption">YOUR SPACE</p>
         <nav className="main-nav" aria-label="Main navigation">
-          <button
-            className={tab === 'tasks' ? 'nav-item nav-tasks active' : 'nav-item nav-tasks'}
-            aria-current={tab === 'tasks' ? 'page' : undefined}
-            onClick={() => {
-              setCalendarSelectedDate(null);
-              setTab('tasks');
-            }}
-          >
-            <span>○</span> My tasks
-          </button>
-          <div className="nav-group">
+          <div className="desktop-nav">
             <button
-              className={tab === 'agenda' && agendaSection === 'agenda'
-                ? 'nav-item nav-agenda active'
-                : 'nav-item nav-agenda'}
-              aria-current={tab === 'agenda' && agendaSection === 'agenda' ? 'page' : undefined}
-              onClick={() => {
-                setCalendarSelectedDate(null);
-                setTab('agenda');
-                setAgendaSection('agenda');
-              }}
+              className={tab === 'tasks' ? 'nav-item nav-tasks active' : 'nav-item nav-tasks'}
+              aria-current={tab === 'tasks' ? 'page' : undefined}
+              onClick={() => navigateToPage('tasks')}
             >
-              <span>▦</span> Agenda
+              <span>○</span> My tasks
+            </button>
+            <div className="nav-group">
+              <button
+                className={tab === 'agenda' && agendaSection === 'agenda'
+                  ? 'nav-item nav-agenda active'
+                  : 'nav-item nav-agenda'}
+                aria-current={tab === 'agenda' && agendaSection === 'agenda' ? 'page' : undefined}
+                onClick={() => navigateToPage('agenda')}
+              >
+                <span>▦</span> Agenda
+              </button>
+              <button
+                className={tab === 'agenda' && agendaSection === 'calendar'
+                  ? 'nav-item nav-subitem nav-calendar active'
+                  : 'nav-item nav-subitem nav-calendar'}
+                aria-current={tab === 'agenda' && agendaSection === 'calendar' ? 'page' : undefined}
+                onClick={() => navigateToPage('calendar')}
+              >
+                <span aria-hidden="true">↳</span> Calendar
+              </button>
+            </div>
+            <button
+              className={tab === 'history' ? 'nav-item nav-history active' : 'nav-item nav-history'}
+              aria-current={tab === 'history' ? 'page' : undefined}
+              onClick={() => navigateToPage('history')}
+            >
+              <span>↺</span> History
             </button>
             <button
-              className={tab === 'agenda' && agendaSection === 'calendar'
-                ? 'nav-item nav-subitem nav-calendar active'
-                : 'nav-item nav-subitem nav-calendar'}
-              aria-current={tab === 'agenda' && agendaSection === 'calendar' ? 'page' : undefined}
-              onClick={() => {
-                setCalendarSelectedDate(null);
-                setTab('agenda');
-                setAgendaSection('calendar');
-              }}
+              className={tab === 'notifications' ? 'nav-item nav-notifications active' : 'nav-item nav-notifications'}
+              aria-current={tab === 'notifications' ? 'page' : undefined}
+              onClick={() => navigateToPage('notifications')}
             >
-              <span aria-hidden="true">↳</span> Calendar
+              <span>♧</span> Notifications
+              {unreadCount > 0 && <span className="count-badge">{unreadCount}</span>}
             </button>
           </div>
-          <button
-            className={tab === 'history' ? 'nav-item nav-history active' : 'nav-item nav-history'}
-            aria-current={tab === 'history' ? 'page' : undefined}
-            onClick={() => {
-              setCalendarSelectedDate(null);
-              setTab('history');
-            }}
-          >
-            <span>↺</span> History
-          </button>
-          <button
-            className={tab === 'notifications' ? 'nav-item nav-notifications active' : 'nav-item nav-notifications'}
-            aria-current={tab === 'notifications' ? 'page' : undefined}
-            onClick={() => {
-              setCalendarSelectedDate(null);
-              setTab('notifications');
-            }}
-          >
-            <span>♧</span> Notifications
-            {unreadCount > 0 && <span className="count-badge">{unreadCount}</span>}
-          </button>
+          <label className={`mobile-page-picker mobile-page-picker-${currentPage.tone}`}>
+            <span className="mobile-page-picker-mark" aria-hidden="true">{currentPage.symbol}</span>
+            <select
+              aria-label="Navigate to page"
+              value={tab === 'agenda' ? agendaSection : tab}
+              onChange={(event) => navigateToPage(event.currentTarget.value)}
+            >
+              <option value="tasks">My tasks</option>
+              <option value="agenda">Agenda</option>
+              <option value="calendar">Calendar</option>
+              <option value="history">History</option>
+              <option value="notifications">
+                Notifications{unreadCount > 0 ? ` (${unreadCount})` : ''}
+              </option>
+            </select>
+            <span className="mobile-page-picker-arrow" aria-hidden="true">⌄</span>
+          </label>
         </nav>
         <div className="sidebar-bottom">
           <div className="user-chip">
