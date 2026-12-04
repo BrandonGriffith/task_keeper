@@ -346,6 +346,58 @@ h3,
   gap: 5px;
 }
 
+.desktop-nav {
+  display: grid;
+  gap: 5px;
+}
+
+.mobile-page-picker {
+  --page-accent: var(--accent-teal);
+  position: relative;
+  display: none;
+  min-width: 0;
+  align-items: center;
+}
+
+.mobile-page-picker select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 40px;
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.mobile-page-picker select:focus-visible {
+  outline: 3px solid var(--page-accent);
+  outline-offset: 2px;
+}
+
+.mobile-page-picker-mark,
+.mobile-page-picker-arrow {
+  position: absolute;
+  pointer-events: none;
+}
+
+.mobile-page-picker-mark {
+  left: 13px;
+  color: var(--page-accent);
+  font-size: 1.05rem;
+}
+
+.mobile-page-picker-arrow {
+  right: 13px;
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
 .nav-group {
   display: grid;
   gap: 2px;
@@ -513,19 +565,24 @@ h3,
 }
 
 .page-indicator-agenda,
-.page-indicator-calendar {
+.page-indicator-calendar,
+.mobile-page-picker-agenda,
+.mobile-page-picker-calendar {
   --page-accent: var(--accent-amber);
 }
 
-.page-indicator-history {
+.page-indicator-history,
+.mobile-page-picker-history {
   --page-accent: var(--accent-blue);
 }
 
-.page-indicator-notifications {
+.page-indicator-notifications,
+.mobile-page-picker-notifications {
   --page-accent: var(--accent-violet);
 }
 
-.page-indicator-archived {
+.page-indicator-archived,
+.mobile-page-picker-archived {
   --page-accent: var(--accent-coral);
 }
 
@@ -1825,8 +1882,16 @@ h3,
 
   .main-nav {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .desktop-nav {
+    display: none;
+  }
+
+  .mobile-page-picker {
+    display: flex;
   }
 
   .nav-group {
@@ -1850,29 +1915,6 @@ h3,
 
   .nav-item > span:first-child {
     width: auto;
-  }
-
-  .main-nav .nav-item {
-    position: relative;
-  }
-
-  .main-nav > .nav-item {
-    align-self: start;
-  }
-
-  .main-nav .nav-item.active {
-    background: transparent;
-  }
-
-  .main-nav .nav-item.active::after {
-    position: absolute;
-    right: 8px;
-    bottom: 0;
-    left: 8px;
-    height: 2px;
-    border-radius: 999px;
-    background: currentColor;
-    content: '';
   }
 
   .count-badge {
