@@ -3,11 +3,14 @@ const validTabs = new Set(['tasks', 'agenda', 'history', 'notifications']);
 const validAgendaSections = new Set(['agenda', 'calendar']);
 
 function isValidMonth(value) {
-  return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  return typeof value === 'string'
+    && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+    && Number(value.slice(0, 4)) >= 1;
 }
 
 function isValidDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (Number(value.slice(0, 4)) < 1) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
