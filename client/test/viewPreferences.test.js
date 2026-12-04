@@ -39,3 +39,16 @@ test('invalid saved view values fall back to safe defaults', () => {
     showArchived: false,
   });
 });
+
+test('saved calendar values reject year zero', () => {
+  const getStorage = () => ({
+    getItem: () => JSON.stringify({
+      calendarMonth: '0000-01',
+      calendarSelectedDate: '0000-01-01',
+    }),
+  });
+
+  const view = readViewPreference(getStorage);
+  assert.equal(view.calendarMonth, null);
+  assert.equal(view.calendarSelectedDate, null);
+});
