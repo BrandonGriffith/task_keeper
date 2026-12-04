@@ -504,35 +504,64 @@ h3,
   background: color-mix(in srgb, var(--paper) 82%, transparent);
 }
 
-.breadcrumb {
+.page-indicator {
+  --page-accent: var(--accent-teal);
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 9px;
-  color: var(--muted);
-  font-size: 0.78rem;
+  gap: 10px;
 }
 
-.breadcrumb-root {
-  font-weight: 600;
-  letter-spacing: 0.045em;
+.page-indicator-agenda,
+.page-indicator-calendar {
+  --page-accent: var(--accent-amber);
+}
+
+.page-indicator-history {
+  --page-accent: var(--accent-blue);
+}
+
+.page-indicator-notifications {
+  --page-accent: var(--accent-violet);
+}
+
+.page-indicator-archived {
+  --page-accent: var(--accent-coral);
+}
+
+.page-indicator-mark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-items: center;
+  border: 1px solid color-mix(in srgb, var(--page-accent) 28%, var(--line));
+  border-radius: 11px;
+  color: var(--page-accent);
+  background: color-mix(in srgb, var(--page-accent) 12%, var(--paper));
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.page-indicator-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.page-indicator-copy > span {
+  color: var(--muted);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
   text-transform: uppercase;
 }
 
-.breadcrumb-separator {
-  color: var(--muted);
-  opacity: 0.55;
-}
-
-.breadcrumb-current {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
+.page-indicator-copy strong {
+  color: var(--secondary-ink);
+  font-size: 0.9rem;
+  line-height: 1.1;
 }
 
 .add-button {
@@ -1624,10 +1653,6 @@ h3,
   background: var(--surface-hover);
 }
 
-:root[data-theme='dark'] .breadcrumb {
-  color: #b1beb6;
-}
-
 :root[data-theme='dark'] .brand,
 :root[data-theme='dark'] .task-title-wrap h3,
 :root[data-theme='dark'] .due-date,
@@ -1827,6 +1852,29 @@ h3,
     width: auto;
   }
 
+  .main-nav .nav-item {
+    position: relative;
+  }
+
+  .main-nav > .nav-item {
+    align-self: start;
+  }
+
+  .main-nav .nav-item.active {
+    background: transparent;
+  }
+
+  .main-nav .nav-item.active::after {
+    position: absolute;
+    right: 8px;
+    bottom: 0;
+    left: 8px;
+    height: 2px;
+    border-radius: 999px;
+    background: currentColor;
+    content: '';
+  }
+
   .count-badge {
     width: 17px;
     height: 17px;
@@ -1835,11 +1883,6 @@ h3,
   .topbar {
     min-height: 58px;
     padding: 0 17px;
-  }
-
-  .breadcrumb {
-    font-size: 0.7rem;
-    gap: 7px;
   }
 
   .add-button {
@@ -1860,7 +1903,6 @@ h3,
   }
 
   :root[data-theme='dark'] .nav-item,
-  :root[data-theme='dark'] .breadcrumb,
   :root[data-theme='dark'] .notification-copy > span,
   :root[data-theme='dark'] .user-email,
   :root[data-theme='dark'] .notification-copy strong {
