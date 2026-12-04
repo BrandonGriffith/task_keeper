@@ -1,0 +1,902 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  activeTaskForOccurrence,
+  buildCompletionUpdate,
+  buildHistoryRestoreUpdate,
+  buildSnoozeUpdate,
+  buildSupersedeOccurrenceUpdate,
+  cancelTaskNotificationDeliveries,
+  historyClearFilter,
+  historyCursorFilter,
+  historyDeletionPlan,
+  firstOccurrenceForTaskEdit,
+  loadAgendaOccurrences,
+  loadCalendarOccurrences,
+  occurrenceCanBeActedOn,
+  parseHistoryPagination,
+  restoreArchivedTask,
+  saveTask,
+  toApiTask,
+  toApiOccurrence,
+} from '../src/tasks.js';
+
+test('calendar schedule projection includes only active tasks owned by the user', async () => {
+  let filter;
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return {
+        find: (query) => {
+          filter = query;
+          return {
+            toArray: async () => [{
+              _id: 'task-1',
+              title: 'Month end review',
+              frequency: 'monthly',
+              monthlyDay: 31,
+              dueTime: '09:00',
+              timezone: 'UTC',
+            }],
+          };
+        },
+      };
+    },
+  };
+  const occurrences = await loadCalendarOccurrences(
+    database,
+    'user-1',
+    new Date('2026-02-01T00:00:00.000Z'),
+    new Date('2026-03-01T00:00:00.000Z'),
+  );
+
+  assert.deepEqual(filter, { userId: 'user-1', archived: false });
+  assert.deepEqual(occurrences.map((occurrence) => ({
+    task_id: occurrence.task_id,
+    title: occurrence.title,
+    due_at: occurrence.due_at.toISOString(),
+    date_adjusted: occurrence.date_adjusted,
+  })), [{
+    task_id: 'task-1',
+    title: 'Month end review',
+    due_at: '2026-02-28T09:00:00.000Z',
+    date_adjusted: true,
+  }]);
+});
+
+function occurrenceDatabase(rows) {
+  return {
+    collection(name) {
+      assert.equal(name, 'occurrences');
+      return {
+        findOne: async (filter) => rows.find((row) => (
+          row.taskId === filter.taskId
+          && row.userId === filter.userId
+          && row.dueAt.getTime() === filter.dueAt.getTime()
+          && (typeof filter.status === 'string'
+            ? row.status === filter.status
+            : filter.status.$in.includes(row.status))
+          && (!filter.supersededAt || !Object.hasOwn(row, 'supersededAt'))
+        )) ?? null,
+      };
+    },
+  };
+}
+
+test('editing after early completion does not recreate the completed occurrence', async () => {
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '15:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-11-30T15:00:00Z'),
+  };
+  const now = new Date('2026-11-29T12:00:00Z');
+  const completed = {
+    taskId: 'task', userId: 'user', status: 'completed',
+    dueAt: new Date('2026-11-29T15:00:00Z'),
+  };
+  const selected = await firstOccurrenceForTaskEdit(
+    occurrenceDatabase([completed]), task, task, now, {},
+  );
+  assert.equal(selected.dueAt.toISOString(), '2026-11-30T15:00:00.000Z');
+});
+
+test('editing preserves generated slots after completed history is deleted', async () => {
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '15:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-12-01T15:00:00Z'),
+  };
+  const pending = {
+    taskId: 'task', userId: 'user', status: 'pending',
+    dueAt: new Date('2026-11-30T15:00:00Z'),
+  };
+  const now = new Date('2026-11-29T12:00:00Z');
+  const selected = await firstOccurrenceForTaskEdit(
+    occurrenceDatabase([pending]), task, task, now, {},
+  );
+  assert.equal(selected.dueAt.toISOString(), '2026-11-30T15:00:00.000Z');
+
+  const newSchedule = { ...task, dueTime: '16:00' };
+  const rescheduled = await firstOccurrenceForTaskEdit(
+    occurrenceDatabase([pending]), task, newSchedule, now, {},
+  );
+  assert.equal(rescheduled.dueAt.toISOString(), '2026-11-29T16:00:00.000Z');
+});
+
+test('saving a one-time task stores its selected date and creates only that occurrence', async () => {
+  const savedTasks = [];
+  const insertedOccurrences = [];
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return { insertOne: async (task) => savedTasks.push(task) };
+    },
+  };
+  const session = {};
+  const saved = await saveTask('user', null, {
+    title: 'Call the dentist',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+  }, {
+    database,
+    transaction: (callback) => callback(session),
+    clock: () => new Date('2026-11-29T12:00:00.000Z'),
+    insert: async (task, dueAt, dateAdjusted, actualSession) => {
+      insertedOccurrences.push({ task, dueAt, dateAdjusted, actualSession });
+      return { occurrence: {}, created: true };
+    },
+    insertAdjustment: async () => {},
+  });
+
+  assert.equal(saved.frequency, 'once');
+  assert.equal(saved.dueDate, '2026-11-30');
+  assert.equal(saved.nextDueAt.toISOString(), '2026-11-30T14:00:00.000Z');
+  assert.equal(savedTasks.length, 1);
+  assert.equal(insertedOccurrences.length, 1);
+  assert.equal(insertedOccurrences[0].dueAt.toISOString(), '2026-11-30T14:00:00.000Z');
+  assert.equal(insertedOccurrences[0].actualSession, session);
+});
+
+test('one-time task API responses include the saved date and completion time', () => {
+  const completedAt = new Date('2026-11-30T15:50:00.000Z');
+  const task = toApiTask({
+    _id: 'task',
+    title: 'Call the dentist',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '10:50',
+    oneTimeCompletedAt: completedAt,
+    timezone: 'America/New_York',
+    archived: false,
+    nextDueAt: null,
+  });
+
+  assert.equal(task.due_date, '2026-11-30');
+  assert.equal(task.one_time_completed_at, completedAt);
+});
+
+test('editing a consumed one-time task without changing its schedule does not reopen it', async () => {
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+    nextDueAt: null,
+  };
+  const database = {
+    collection() {
+      assert.fail('A consumed one-time schedule must not be queried for another occurrence');
+    },
+  };
+
+  assert.equal(
+    await firstOccurrenceForTaskEdit(database, task, task, new Date('2026-12-01T00:00:00Z'), {}),
+    null,
+  );
+});
+
+test('editing a one-time task preserves completion until its schedule changes', async () => {
+  const completedAt = new Date('2026-11-30T15:50:00.000Z');
+  const existing = {
+    _id: 'task',
+    userId: 'user',
+    title: 'Before',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '10:50',
+    timezone: 'America/New_York',
+    oneTimeCompletedAt: completedAt,
+    nextDueAt: null,
+    archived: false,
+  };
+  const savedTasks = [];
+  const insertedOccurrences = [];
+  const database = {
+    collection(name) {
+      if (name === 'tasks') {
+        return {
+          findOne: async () => existing,
+          replaceOne: async (_filter, replacement) => savedTasks.push(replacement),
+        };
+      }
+      assert.equal(name, 'occurrences');
+      return {
+        find: () => ({ toArray: async () => [] }),
+        updateMany: async () => {},
+      };
+    },
+  };
+  const options = {
+    database,
+    transaction: (callback) => callback({}),
+    clock: () => new Date('2026-11-30T16:00:00.000Z'),
+    insert: async (occurrence) => insertedOccurrences.push(occurrence),
+    insertAdjustment: async () => {},
+  };
+
+  await saveTask('user', 'task', {
+    title: 'After',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '10:50',
+    timezone: 'America/New_York',
+  }, options);
+  assert.equal(savedTasks[0].oneTimeCompletedAt, completedAt);
+  assert.equal(savedTasks[0].nextDueAt, null);
+  assert.equal(insertedOccurrences.length, 0);
+
+  await saveTask('user', 'task', {
+    title: 'Rescheduled',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-12-01',
+    dueTime: '11:15',
+    timezone: 'America/New_York',
+  }, options);
+  assert.equal(savedTasks[1].oneTimeCompletedAt, null);
+  assert.equal(savedTasks[1].nextDueAt.toISOString(), '2026-12-01T16:15:00.000Z');
+  assert.equal(insertedOccurrences.length, 1);
+});
+
+test('saving an edited task schedules the next slot after an early completion', async () => {
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '15:00', timezone: 'UTC',
+    title: 'Before', description: '', archived: false,
+    nextDueAt: new Date('2026-12-01T15:00:00Z'),
+  };
+  const completed = {
+    _id: 'completed', taskId: 'task', userId: 'user', status: 'completed',
+    dueAt: new Date('2026-11-29T15:00:00Z'),
+  };
+  const pending = {
+    _id: 'pending', taskId: 'task', userId: 'user', status: 'pending',
+    dueAt: new Date('2026-11-30T15:00:00Z'),
+  };
+  const occurrenceLookup = occurrenceDatabase([completed, pending]).collection('occurrences');
+  const calls = [];
+  const database = {
+    collection(name) {
+      if (name === 'tasks') return {
+        findOne: async () => task,
+        replaceOne: async (_filter, replacement) => { calls.push(['saved', replacement]); },
+      };
+      if (name === 'occurrences') return {
+        ...occurrenceLookup,
+        updateMany: async () => {},
+        find: (filter) => ({ toArray: async () => filter.status === 'missed' ? [] : [pending] }),
+        deleteMany: async () => {},
+      };
+      if (name === 'notifications') return {
+        find: () => ({ toArray: async () => [] }),
+      };
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+  };
+  const session = {};
+  const saved = await saveTask('user', 'task', { ...task, title: 'After' }, {
+    database,
+    transaction: (callback) => callback(session),
+    clock: () => new Date('2026-11-29T12:00:00Z'),
+    insert: async (_task, dueAt, _adjusted, actualSession) => {
+      assert.equal(actualSession, session);
+      calls.push(['inserted', dueAt]);
+      return { occurrence: {}, created: true };
+    },
+    insertAdjustment: async () => {},
+  });
+  assert.equal(saved.title, 'After');
+  assert.equal(saved.nextDueAt.toISOString(), '2026-12-01T15:00:00.000Z');
+  assert.equal(calls.find(([kind]) => kind === 'inserted')[1].toISOString(), '2026-11-30T15:00:00.000Z');
+});
+
+test('editing preserves actionable missed occurrences only when the schedule is unchanged', async () => {
+  const now = new Date('2026-11-29T23:00:00Z');
+  const task = {
+    _id: 'task', userId: 'user', frequency: 'daily', dueTime: '09:00',
+    timezone: 'America/New_York', title: 'Before', description: '', archived: false,
+    nextDueAt: new Date('2026-12-01T14:00:00Z'),
+  };
+  for (const changedSchedule of [false, true]) {
+    const active = {
+      _id: 'active', taskId: 'task', userId: 'user', status: 'missed',
+      dueAt: new Date('2026-11-29T14:00:00Z'), timezone: task.timezone,
+      snoozedUntil: new Date('2026-11-29T23:30:00Z'), historyDeletedAt: now,
+    };
+    const expired = {
+      _id: 'expired', taskId: 'task', userId: 'user', status: 'missed',
+      dueAt: new Date('2026-11-28T14:00:00Z'), timezone: task.timezone,
+    };
+    const pending = {
+      _id: 'pending', taskId: 'task', userId: 'user', status: 'pending',
+      dueAt: new Date('2026-11-30T14:00:00Z'),
+    };
+    const rows = [active, expired, pending];
+    const lookup = occurrenceDatabase(rows).collection('occurrences');
+    const database = {
+      collection(name) {
+        if (name === 'tasks') return { findOne: async () => task, replaceOne: async () => {} };
+        if (name === 'notifications') return { find: () => ({ toArray: async () => [] }) };
+        assert.equal(name, 'occurrences');
+        return {
+          ...lookup,
+          find: (filter) => ({ toArray: async () => (
+            filter.status === 'missed' ? [active, expired] : [pending]
+          ) }),
+          updateMany: async (filter, update) => {
+            for (const row of rows) {
+              const statusMatches = typeof filter.status === 'string'
+                ? row.status === filter.status : filter.status.$in.includes(row.status);
+              if (!statusMatches || (filter.dueAt && row.dueAt > filter.dueAt.$lte)
+                || filter._id?.$nin?.includes(row._id)
+                || (filter._id?.$in && !filter._id.$in.includes(row._id))) continue;
+              Object.assign(row, update.$set);
+              if (update.$unset?.historyDeletedAt !== undefined) delete row.historyDeletedAt;
+            }
+          },
+          deleteMany: async () => {},
+        };
+      },
+    };
+    await saveTask('user', 'task', {
+      ...task, title: 'After', dueTime: changedSchedule ? '10:00' : task.dueTime,
+    }, {
+      database,
+      transaction: (callback) => callback({}),
+      clock: () => now,
+      insert: async () => ({ occurrence: {}, created: true }),
+      insertAdjustment: async () => {},
+    });
+    assert.equal(active.supersededAt, changedSchedule ? now : undefined);
+    assert.equal(active.snoozedUntil, null);
+    assert.equal(active.historyDeletedAt, undefined);
+    assert.equal(expired.supersededAt, now);
+  }
+});
+
+test('saving an archived task is rejected before changing its schedule', async () => {
+  const task = { _id: 'task', userId: 'user', archived: true };
+  const database = {
+    collection(name) {
+      assert.equal(name, 'tasks');
+      return {
+        findOne: async () => task,
+        replaceOne: async () => assert.fail('An archived task must not be changed'),
+      };
+    },
+  };
+  await assert.rejects(saveTask('user', 'task', {
+    frequency: 'daily', dueTime: '15:00', timezone: 'UTC', title: 'Edited',
+  }, {
+    database,
+    transaction: (callback) => callback({}),
+    insert: async () => assert.fail('An archived task must not receive occurrences'),
+  }), { statusCode: 409 });
+});
+
+test('occurrence actions lock only an active task belonging to the caller', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const session = {};
+  const task = { _id: 'task', userId: 'user', archived: false };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      findOneAndUpdate: async (...args) => {
+        calls.push(args);
+        return task;
+      },
+    }),
+  };
+  assert.equal(await activeTaskForOccurrence(database, { taskId: 'task' }, 'user', now, session), task);
+  assert.deepEqual(calls[0], [
+    { _id: 'task', userId: 'user', archived: false },
+    { $set: { updatedAt: now } },
+    { returnDocument: 'after', session },
+  ]);
+});
+
+test('occurrence actions reject an archived or unavailable task', async () => {
+  const database = { collection: () => ({ findOneAndUpdate: async () => null }) };
+  await assert.rejects(
+    activeTaskForOccurrence(database, { taskId: 'task' }, 'user', new Date(), {}),
+    { statusCode: 409 },
+  );
+});
+
+test('restoring an archived task skips paused slots without recreating missed history', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const archivedAt = new Date('2026-11-20T08:00:00Z');
+  const task = {
+    _id: 'task', userId: 'user', archived: true, archivedAt,
+    frequency: 'daily', dueTime: '09:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-11-21T09:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection(name) {
+      return {
+        updateMany: async (...args) => calls.push([name, ...args]),
+        updateOne: async (...args) => calls.push([name, ...args]),
+      };
+    },
+  };
+  let ensured;
+  const session = {};
+  await restoreArchivedTask(database, task, now, session, async (updated) => { ensured = updated; });
+  assert.deepEqual(calls[0][1].dueAt, { $lte: now, $gt: archivedAt });
+  assert.equal(calls[0][2].$set.supersededAt, now);
+  assert.equal(calls[0][2].$set.status, undefined);
+  assert.equal(ensured.nextDueAt.toISOString(), '2026-11-30T09:00:00.000Z');
+  assert.equal(ensured.archived, false);
+  assert.equal(calls[1][2].$unset.archivedAt, '');
+});
+
+test('restoring a one-time task after its date was skipped does not reschedule it', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const archivedAt = new Date('2026-11-20T08:00:00Z');
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    archived: true,
+    archivedAt,
+    frequency: 'once',
+    dueDate: '2026-11-25',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2026-11-25T09:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection(name) {
+      return {
+        updateMany: async (...args) => calls.push([name, ...args]),
+        updateOne: async (...args) => calls.push([name, ...args]),
+      };
+    },
+  };
+  let ensured = false;
+
+  await restoreArchivedTask(database, task, now, {}, async () => { ensured = true; });
+
+  assert.equal(calls[1][2].$set.nextDueAt, null);
+  assert.equal(ensured, false);
+});
+
+test('restoring an expired one-time task after its due time leaves the slot closed', async () => {
+  const now = new Date('2026-11-26T12:00:00Z');
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    archived: true,
+    archivedAt: new Date('2026-11-25T10:00:00Z'),
+    frequency: 'once',
+    dueDate: '2026-11-25',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2026-11-25T09:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      updateMany: async (...args) => calls.push(args),
+      updateOne: async (...args) => calls.push(args),
+    }),
+  };
+  let ensured = false;
+
+  await restoreArchivedTask(database, task, now, {}, async () => { ensured = true; });
+
+  assert.deepEqual(calls[0][0].dueAt, { $lte: now });
+  assert.equal(calls[1][1].$set.nextDueAt, null);
+  assert.equal(ensured, false);
+});
+
+test('restoring a one-time task on its due day preserves a slot due before archival', async () => {
+  const now = new Date('2026-11-25T12:00:00Z');
+  const dueAt = new Date('2026-11-25T09:00:00Z');
+  const archivedAt = new Date('2026-11-25T10:00:00Z');
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    archived: true,
+    archivedAt,
+    frequency: 'once',
+    dueDate: '2026-11-25',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: dueAt,
+  };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      updateMany: async (...args) => calls.push(args),
+      updateOne: async (...args) => calls.push(args),
+    }),
+  };
+
+  await restoreArchivedTask(database, task, now, {}, async () => {});
+
+  assert.deepEqual(calls[0][0].dueAt, { $lte: now, $gt: archivedAt });
+  assert.equal(calls[1][1].$set.nextDueAt, dueAt);
+});
+
+test('restoring preserves a later generated schedule and handles legacy archive records', async () => {
+  const task = {
+    _id: 'task', userId: 'user', archived: true,
+    frequency: 'weekly', weeklyDay: 0, dueTime: '15:00', timezone: 'UTC',
+    nextDueAt: new Date('2026-12-13T15:00:00Z'),
+  };
+  const calls = [];
+  const database = {
+    collection: () => ({
+      updateMany: async (...args) => calls.push(args),
+      updateOne: async () => {},
+    }),
+  };
+  let restored;
+  const now = new Date('2026-11-29T12:00:00Z');
+  await restoreArchivedTask(database, task, now, {}, async (updated) => { restored = updated; });
+  assert.deepEqual(calls[0][0].dueAt, { $lte: now });
+  assert.equal(restored.nextDueAt, task.nextDueAt);
+});
+
+test('history occurrence responses include completion and recorded snooze times', () => {
+  const completedAt = new Date('2026-11-17T18:30:00.000Z');
+  const snoozeHistory = [
+    new Date('2026-11-17T17:00:00.000Z'),
+    new Date('2026-11-17T17:30:00.000Z'),
+  ];
+
+  assert.deepEqual(toApiOccurrence({
+    _id: 'occurrence-1',
+    taskId: 'task-1',
+    taskTitle: 'Stretch',
+    dueAt: new Date('2026-11-17T16:00:00.000Z'),
+    status: 'completed',
+    dateAdjusted: false,
+    completedAt,
+    snoozeHistory,
+  }, 'America/New_York'), {
+    id: 'occurrence-1',
+    task_id: 'task-1',
+    title: 'Stretch',
+    timezone: 'America/New_York',
+    due_at: new Date('2026-11-17T16:00:00.000Z'),
+    status: 'completed',
+    date_adjusted: false,
+    missed_at: null,
+    completed_at: completedAt,
+    snooze_history: snoozeHistory,
+  });
+});
+
+test('history occurrence responses support records created before snooze tracking', () => {
+  assert.deepEqual(toApiOccurrence({
+    _id: 'occurrence-1',
+    taskId: 'task-1',
+    taskTitle: 'Stretch',
+    dueAt: new Date('2026-11-17T16:00:00.000Z'),
+    status: 'missed',
+    dateAdjusted: false,
+  }, 'America/New_York').snooze_history, []);
+});
+
+test('history cursor continues after the last row in the same due-time group', () => {
+  const dueAt = new Date('2026-11-17T16:00:00.000Z');
+
+  assert.deepEqual(historyCursorFilter('user-1', dueAt, 'occurrence-2'), {
+    userId: 'user-1',
+    status: { $in: ['completed', 'missed'] },
+    historyDeletedAt: { $exists: false },
+    $or: [
+      { dueAt: { $lt: dueAt } },
+      { dueAt, _id: { $lt: 'occurrence-2' } },
+    ],
+  });
+});
+
+test('history offset rejects integers outside the safe numeric range', () => {
+  assert.deepEqual(parseHistoryPagination({}), { limit: 100, offset: 0 });
+  assert.throws(
+    () => parseHistoryPagination({ offset: '9007199254740992' }),
+    { statusCode: 400 },
+  );
+});
+
+test('archiving cancels undelivered notifications for the task open occurrences', async () => {
+  const calls = [];
+  const database = {
+    collection(name) {
+      if (name === 'occurrences') {
+        return {
+          find: (filter, options) => {
+            calls.push(['occurrences', filter, options]);
+            return { toArray: async () => [{ _id: 'occurrence-1' }] };
+          },
+        };
+      }
+      if (name === 'notifications') {
+        return {
+          find: (filter, options) => {
+            calls.push(['notifications', filter, options]);
+            return { toArray: async () => [{ _id: 'notification-1' }] };
+          },
+        };
+      }
+      return {
+        updateMany: async (...args) => calls.push(['deliveries', ...args]),
+      };
+    },
+  };
+  const session = { id: 'transaction-session' };
+
+  await cancelTaskNotificationDeliveries(database, 'user-1', 'task-1', session);
+
+  assert.deepEqual(calls[0], [
+    'occurrences',
+    {
+      taskId: 'task-1',
+      userId: 'user-1',
+      status: { $in: ['pending', 'missed'] },
+      supersededAt: { $exists: false },
+    },
+    { projection: { _id: 1 }, session },
+  ]);
+  assert.equal(calls[1][0], 'notifications');
+  assert.equal(calls[2][0], 'deliveries');
+  assert.deepEqual(calls[2][1], {
+    userId: 'user-1',
+    notificationId: { $in: ['notification-1'] },
+    status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
+  });
+  assert.equal(calls[2][2].$set.status, 'cancelled');
+  assert.deepEqual(calls[2][3], { session });
+});
+
+test('history reads and clears exclude entries already deleted from history', () => {
+  assert.deepEqual(historyClearFilter('user-1'), {
+    userId: 'user-1',
+    status: { $in: ['completed', 'missed'] },
+    historyDeletedAt: { $exists: false },
+  });
+});
+
+test('deleting history hides active missed occurrences without deleting them', () => {
+  assert.deepEqual(historyDeletionPlan([
+    { _id: 'active-missed', status: 'missed' },
+    { _id: 'past-missed', status: 'missed', supersededAt: new Date() },
+    { _id: 'closed-missed', status: 'missed', supersededAt: null },
+    { _id: 'completed', status: 'completed' },
+  ]), {
+    retainedOccurrenceIds: ['active-missed'],
+    deletedOccurrenceIds: ['past-missed', 'closed-missed', 'completed'],
+  });
+});
+
+test('snoozing a history-deleted occurrence restores its history and records the snooze', () => {
+  const snoozedAt = new Date('2026-11-17T17:00:00.000Z');
+  const update = buildSnoozeUpdate(snoozedAt);
+
+  assert.equal(update[0].$set.historyDeletedAt, '$$REMOVE');
+  assert.deepEqual(update[0].$set.snoozeHistory, {
+    $concatArrays: [
+      { $ifNull: ['$snoozeHistory', []] },
+      [snoozedAt],
+    ],
+  });
+});
+
+test('completing a history-deleted occurrence restores its history', () => {
+  const completedAt = new Date('2026-11-17T17:00:00.000Z');
+
+  assert.deepEqual(buildCompletionUpdate(completedAt), {
+    $set: {
+      status: 'completed',
+      completedAt,
+      snoozedUntil: null,
+    },
+    $unset: { historyDeletedAt: '' },
+  });
+});
+
+test('history restore and supersede updates clear the deletion marker', () => {
+  const supersededAt = new Date('2026-11-17T17:00:00.000Z');
+  const update = buildSupersedeOccurrenceUpdate(supersededAt);
+
+  assert.deepEqual(update, {
+    $set: {
+      snoozedUntil: null,
+      supersededAt,
+      activeSlot: update.$set.activeSlot,
+    },
+    $unset: { historyDeletedAt: '' },
+  });
+  assert.match(update.$set.activeSlot, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(buildHistoryRestoreUpdate(), {
+    $unset: { historyDeletedAt: '' },
+  });
+});
+
+test('missed occurrences are actionable only until expiry', () => {
+  const dueAt = new Date('2026-11-12T16:59:00.000Z');
+  const timezone = 'America/New_York';
+
+  assert.equal(
+    occurrenceCanBeActedOn(
+      { status: 'missed', dueAt, missedExpiresAt: new Date('2026-11-13T05:00:00.000Z') },
+      timezone,
+      new Date('2026-11-13T04:59:59.000Z'),
+    ),
+    true,
+  );
+  assert.equal(
+    occurrenceCanBeActedOn(
+      { status: 'missed', dueAt, missedExpiresAt: new Date('2026-11-13T05:00:00.000Z') },
+      timezone,
+      new Date('2026-11-13T05:00:00.000Z'),
+    ),
+    false,
+  );
+});
+
+test('pending occurrences are not actionable after their scheduled local due day', () => {
+  const dueAt = new Date('2026-11-12T16:59:00.000Z');
+  const timezone = 'America/New_York';
+
+  assert.equal(
+    occurrenceCanBeActedOn(
+      { status: 'pending', dueAt },
+      timezone,
+      new Date('2026-11-13T04:59:59.000Z'),
+    ),
+    true,
+  );
+  assert.equal(
+    occurrenceCanBeActedOn(
+      { status: 'pending', dueAt },
+      timezone,
+      new Date('2026-11-13T05:00:00.000Z'),
+    ),
+    false,
+  );
+});
+
+test('stale missed expiry timestamps do not override the scheduled local-day boundary', () => {
+  const dueAt = new Date('2026-11-12T16:59:00.000Z');
+  const timezone = 'America/New_York';
+
+  assert.equal(
+    occurrenceCanBeActedOn({
+      status: 'missed',
+      dueAt,
+      missedExpiresAt: new Date('2026-11-13T00:00:00.000Z'),
+    }, timezone, new Date('2026-11-13T03:44:00.000Z')),
+    true,
+  );
+  assert.equal(
+    occurrenceCanBeActedOn({
+      status: 'missed',
+      dueAt,
+      missedExpiresAt: new Date('2026-11-13T08:00:00.000Z'),
+    }, timezone, new Date('2026-11-13T05:00:00.000Z')),
+    false,
+  );
+});
+
+test('future occurrences cannot be acted on', () => {
+  assert.equal(
+    occurrenceCanBeActedOn(
+      { status: 'pending', dueAt: new Date('2026-11-18T16:00:00.000Z') },
+      'America/New_York',
+      new Date('2026-11-17T16:00:00.000Z'),
+    ),
+    false,
+  );
+});
+
+test('agenda includes upcoming slots and actionable same-day occurrences for active owned tasks', async () => {
+  const now = new Date('2026-11-30T17:00:00.000Z');
+  const end = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const task = {
+    _id: 'task-1',
+    title: 'Water the plants',
+    timezone: 'America/New_York',
+  };
+  const rows = [
+    {
+      _id: 'actionable-today',
+      taskId: task._id,
+      userId: 'user-1',
+      taskTitle: 'Water the plants',
+      dueAt: new Date('2026-11-30T16:00:00.000Z'),
+      status: 'missed',
+      missedAt: new Date('2026-11-30T16:01:00.000Z'),
+      snoozedUntil: new Date('2026-11-30T17:30:00.000Z'),
+    },
+    {
+      _id: 'upcoming',
+      taskId: task._id,
+      userId: 'user-1',
+      taskTitle: 'Old plant name',
+      dueAt: new Date('2026-12-02T16:00:00.000Z'),
+      status: 'pending',
+    },
+    {
+      _id: 'expired',
+      taskId: task._id,
+      userId: 'user-1',
+      dueAt: new Date('2026-11-29T16:00:00.000Z'),
+      status: 'missed',
+    },
+  ];
+  let taskFilter;
+  let occurrenceFilter;
+  let occurrenceSort;
+  const database = {
+    collection(name) {
+      if (name === 'tasks') {
+        return {
+          find(filter) {
+            taskFilter = filter;
+            return { toArray: async () => [task] };
+          },
+        };
+      }
+      assert.equal(name, 'occurrences');
+      return {
+        find(filter) {
+          occurrenceFilter = filter;
+          return {
+            sort(sort) {
+              occurrenceSort = sort;
+              return this;
+            },
+            toArray: async () => rows,
+          };
+        },
+      };
+    },
+  };
+
+  const result = await loadAgendaOccurrences(database, 'user-1', now);
+
+  assert.deepEqual(taskFilter, { userId: 'user-1', archived: false });
+  assert.deepEqual(occurrenceFilter, {
+    userId: 'user-1',
+    taskId: { $in: ['task-1'] },
+    status: { $in: ['pending', 'missed'] },
+    supersededAt: { $exists: false },
+    dueAt: { $lt: end },
+  });
+  assert.deepEqual(occurrenceSort, { dueAt: 1, _id: 1 });
+  assert.deepEqual(result.map((occurrence) => occurrence.id), ['actionable-today', 'upcoming']);
+  assert.equal(result[0].snoozed_until, rows[0].snoozedUntil);
+  assert.equal(result[0].timezone, task.timezone);
+  assert.equal(result[0].task_id, task._id);
+  assert.equal(result[1].title, task.title);
+});

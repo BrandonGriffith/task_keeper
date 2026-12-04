@@ -1,0 +1,77 @@
+# AGENTS.md
+
+Guidance for AI coding agents (Codex, Copilot, Claude, etc.) working on task_keeper. For the full reference, see [overview.md](./overview.md). For setup, see [README.md](./README.md).
+
+## What this is
+
+A personal task manager with one-time schedules, recurring daily/weekly/monthly/yearly routines, and missed-task reminders. JavaScript only: React 19 + Vite client, Express 5 API, MongoDB Atlas, optional Redis for shared authentication rate limits and short-lived per-user API read caching, npm workspaces (`client`, `server`).
+
+## Commands (run from the repo root)
+
+| Task | Command |
+| --- | --- |
+| Install | `npm install` |
+| Start Redis before running the app | `docker compose -f compose.redis.yml up -d` |
+| Run everything (API :3001 + web :5173), after starting Redis | `npm run dev` |
+| Production build | `npm run build` |
+| Run automated tests | `npm test` |
+| Run production server (after build, with `NODE_ENV=production`) | `npm start` |
+
+On Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked. PowerShell has no `&&`; chain with `;`.
+
+For production, build the client first, set `NODE_ENV=production` in the server environment, then run `npm start`. Express serves the frontend from the Git-ignored repository-root `build/` folder when present. Generate this folder on the deployment host or include it as a build artifact. See [README.md](./README.md) for platform-specific commands and deployment requirements.
+
+## Before you start
+
+1. `.env` must exist with `MONGODB_URI` and a long random `JWT_SECRET`; never print, log, commit, or paste it.
+2. Check whether the app is already running: `curl http://localhost:3001/api/health` should return `{"status":"ok"}`.
+3. Run `git status` and `git log` to see the current state. Commit meaningful changes.
+4. Development Vite and API servers bind to all interfaces by default; use them only on a trusted network. Set `HOST=127.0.0.1` before starting them to restrict both servers to the local machine. In PowerShell, use `$env:HOST='127.0.0.1'; npm.cmd run dev`.
+
+Redis defaults to `redis://localhost:6379`. Local development can start it with the Compose file above; if Redis is unavailable, authentication limits fall back to process-local memory and cached reads go directly to MongoDB. Keep an existing `.env` file intact and never print its values.
+
+Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerShell), always run `docker compose -f compose.redis.yml up -d` from the repository root.
+
+## Where things live
+
+- `server/src/tasks.js`: task/occurrence routes and lifecycle (create, edit, snooze, complete, archive, delete).
+- `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates and sends notifications.
+- `server/src/recurrence.js`: timezone-aware next-due calculations and Calendar range projections.
+- `server/src/deliveryRetry.js` and `server/src/pushDelivery.js`: notification delivery retry state and push progress tracking.
+- `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.
+- `server/test/`: focused Node.js regression tests.
+- `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
+- `client/src/App.jsx`: the whole UI (auth, tasks, Agenda, Calendar, history, notifications, theme switch).
+- `client/src/viewPreferences.js`: validated same-tab persistence for the active view, Calendar month/day, and archived-task mode.
+- `client/src/styles.css`: all styling, with CSS-variable light and dark themes.
+
+## Conventions
+
+- Mongo documents use UUID string `_id` and camelCase fields. API responses use snake_case; keep that mapping.
+- Multi-document changes use `withMongoTransaction` (needs an Atlas or replica-set MongoDB).
+- Scope every user-data query and mutation by the authenticated `userId`. System-wide scheduler and lease queries are not user data. One-time tasks have one scheduled occurrence and must never be advanced into a repeat.
+- Completing a one-time task sets its task-level completion timestamp so the task card remains marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
+- Input validation uses zod in `server/src/validation.js`.
+- Users must never see raw server or stack errors. Show short friendly messages.
+- Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup change.
+
+## UI rules (the user cares about these)
+
+- Mobile must remain a full-width single column. Do not shrink it into a small box or leave large empty areas.
+- Dark mode is the default when no theme preference is saved. The switch lives in `.theme-footer` at the bottom of sign-in/sign-up and signed-in pages, in normal flow. Do not make it `fixed` or `sticky`: that has repeatedly covered content or hidden it.
+- Dark mode uses gray text (not white) and keeps colored accents. Reuse the `--accent-*` and `--task-accent` tokens instead of hard-coded hex.
+- Calendar is a separate, indented sidebar item directly below Agenda. Its Today button opens the current day's task list; its day view creates one-time tasks prefilled for the selected date, and the active view restores after reload in the same tab. The month grid uses a wider desktop content area and larger text, while staying full-width and seven columns on mobile.
+- Verify UI changes at about 390 px and desktop widths, in both themes, on Tasks, Agenda, Calendar month/day views, History, and Notifications.
+
+## Verification notes
+
+- Run `npm test` for the server and client regression suites and `npm run build` for client build validation; use the browser-control skill for safe, user-visible workflow checks.
+- Editing server files restarts the API (`node --watch`); wait for "API listening" before checking API behavior.
+- Preserve key flows: register/login, create tasks of all four frequencies, edit after snooze or missed (no stale "snoozed until" or "missed occurrence"), keep missed tasks actionable until completion or the end of their scheduled local due day, repeated 30-minute snoozes, complete, clear history and notifications, and delete individual history/notifications/archived tasks.
+
+## Pitfalls
+
+- Editing a task must supersede open occurrences and clear snoozes (previous bugs: stale snooze time and ghost missed occurrences).
+- A missed occurrence stays actionable until it is completed or its scheduled local due day ends; recalculate stale expiry timestamps before advancing to the next occurrence.
+- Monthly day 31 clamps to the month's last day and creates a schedule-adjustment notification. Yearly Feb 29 is rejected.
+- Clean up test data through the UI when safe. Do not permanently delete account data unless explicitly authorized; if the UI cannot remove a disposable test account or remaining data, disclose it. Never clean up through direct database access.
