@@ -974,6 +974,21 @@ export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date()
   );
 }
 
+function currentPageDetails(tab, agendaSection, showArchived) {
+  if (tab === 'tasks') {
+    return showArchived
+      ? { label: 'Archived tasks', symbol: '▤', tone: 'archived' }
+      : { label: 'My tasks', symbol: '○', tone: 'tasks' };
+  }
+  if (tab === 'agenda') {
+    return agendaSection === 'calendar'
+      ? { label: 'Calendar', symbol: '▦', tone: 'calendar' }
+      : { label: 'Agenda', symbol: '▦', tone: 'agenda' };
+  }
+  if (tab === 'history') return { label: 'History', symbol: '↺', tone: 'history' };
+  return { label: 'Notifications', symbol: '♧', tone: 'notifications' };
+}
+
 function NotificationSettings({
   settings,
   browserPermission,
@@ -2025,6 +2040,7 @@ export default function App() {
   }
 
   const visibleTasks = showArchived ? archivedTasks : tasks;
+  const currentPage = currentPageDetails(tab, agendaSection, showArchived);
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -2046,7 +2062,8 @@ export default function App() {
         <p className="sidebar-caption">YOUR SPACE</p>
         <nav className="main-nav" aria-label="Main navigation">
           <button
-            className={tab === 'tasks' ? 'nav-item active' : 'nav-item'}
+            className={tab === 'tasks' ? 'nav-item nav-tasks active' : 'nav-item nav-tasks'}
+            aria-current={tab === 'tasks' ? 'page' : undefined}
             onClick={() => {
               setCalendarSelectedDate(null);
               setTab('tasks');
@@ -2084,6 +2101,7 @@ export default function App() {
           </div>
           <button
             className={tab === 'history' ? 'nav-item nav-history active' : 'nav-item nav-history'}
+            aria-current={tab === 'history' ? 'page' : undefined}
             onClick={() => {
               setCalendarSelectedDate(null);
               setTab('history');
@@ -2093,6 +2111,7 @@ export default function App() {
           </button>
           <button
             className={tab === 'notifications' ? 'nav-item nav-notifications active' : 'nav-item nav-notifications'}
+            aria-current={tab === 'notifications' ? 'page' : undefined}
             onClick={() => {
               setCalendarSelectedDate(null);
               setTab('notifications');
@@ -2127,22 +2146,13 @@ export default function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <nav className="breadcrumb" aria-label="Breadcrumb">
-            <span className="breadcrumb-root">Workspace</span>
-            <span className="breadcrumb-separator" aria-hidden="true">/</span>
-            <span
-              className="breadcrumb-current"
-              aria-current={tab !== 'agenda' || agendaSection === 'agenda' ? 'page' : undefined}
-            >
-              {tab === 'tasks' ? 'Tasks' : tab === 'agenda' ? 'Agenda' : tab === 'history' ? 'History' : 'Notifications'}
+          <div className={`page-indicator page-indicator-${currentPage.tone}`}>
+            <span className="page-indicator-mark" aria-hidden="true">{currentPage.symbol}</span>
+            <span className="page-indicator-copy">
+              <span>Current view</span>
+              <strong>{currentPage.label}</strong>
             </span>
-            {tab === 'agenda' && agendaSection === 'calendar' && (
-              <>
-                <span className="breadcrumb-separator" aria-hidden="true">/</span>
-                <span className="breadcrumb-current" aria-current="page">Calendar</span>
-              </>
-            )}
-          </nav>
+          </div>
           {tab === 'tasks' && !showArchived && (
             <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
           )}
@@ -2166,9 +2176,6 @@ export default function App() {
                 </p>
               </div>
               <div className="page-intro-actions">
-                {!showArchived && (
-                  <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
-                )}
                 <button
                   className="text-button archive-toggle"
                   disabled={loadingArchived}
