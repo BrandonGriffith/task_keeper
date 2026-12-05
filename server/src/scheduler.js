@@ -221,11 +221,12 @@ export async function ensureNextOpenOccurrence(task, session, {
   );
 }
 
-function notificationPreferences(user) {
-  return user?.notificationPreferences ?? {
-    inAppEnabled: true,
-    systemEnabled: true,
-    emailEnabled: true,
+export function notificationPreferences(user) {
+  const preferences = user?.notificationPreferences ?? {};
+  return {
+    inAppEnabled: preferences.inAppEnabled ?? true,
+    systemEnabled: preferences.systemEnabled ?? true,
+    emailEnabled: preferences.emailEnabled ?? true,
   };
 }
 
