@@ -9,6 +9,7 @@ import {
   loadReminderCandidates,
   loadOccurrencesForExpiry,
   missedOccurrenceReminderEligible,
+  notificationPreferences,
   processClaimedDelivery,
   processDeliveryOutbox,
   sendDelivery,
@@ -21,6 +22,16 @@ const task = {
   timezone: 'America/New_York',
   dueTime: '11:59',
 };
+
+test('partial notification preferences default missing channels to enabled', () => {
+  assert.deepEqual(notificationPreferences({
+    notificationPreferences: { inAppEnabled: false },
+  }), {
+    inAppEnabled: false,
+    systemEnabled: true,
+    emailEnabled: true,
+  });
+});
 
 test('reminders created while in-app notifications are disabled are already read', () => {
   const now = new Date('2026-11-12T05:00:00.000Z');
