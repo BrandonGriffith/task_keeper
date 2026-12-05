@@ -114,7 +114,7 @@ npm test
 
 Both suites use Node.js's built-in test runner and do not require a MongoDB connection.
 
-Regenerate the architecture and dependencies PDF from the current source and package manifests:
+The [architecture and dependencies PDF](./task_keeper_architecture_dependencies.pdf) is generated from the current source and package manifests. Regenerate it with:
 
 ```sh
 npm run docs:pdf
