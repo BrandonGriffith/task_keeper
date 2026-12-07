@@ -784,6 +784,33 @@ h3,
   gap: 13px;
 }
 
+.task-search-control {
+  display: grid;
+  max-width: 420px;
+  gap: 7px;
+  margin-bottom: 16px;
+  color: var(--secondary-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.task-search-control input {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: none;
+  color: var(--ink);
+  background: var(--field);
+  font-weight: 400;
+}
+
+.task-search-control input:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent-blue) 70%, transparent);
+  outline-offset: 2px;
+}
+
 .task-card {
   --task-accent: var(--accent-teal);
   padding: 20px 22px 17px;
@@ -1788,17 +1815,18 @@ h3,
   background: #182c20;
 }
 
-:root[data-theme='dark'] .main-nav .nav-item:nth-child(2).active {
+:root[data-theme='dark'] .main-nav .nav-agenda.active,
+:root[data-theme='dark'] .main-nav .nav-calendar.active {
   color: var(--accent-amber);
   background: var(--accent-amber-soft);
 }
 
-:root[data-theme='dark'] .main-nav .nav-item:nth-child(3).active {
+:root[data-theme='dark'] .main-nav .nav-history.active {
   color: var(--accent-blue);
   background: var(--accent-blue-soft);
 }
 
-:root[data-theme='dark'] .main-nav .nav-item:nth-child(4).active {
+:root[data-theme='dark'] .main-nav .nav-notifications.active {
   color: var(--accent-violet);
   background: var(--accent-violet-soft);
 }
