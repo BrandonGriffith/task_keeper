@@ -59,6 +59,14 @@ function frequencyLabel(task) {
   return 'Daily';
 }
 
+export function filterTasksByQuery(tasks, query) {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) return tasks;
+  return tasks.filter((task) => (
+    `${task.title ?? ''}\n${task.description ?? ''}`.toLowerCase().includes(normalizedQuery)
+  ));
+}
+
 function formatDue(instant, timezone) {
   if (!instant) return 'No open occurrence';
   return formatterFor(dueFormatters, timezone, {
@@ -1144,6 +1152,7 @@ export default function App() {
   const [tab, setTab] = useState(restoredView.tab);
   const [agendaSection, setAgendaSection] = useState(restoredView.agendaSection);
   const [tasks, setTasks] = useState([]);
+  const [taskSearch, setTaskSearch] = useState('');
   const [agenda, setAgenda] = useState([]);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
@@ -2054,7 +2063,8 @@ export default function App() {
     );
   }
 
-  const visibleTasks = showArchived ? archivedTasks : tasks;
+  const currentTasks = showArchived ? archivedTasks : tasks;
+  const visibleTasks = filterTasksByQuery(currentTasks, taskSearch);
   const currentPage = currentPageDetails(tab, agendaSection, showArchived);
   return (
     <div className="app-shell">
@@ -2217,21 +2227,42 @@ export default function App() {
                   Retry
                 </button>
               </div>
-            ) : visibleTasks.length ? (
-              <div className="task-list">
-                {visibleTasks.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    onEdit={(value) => setModalTask(value)}
-                    onComplete={completeOccurrence}
-                    onSnooze={snoozeOccurrence}
-                    onArchive={archiveTask}
-                    onRestore={restoreTask}
-                    onDelete={deleteArchivedTask}
+            ) : currentTasks.length ? (
+              <>
+                <label className="task-search-control">
+                  Search tasks by title or notes
+                  <input
+                    type="search"
+                    value={taskSearch}
+                    onChange={(event) => setTaskSearch(event.currentTarget.value)}
+                    placeholder="Search tasks"
                   />
-                ))}
-              </div>
+                </label>
+                {visibleTasks.length ? (
+                  <div className="task-list">
+                    {visibleTasks.map((task) => (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        onEdit={(value) => setModalTask(value)}
+                        onComplete={completeOccurrence}
+                        onSnooze={snoozeOccurrence}
+                        onArchive={archiveTask}
+                        onRestore={restoreTask}
+                        onDelete={deleteArchivedTask}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty-state" role="status">
+                    <h2>No tasks match your search</h2>
+                    <p>Try a different title or note.</p>
+                    <button className="secondary-button" onClick={() => setTaskSearch('')}>
+                      Clear search
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="empty-state">
                 <div className="empty-illustration">✳</div>
