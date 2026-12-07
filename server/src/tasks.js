@@ -171,6 +171,18 @@ export function parseHistoryPagination(query) {
   return { limit, offset };
 }
 
+export async function loadHistoryPage(query, limit, offset) {
+  const rows = await query.limit(limit + 1).toArray();
+  const occurrences = rows.slice(0, limit);
+  const hasMore = rows.length > limit;
+  const last = occurrences.at(-1);
+  return {
+    occurrences,
+    nextOffset: hasMore ? offset + occurrences.length : null,
+    next_cursor: hasMore ? { due_at: last.dueAt, id: last._id } : null,
+  };
+}
+
 export function historyDeletionPlan(occurrences) {
   const retainedOccurrenceIds = occurrences
     .filter((occurrence) => (
@@ -670,7 +682,8 @@ router.get('/history', async (request, response) => {
           : historyClearFilter(request.user.id))
         .sort({ dueAt: -1, _id: -1 });
       if (!hasCursor) query = query.skip(parsedOffset);
-      const occurrences = await query.limit(parsedLimit).toArray();
+      const historyPage = await loadHistoryPage(query, parsedLimit, parsedOffset);
+      const { occurrences } = historyPage;
       const taskIds = [...new Set(occurrences.map((occurrence) => occurrence.taskId))];
       const tasks = await database.collection('tasks')
         .find({ _id: { $in: taskIds }, userId: request.user.id }, { projection: { _id: 1, timezone: 1 } })
@@ -680,13 +693,8 @@ router.get('/history', async (request, response) => {
         occurrences: occurrences.map((occurrence) => (
           toApiOccurrence(occurrence, occurrence.timezone ?? timezones.get(occurrence.taskId))
         )),
-        nextOffset: occurrences.length === parsedLimit ? parsedOffset + occurrences.length : null,
-        next_cursor: occurrences.length === parsedLimit
-          ? {
-            due_at: occurrences[occurrences.length - 1].dueAt,
-            id: occurrences[occurrences.length - 1]._id,
-          }
-          : null,
+        nextOffset: historyPage.nextOffset,
+        next_cursor: historyPage.next_cursor,
       };
     },
   );
