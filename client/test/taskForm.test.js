@@ -179,6 +179,20 @@ test('one-time task cards without an open occurrence or completion show a neutra
   });
 });
 
+test('task search matches titles and notes case-insensitively and ignores surrounding whitespace', async () => {
+  await withAppModule(async ({ filterTasksByQuery }) => {
+    const tasks = [
+      { title: 'Water the plants', description: 'Every morning' },
+      { title: 'Call the dentist', description: 'Book a cleaning' },
+      { title: 'Read', description: 'Dentist appointment notes' },
+    ];
+
+    assert.deepEqual(filterTasksByQuery(tasks, '  DENTIST  '), [tasks[1], tasks[2]]);
+    assert.deepEqual(filterTasksByQuery(tasks, 'plants'), [tasks[0]]);
+    assert.equal(filterTasksByQuery(tasks, ' \t '), tasks);
+  });
+});
+
 test('missed task cards offer actions only during their scheduled local due day', async () => {
   await withAppModule(async ({ TaskCard }) => {
     const baseTask = {
