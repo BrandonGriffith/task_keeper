@@ -13,6 +13,7 @@ import {
   firstOccurrenceForTaskEdit,
   loadAgendaOccurrences,
   loadCalendarOccurrences,
+  loadHistoryPage,
   occurrenceCanBeActedOn,
   parseHistoryPagination,
   restoreArchivedTask,
@@ -618,6 +619,42 @@ test('history cursor continues after the last row in the same due-time group', (
       { dueAt, _id: { $lt: 'occurrence-2' } },
     ],
   });
+});
+
+test('history pagination only returns a cursor when an extra row exists', async () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    _id: `occurrence-${index}`,
+    dueAt: new Date(`2026-11-${String(30 - Math.floor(index / 24)).padStart(2, '0')}T16:00:00.000Z`),
+  }));
+  let requestedLimit;
+  const query = {
+    limit(value) {
+      requestedLimit = value;
+      return this;
+    },
+    toArray: async () => rows.slice(0, requestedLimit),
+  };
+
+  const page = await loadHistoryPage(query, 100, 0);
+
+  assert.equal(requestedLimit, 101);
+  assert.equal(page.occurrences.length, 100);
+  assert.equal(page.nextOffset, 100);
+  assert.deepEqual(page.next_cursor, {
+    due_at: rows[99].dueAt,
+    id: rows[99]._id,
+  });
+
+  const lastPage = await loadHistoryPage({
+    limit(value) {
+      return {
+        toArray: async () => rows.slice(0, value - 1),
+      };
+    },
+  }, 100, 100);
+  assert.equal(lastPage.occurrences.length, 100);
+  assert.equal(lastPage.nextOffset, null);
+  assert.equal(lastPage.next_cursor, null);
 });
 
 test('history offset rejects integers outside the safe numeric range', () => {
