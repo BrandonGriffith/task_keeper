@@ -249,8 +249,9 @@ export function scheduledOccurrencesBetween(config, rangeStart, rangeEnd) {
   ));
   const firstDate = utcDate(firstLocalDate.year, firstLocalDate.month - 1, firstLocalDate.day - 1);
   const lastDate = utcDate(lastLocalDate.year, lastLocalDate.month - 1, lastLocalDate.day + 1);
-  const createdAt = config.frequency !== 'once' && config.createdAt
-    ? new Date(config.createdAt)
+  const scheduleStartAt = config.frequency !== 'once'
+    && (config.scheduleChangedAt || config.createdAt)
+    ? new Date(config.scheduleChangedAt ?? config.createdAt)
     : null;
   const scheduled = [];
   const seenDueTimes = new Set();
@@ -291,7 +292,7 @@ export function scheduledOccurrencesBetween(config, rangeStart, rangeEnd) {
       candidate
       && candidate.dueAt >= start
       && candidate.dueAt < end
-      && (!createdAt || candidate.dueAt >= createdAt)
+      && (!scheduleStartAt || candidate.dueAt >= scheduleStartAt)
       && !seenDueTimes.has(candidate.dueAt.getTime())
     ) {
       scheduled.push(candidate);
