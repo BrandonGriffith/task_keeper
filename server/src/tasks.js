@@ -45,6 +45,18 @@ export function toApiTask(task, occurrence = null) {
   };
 }
 
+export function sortTasksByDue(tasks) {
+  return [...tasks].sort((left, right) => {
+    const leftDueAt = left.due_at ?? left.next_due_at;
+    const rightDueAt = right.due_at ?? right.next_due_at;
+    if (leftDueAt === null || leftDueAt === undefined) {
+      return rightDueAt === null || rightDueAt === undefined ? 0 : 1;
+    }
+    if (rightDueAt === null || rightDueAt === undefined) return -1;
+    return new Date(leftDueAt) - new Date(rightDueAt);
+  });
+}
+
 export function toApiOccurrence(occurrence, timezone) {
   return {
     id: occurrence._id,
@@ -74,8 +86,16 @@ export function toApiAgendaOccurrence(occurrence, task) {
   };
 }
 
-function taskDocument(userId, input, nextDueAt, existing = {}, oneTimeCompletedAt = null) {
+function taskDocument(
+  userId,
+  input,
+  nextDueAt,
+  existing = {},
+  oneTimeCompletedAt = null,
+  scheduleChangedAt,
+) {
   const now = new Date();
+  const createdAt = existing.createdAt ?? now;
   return {
     ...existing,
     userId,
@@ -92,7 +112,8 @@ function taskDocument(userId, input, nextDueAt, existing = {}, oneTimeCompletedA
     yearlyDay: input.yearlyDay ?? null,
     nextDueAt,
     archived: existing.archived ?? false,
-    createdAt: existing.createdAt ?? now,
+    createdAt,
+    scheduleChangedAt: scheduleChangedAt ?? existing.scheduleChangedAt ?? createdAt,
     updatedAt: now,
   };
 }
@@ -459,7 +480,17 @@ export async function saveTask(userId, taskId, input, {
       const oneTimeCompletedAt = input.frequency === 'once' && hasSameSchedule(existing, schedule)
         ? existing.oneTimeCompletedAt ?? null
         : null;
-      task = taskDocument(userId, input, nextDueAt, existing, oneTimeCompletedAt);
+      const scheduleChangedAt = hasSameSchedule(existing, schedule)
+        ? existing.scheduleChangedAt ?? existing.createdAt ?? now
+        : now;
+      task = taskDocument(
+        userId,
+        input,
+        nextDueAt,
+        existing,
+        oneTimeCompletedAt,
+        scheduleChangedAt,
+      );
       await tasks.replaceOne({ _id: taskId, userId }, task, { session });
 
       const occurrences = database.collection('occurrences');
@@ -566,9 +597,9 @@ router.get('/', async (request, response) => {
         if (!nextByTask.has(occurrence.taskId)) nextByTask.set(occurrence.taskId, occurrence);
       }
       return {
-        tasks: tasks
-          .map((task) => toApiTask(task, nextByTask.get(task._id)))
-          .sort((left, right) => new Date(left.due_at ?? left.next_due_at) - new Date(right.due_at ?? right.next_due_at)),
+        tasks: sortTasksByDue(
+          tasks.map((task) => toApiTask(task, nextByTask.get(task._id))),
+        ),
       };
     },
   );
