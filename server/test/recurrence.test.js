@@ -65,6 +65,21 @@ test('calendar projections do not show recurring dates before a task was created
   ]);
 });
 
+test('calendar projections do not apply an edited recurring schedule retroactively', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    scheduleChangedAt: new Date('2026-03-02T10:00:00.000Z'),
+  }, new Date('2026-03-01T00:00:00.000Z'), new Date('2026-03-05T00:00:00.000Z'));
+
+  assert.deepEqual(occurrences.map(({ dueAt }) => dueAt.toISOString()), [
+    '2026-03-03T09:00:00.000Z',
+    '2026-03-04T09:00:00.000Z',
+  ]);
+});
+
 test('monthly recurrence clamps a selected day to the end of shorter months', () => {
   const occurrence = nextOccurrence({
     frequency: 'monthly',
