@@ -18,6 +18,7 @@ import {
   parseHistoryPagination,
   restoreArchivedTask,
   saveTask,
+  sortTasksByDue,
   toApiTask,
   toApiOccurrence,
 } from '../src/tasks.js';
@@ -178,6 +179,20 @@ test('one-time task API responses include the saved date and completion time', (
   assert.equal(task.one_time_completed_at, completedAt);
 });
 
+test('tasks without a due date sort after scheduled tasks', () => {
+  const tasks = [
+    { id: 'completed-once', due_at: null, next_due_at: null },
+    { id: 'later', due_at: '2026-03-02T09:00:00.000Z', next_due_at: null },
+    { id: 'sooner', due_at: '2026-03-01T09:00:00.000Z', next_due_at: null },
+  ];
+
+  assert.deepEqual(sortTasksByDue(tasks).map(({ id }) => id), [
+    'sooner',
+    'later',
+    'completed-once',
+  ]);
+});
+
 test('editing a consumed one-time task without changing its schedule does not reopen it', async () => {
   const task = {
     _id: 'task',
@@ -263,6 +278,63 @@ test('editing a one-time task preserves completion until its schedule changes', 
   assert.equal(savedTasks[1].oneTimeCompletedAt, null);
   assert.equal(savedTasks[1].nextDueAt.toISOString(), '2026-12-01T16:15:00.000Z');
   assert.equal(insertedOccurrences.length, 1);
+});
+
+test('task saves preserve the schedule effective time until the schedule changes', async () => {
+  const scheduleChangedAt = new Date('2026-01-01T00:00:00.000Z');
+  const now = new Date('2026-03-01T00:00:00.000Z');
+  const existing = {
+    _id: 'task',
+    userId: 'user',
+    title: 'Daily task',
+    description: '',
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2026-03-01T09:00:00.000Z'),
+    archived: false,
+    createdAt: scheduleChangedAt,
+    scheduleChangedAt,
+  };
+  const savedTasks = [];
+  const database = {
+    collection(name) {
+      if (name === 'tasks') {
+        return {
+          findOne: async () => existing,
+          replaceOne: async (_filter, replacement) => savedTasks.push(replacement),
+        };
+      }
+      if (name === 'occurrences') {
+        return {
+          findOne: async () => null,
+          find: () => ({ toArray: async () => [] }),
+          updateMany: async () => {},
+        };
+      }
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+  };
+  const options = {
+    database,
+    transaction: (callback) => callback({}),
+    clock: () => now,
+    insert: async () => ({ occurrence: {}, created: true }),
+    insertAdjustment: async () => {},
+  };
+  const input = {
+    title: 'Updated title',
+    description: '',
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+  };
+
+  await saveTask('user', 'task', input, options);
+  await saveTask('user', 'task', { ...input, dueTime: '10:00' }, options);
+
+  assert.equal(savedTasks[0].scheduleChangedAt.toISOString(), '2026-01-01T00:00:00.000Z');
+  assert.equal(savedTasks[1].scheduleChangedAt.toISOString(), '2026-03-01T00:00:00.000Z');
 });
 
 test('saving an edited task schedules the next slot after an early completion', async () => {
