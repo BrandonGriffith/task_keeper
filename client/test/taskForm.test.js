@@ -463,3 +463,20 @@ test('calendar day view shows task actions and disables completion for future an
     assert.doesNotMatch(html, /Snooze 30m/);
   });
 });
+
+test('calendar grids preserve dates in years below 100', async () => {
+  await withAppModule(async ({ CalendarView }) => {
+    const month = new Date(0);
+    month.setFullYear(1, 0, 1);
+    month.setHours(0, 0, 0, 0);
+    const html = renderToStaticMarkup(React.createElement(CalendarView, {
+      month,
+      occurrences: [],
+      onMonthChange: () => {},
+      onGoToToday: () => {},
+    }));
+
+    assert.equal((html.match(/dateTime="0001-01-/g) ?? []).length, 31);
+    assert.equal((html.match(/class="calendar-day calendar-day-outside/g) ?? []).length, 4);
+  });
+});
