@@ -273,6 +273,7 @@ function makeArchitecturePage() {
         'React 19 renders account, task, history, notification, and theme views.',
         'Vite serves the development client and proxies /api to Express.',
         'The API helper includes same-origin cookies and maps network/server failures to friendly messages.',
+        'Task lists search active and archived tasks by title or notes.',
       ],
     },
     {
@@ -363,6 +364,8 @@ function makeDataPage() {
   y += 20;
   const rules = [
     'Daily, weekly, monthly, and yearly schedules use an IANA timezone; local due hour is preserved across daylight-saving changes.',
+    'Calendar projections start when the current schedule takes effect; edits are not projected onto earlier dates.',
+    'One-time tasks stay closed after completion or expiry unless their scheduled date or time changes.',
     'Monthly day 29-31 clamps to the month end when needed and emits a schedule-adjustment notification. Yearly February 29 is rejected.',
     'Missed items expire at midnight after their scheduled local due day. Snoozes add 30 minutes from the later of now or the existing deadline.',
     'History retains the occurrence timezone and title snapshot. Archiving hides a task without deleting its history.',
@@ -377,11 +380,12 @@ function makeApiSchedulerPage() {
     'All routes are under /api. Authentication uses the task_keeper_session cookie; task and notification data is scoped to the signed-in user.');
   y = page.table(margin, y, [98, 210, 218], ['AREA', 'ROUTES', 'KEY BEHAVIOR'], [
     ['Auth', 'POST /auth/register, /auth/login, /auth/logout; GET /auth/me', 'Bcrypt passwords, signed session cookie, and rate-limited sign-in.'],
-    ['Tasks', 'GET/POST /tasks; PATCH/DELETE /tasks/:id', 'List, create, edit, or archive recurring tasks.'],
+    ['Tasks', 'GET/POST /tasks; PATCH/DELETE /tasks/:id', 'List, create, edit, or archive one-time and recurring tasks.'],
+    ['Agenda + Calendar', 'GET /tasks/agenda; GET /tasks/calendar?start_at=...&end_at=...', 'Seven-day agenda and validated calendar projections (up to 43 days).'],
     ['Occurrences', 'POST /tasks/occurrences/:id/complete|snooze', 'Complete only on/after local due day; snooze for 30 minutes.'],
     ['History', 'GET/DELETE /tasks/history[/:id]', 'Cursor-paginated history (offset-compatible); clear or delete entries and linked records.'],
     ['Archive', 'GET /tasks?archived=true; POST /tasks/:id/restore; DELETE /tasks/:id/permanent', 'Restore or permanently remove archived tasks and related data.'],
-    ['Notifications', 'GET/DELETE /notifications; PATCH|DELETE /notifications/:id', 'Page, read, delete, or clear in-app notices and delivery records.'],
+    ['Notifications', 'GET/DELETE /notifications; PATCH /notifications/:id/read; DELETE /notifications/:id', 'Page, read, delete, or clear in-app notices and delivery records.'],
     ['Settings', 'GET/PUT /settings/notifications; POST/DELETE /push-subscriptions', 'Manage preferences and account-owned browser subscriptions.'],
   ], { fontSize: 7.4, leading: 9.2, rowPadding: 5 });
 
