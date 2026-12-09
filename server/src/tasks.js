@@ -416,7 +416,11 @@ export async function firstOccurrenceForTaskEdit(database, task, schedule, now, 
   if (
     schedule.frequency === 'once'
     && sameSchedule
-    && (task.nextDueAt === null || task.nextDueAt === undefined)
+    && (
+      task.nextDueAt === null
+      || task.nextDueAt === undefined
+      || missedOccurrenceExpiresAt(schedule, first.dueAt) <= now
+    )
   ) return null;
 
   const occurrences = database.collection('occurrences');
