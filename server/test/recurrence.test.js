@@ -162,6 +162,19 @@ test('low four-digit years remain intact during one-time and monthly scheduling'
   assert.equal(monthly.dueAt.toISOString(), '0099-02-28T09:00:00.000Z');
 });
 
+test('calendar projection handles month grids that begin in year zero', () => {
+  const occurrences = scheduledOccurrencesBetween({
+    frequency: 'once',
+    dueDate: '0001-01-01',
+    dueTime: '09:00',
+    timezone: 'UTC',
+  }, new Date('0000-12-31T00:00:00.000Z'), new Date('0001-02-05T00:00:00.000Z'));
+
+  assert.deepEqual(occurrences.map(({ dueAt }) => dueAt.toISOString()), [
+    '0001-01-01T09:00:00.000Z',
+  ]);
+});
+
 test('calendar projection and expiry handle dates at the upper supported year boundary', () => {
   const occurrences = scheduledOccurrencesBetween({
     frequency: 'daily',
