@@ -56,6 +56,20 @@ test('calendar range requires a valid positive range of no more than 43 days', (
   }));
 });
 
+test('calendar range accepts native ISO timestamps just beyond year 9999', () => {
+  const range = parseCalendarRange({
+    start_at: '9999-12-01T00:00:00.000Z',
+    end_at: '+010000-01-08T00:00:00.000Z',
+  });
+
+  assert.equal(range.startAt.toISOString(), '9999-12-01T00:00:00.000Z');
+  assert.equal(range.endAt.toISOString(), '+010000-01-08T00:00:00.000Z');
+  assert.throws(() => parseCalendarRange({
+    start_at: '9999-12-01T00:00:00.000Z',
+    end_at: '+010000-02-30T00:00:00.000Z',
+  }));
+});
+
 test('credentials enforce the minimum password length', () => {
   assert.throws(() => parseCredentials({
     email: 'user@example.com',
