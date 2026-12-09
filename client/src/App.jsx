@@ -121,16 +121,23 @@ function formatCalendarTime(instant, timezone) {
   }).format(new Date(instant));
 }
 
+function localCalendarDate(year, monthIndex, day) {
+  const date = new Date(0);
+  date.setFullYear(year, monthIndex, day);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
 function calendarDaysForMonth(month) {
   const year = month.getFullYear();
   const monthIndex = month.getMonth();
-  const firstDay = new Date(year, monthIndex, 1).getDay();
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const firstDay = localCalendarDate(year, monthIndex, 1).getDay();
+  const daysInMonth = localCalendarDate(year, monthIndex + 1, 0).getDate();
   const dayCount = Math.ceil((firstDay + daysInMonth) / 7) * 7;
 
   return Array.from(
     { length: dayCount },
-    (_value, index) => new Date(year, monthIndex, index - firstDay + 1),
+    (_value, index) => localCalendarDate(year, monthIndex, index - firstDay + 1),
   );
 }
 
@@ -139,7 +146,11 @@ function localDateKey(date) {
 }
 
 function localDateString(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function localMonthString(date) {
+  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
 function groupAgendaOccurrences(occurrences) {
@@ -210,6 +221,8 @@ export function CalendarView({
     month: 'long',
     year: 'numeric',
   }).format(month);
+  const firstSupportedMonth = month.getFullYear() === 1 && month.getMonth() === 0;
+  const lastSupportedMonth = month.getFullYear() === 9999 && month.getMonth() === 11;
   const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   function navigateMonth(offset) {
@@ -223,7 +236,8 @@ export function CalendarView({
   }
 
   if (selectedDate) {
-    const selectedDay = new Date(`${selectedDate}T00:00:00`);
+    const [year, month, day] = selectedDate.split('-').map(Number);
+    const selectedDay = localCalendarDate(year, month - 1, day);
     const dayOccurrences = eventsByDay.get(dateKeyInTimezone(selectedDay, timezone)) ?? [];
     return (
       <CalendarDayView
@@ -249,6 +263,7 @@ export function CalendarView({
             type="button"
             className="quiet-button calendar-nav-button"
             aria-label="Previous month"
+            disabled={firstSupportedMonth}
             onClick={() => navigateMonth(-1)}
           >
             ‹
@@ -258,6 +273,7 @@ export function CalendarView({
             type="button"
             className="quiet-button calendar-nav-button"
             aria-label="Next month"
+            disabled={lastSupportedMonth}
             onClick={() => navigateMonth(1)}
           >
             ›
@@ -281,6 +297,7 @@ export function CalendarView({
             const inMonth = day.getMonth() === month.getMonth()
               && day.getFullYear() === month.getFullYear();
             const isToday = dateKeyInTimezone(day, timezone) === todayKey;
+            const isSupportedDate = day.getFullYear() >= 1 && day.getFullYear() <= 9999;
             const dayLabel = formatAgendaDate(day, timezone);
             return (
               <button
@@ -290,6 +307,7 @@ export function CalendarView({
                 aria-label={`View tasks for ${dayLabel}${dayOccurrences.length
                   ? `: ${dayOccurrences.map((occurrence) => occurrence.title).join(', ')}`
                   : ': no tasks'}`}
+                disabled={!isSupportedDate}
                 onClick={() => setSelectedDate(localDateString(day))}
               >
                 <span className="calendar-day-heading">
@@ -1158,10 +1176,10 @@ export default function App() {
   const [calendarMonth, setCalendarMonth] = useState(() => {
     if (restoredView.calendarMonth) {
       const [year, month] = restoredView.calendarMonth.split('-').map(Number);
-      return new Date(year, month - 1, 1);
+      return localCalendarDate(year, month - 1, 1);
     }
     const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
+    return localCalendarDate(now.getFullYear(), now.getMonth(), 1);
   });
   const [calendarSelectedDate, setCalendarSelectedDate] = useState(restoredView.calendarSelectedDate);
   const [calendarOccurrences, setCalendarOccurrences] = useState([]);
@@ -1212,8 +1230,8 @@ export default function App() {
     const first = calendarGrid[0];
     const last = calendarGrid.at(-1);
     return {
-      startAt: new Date(first.getFullYear(), first.getMonth(), first.getDate()),
-      endAt: new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1),
+      startAt: localCalendarDate(first.getFullYear(), first.getMonth(), first.getDate()),
+      endAt: localCalendarDate(last.getFullYear(), last.getMonth(), last.getDate() + 1),
     };
   }, [calendarGrid]);
 
@@ -1606,7 +1624,7 @@ export default function App() {
     saveViewPreference({
       tab,
       agendaSection,
-      calendarMonth: `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`,
+      calendarMonth: localMonthString(calendarMonth),
       calendarSelectedDate,
       showArchived,
     });
@@ -2392,7 +2410,7 @@ export default function App() {
                 onCreateTask={(dueDate) => openNewTask({ frequency: 'once', dueDate })}
                 onMonthChange={(offset) => {
                   setCalendarLoaded(false);
-                  setCalendarMonth((current) => new Date(
+                  setCalendarMonth((current) => localCalendarDate(
                     current.getFullYear(),
                     current.getMonth() + offset,
                     1,
@@ -2401,7 +2419,7 @@ export default function App() {
                 onGoToToday={() => {
                   const now = new Date();
                   setCalendarLoaded(false);
-                  setCalendarMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+                  setCalendarMonth(localCalendarDate(now.getFullYear(), now.getMonth(), 1));
                 }}
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
