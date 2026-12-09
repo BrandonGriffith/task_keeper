@@ -13,43 +13,35 @@ function formatterFor(timeZone) {
         minute: '2-digit',
         second: '2-digit',
         hourCycle: 'h23',
+        era: 'short',
       }),
     );
   }
   return dateFormatterCache.get(timeZone);
 }
 
-export function localDateParts(instant, timeZone) {
+function localDateTimeParts(instant, timeZone) {
+  const parts = formatterFor(timeZone).formatToParts(instant);
   const values = Object.fromEntries(
-    formatterFor(timeZone)
-      .formatToParts(instant)
-      .filter((part) => part.type !== 'literal')
+    parts
+      .filter((part) => part.type !== 'literal' && part.type !== 'era')
       .map((part) => [part.type, Number(part.value)]),
   );
-  return { year: values.year, month: values.month, day: values.day };
+  if (parts.find((part) => part.type === 'era')?.value === 'BC') {
+    values.year = 1 - values.year;
+  }
+  return values;
+}
+
+export function localDateParts(instant, timeZone) {
+  const { year, month, day } = localDateTimeParts(instant, timeZone);
+  return { year, month, day };
 }
 
 export function occurrenceDayHasArrived(dueAt, timeZone, now = new Date()) {
   const dueDate = dateString(localDateParts(new Date(dueAt), timeZone));
   const today = dateString(localDateParts(now, timeZone));
   return dueDate <= today;
-}
-
-function localDateTimeParts(instant, timeZone) {
-  const values = Object.fromEntries(
-    formatterFor(timeZone)
-      .formatToParts(instant)
-      .filter((part) => part.type !== 'literal')
-      .map((part) => [part.type, Number(part.value)]),
-  );
-  return {
-    year: values.year,
-    month: values.month,
-    day: values.day,
-    hour: values.hour,
-    minute: values.minute,
-    second: values.second,
-  };
 }
 
 function dateString({ year, month, day }) {
