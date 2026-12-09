@@ -215,6 +215,44 @@ test('editing a consumed one-time task without changing its schedule does not re
   );
 });
 
+test('editing a one-time task does not reopen its occurrence after the local due day ends', async () => {
+  const task = {
+    _id: 'task',
+    userId: 'user',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+    nextDueAt: new Date('2026-11-30T14:00:00.000Z'),
+  };
+  const openOccurrence = {
+    taskId: task._id,
+    userId: task.userId,
+    status: 'missed',
+    dueAt: task.nextDueAt,
+  };
+  const database = occurrenceDatabase([openOccurrence]);
+  const dueDayEnd = new Date('2026-12-01T05:00:00.000Z');
+
+  const beforeDueDayEnd = await firstOccurrenceForTaskEdit(
+    database,
+    task,
+    task,
+    new Date(dueDayEnd.getTime() - 1),
+    {},
+  );
+  const afterDueDayEnd = await firstOccurrenceForTaskEdit(
+    database,
+    task,
+    task,
+    dueDayEnd,
+    {},
+  );
+
+  assert.equal(beforeDueDayEnd.dueAt.toISOString(), task.nextDueAt.toISOString());
+  assert.equal(afterDueDayEnd, null);
+});
+
 test('editing a one-time task preserves completion until its schedule changes', async () => {
   const completedAt = new Date('2026-11-30T15:50:00.000Z');
   const existing = {
