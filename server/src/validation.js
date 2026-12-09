@@ -10,9 +10,16 @@ const credentialsSchema = loginCredentialsSchema.refine(
   { message: 'Password must not exceed 72 UTF-8 bytes', path: ['password'] },
 );
 
+function isCalendarRangeDateTime(value) {
+  if (z.iso.datetime().safeParse(value).success) return true;
+  if (!/^[+-]\d{6}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
 const calendarRangeSchema = z.object({
-  start_at: z.iso.datetime(),
-  end_at: z.iso.datetime(),
+  start_at: z.string().refine(isCalendarRangeDateTime),
+  end_at: z.string().refine(isCalendarRangeDateTime),
 });
 
 const baseTask = z.object({
