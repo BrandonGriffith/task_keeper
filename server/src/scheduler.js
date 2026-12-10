@@ -596,6 +596,7 @@ export async function sendDelivery(delivery, database = getDatabase()) {
 
   if (delivery.channel === 'email') {
     if (!emailConfigured()) throw new Error('Email SMTP settings are incomplete');
+    if (!await markDeliverySendStarted(delivery, database)) return false;
     await emailTransport().sendMail({
       from: process.env.EMAIL_FROM,
       to: user.email,
@@ -623,6 +624,7 @@ export async function sendDelivery(delivery, database = getDatabase()) {
     url: '/',
     tag: delivery.notificationId,
   });
+  if (!await markDeliverySendStarted(delivery, database)) return false;
   await sendPendingPushSubscriptions({
     subscriptions,
     deliveredSubscriptionIds,
@@ -653,6 +655,21 @@ export async function sendDelivery(delivery, database = getDatabase()) {
   });
 }
 
+async function markDeliverySendStarted(delivery, database) {
+  // This atomic write is the linearization point between cancellation and dispatch.
+  const result = await database.collection('notificationDeliveries').updateOne(
+    {
+      _id: delivery._id,
+      ...(delivery.userId ? { userId: delivery.userId } : {}),
+      status: 'sending',
+      ...(delivery.claimId ? { claimId: delivery.claimId } : {}),
+      sendStartedAt: { $exists: false },
+    },
+    { $set: { sendStartedAt: new Date(), updatedAt: new Date() } },
+  );
+  return result.matchedCount > 0;
+}
+
 function deliveryClaimFilter(delivery) {
   return {
     _id: delivery._id,
@@ -666,13 +683,17 @@ async function recordDeliveryFailure(claimed, collection, error, missingConfigur
   if (!missingConfiguration) {
     console.error(`Notification delivery ${claimed._id} failed: ${message}`);
   }
+  const update = buildDeliveryFailureUpdate({
+    attempts: claimed.attempts,
+    errorMessage: message,
+    missingConfiguration,
+  });
   await collection.updateOne(
     deliveryClaimFilter(claimed),
-    buildDeliveryFailureUpdate({
-      attempts: claimed.attempts,
-      errorMessage: message,
-      missingConfiguration,
-    }),
+    {
+      ...update,
+      $unset: { ...update.$unset, sendStartedAt: '' },
+    },
   );
 }
 
@@ -739,7 +760,7 @@ export async function processDeliveryOutbox({ database = getDatabase(), now = ne
         lastError: 'Delivery stopped after reaching the maximum number of attempts',
         updatedAt: now,
       },
-      $unset: { claimId: '' },
+      $unset: { claimId: '', sendStartedAt: '' },
     },
   );
   const deliveries = await collection.find({
@@ -782,6 +803,7 @@ export async function processDeliveryOutbox({ database = getDatabase(), now = ne
       filter,
       {
         $set: { status: 'sending', claimId: randomUUID(), updatedAt: new Date() },
+        $unset: { sendStartedAt: '' },
         $inc: { attempts: 1 },
       },
       { returnDocument: 'after' },
