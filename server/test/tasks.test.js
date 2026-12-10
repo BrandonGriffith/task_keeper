@@ -6,6 +6,7 @@ import {
   buildHistoryRestoreUpdate,
   buildSnoozeUpdate,
   buildSupersedeOccurrenceUpdate,
+  cancelOccurrenceNotificationDeliveries,
   cancelTaskNotificationDeliveries,
   historyClearFilter,
   historyCursorFilter,
@@ -820,9 +821,46 @@ test('archiving cancels undelivered notifications for the task open occurrences'
     userId: 'user-1',
     notificationId: { $in: ['notification-1'] },
     status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
+    sendStartedAt: { $exists: false },
   });
   assert.equal(calls[2][2].$set.status, 'cancelled');
   assert.deepEqual(calls[2][3], { session });
+});
+
+test('superseding an occurrence cancels only deliveries that have not started sending', async () => {
+  const calls = [];
+  const database = {
+    collection(name) {
+      if (name === 'notifications') {
+        return {
+          find: (filter, options) => {
+            calls.push(['notifications', filter, options]);
+            return { toArray: async () => [{ _id: 'notification-1' }] };
+          },
+        };
+      }
+      return {
+        updateMany: async (...args) => calls.push(['deliveries', ...args]),
+      };
+    },
+  };
+
+  await cancelOccurrenceNotificationDeliveries(
+    database,
+    'user-1',
+    ['occurrence-1'],
+    { id: 'transaction-session' },
+  );
+
+  assert.equal(calls[1][0], 'deliveries');
+  assert.deepEqual(calls[1][1], {
+    userId: 'user-1',
+    notificationId: { $in: ['notification-1'] },
+    status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
+    sendStartedAt: { $exists: false },
+  });
+  assert.equal(calls[1][2].$set.status, 'cancelled');
+  assert.deepEqual(calls[1][3], { session: { id: 'transaction-session' } });
 });
 
 test('history reads and clears exclude entries already deleted from history', () => {
