@@ -11,6 +11,7 @@ import {
   removeCurrentPushSubscription,
   unsubscribeCurrentPushSubscription,
 } from './push.js';
+import { createSessionGuard } from './sessionGuard.js';
 import {
   shouldShowBackgroundPushControls,
   shouldShowBrowserAlertsSetup,
@@ -1255,6 +1256,9 @@ export default function App() {
     notificationCursor.current = null;
     setLoadingOlderHistory(false);
     setLoadingOlderNotifications(false);
+    setSettings(null);
+    setSettingsBusy(false);
+    setSettingsNotice('');
     setUser(nextUser);
   }
 
@@ -1808,17 +1812,20 @@ export default function App() {
   }
 
   async function updatePreferences(next) {
+    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
+    if (!isCurrentSession) return false;
     setSettingsBusy(true);
     setSettingsNotice('');
     try {
       const updated = await saveNotificationPreferences(next);
+      if (!isCurrentSession()) return false;
       setSettings(updated);
       return true;
     } catch (error) {
-      setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(error.message);
       return false;
     } finally {
-      setSettingsBusy(false);
+      if (isCurrentSession()) setSettingsBusy(false);
     }
   }
 
@@ -1861,6 +1868,8 @@ export default function App() {
   }
 
   async function enableBackgroundPush() {
+    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
+    if (!isCurrentSession) return;
     setSettingsBusy(true);
     setSettingsNotice('');
     try {
@@ -1878,25 +1887,31 @@ export default function App() {
         throw new Error('Background push requires HTTPS or localhost.');
       }
       const permission = await Notification.requestPermission();
+      if (!isCurrentSession()) return;
       setBrowserPermission(permission);
       if (permission !== 'granted') {
         throw new Error('Allow notifications in your browser to enable background push.');
       }
 
       const registration = await navigator.serviceWorker.register('/sw.js');
+      if (!isCurrentSession()) return;
       await navigator.serviceWorker.ready;
+      if (!isCurrentSession()) return;
       setBrowserAlertsReady(true);
       let subscription = await registration.pushManager.getSubscription();
+      if (!isCurrentSession()) return;
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: applicationServerKeyFromBase64Url(settings.publicKey),
         });
+        if (!isCurrentSession()) return;
       }
       await api('/push-subscriptions', {
         method: 'POST',
         body: JSON.stringify(subscription.toJSON()),
       });
+      if (!isCurrentSession()) return;
       setBackgroundPushReady(true);
 
       const updatedSettings = settings.preferences.system_enabled
@@ -1905,16 +1920,19 @@ export default function App() {
           ...settings.preferences,
           systemEnabled: true,
         });
+      if (!isCurrentSession()) return;
       setSettings(updatedSettings);
       setSettingsNotice('Background push is set up for this browser.');
     } catch (error) {
-      setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(error.message);
     } finally {
-      setSettingsBusy(false);
+      if (isCurrentSession()) setSettingsBusy(false);
     }
   }
 
   async function disableBackgroundPush() {
+    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
+    if (!isCurrentSession) return;
     setSettingsBusy(true);
     setSettingsNotice('');
     try {
@@ -1925,12 +1943,13 @@ export default function App() {
           body: JSON.stringify({ endpoint }),
         }),
       );
+      if (!isCurrentSession()) return;
       setBackgroundPushReady(false);
       setSettingsNotice('Background push was removed from this browser.');
     } catch (error) {
-      setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(error.message);
     } finally {
-      setSettingsBusy(false);
+      if (isCurrentSession()) setSettingsBusy(false);
     }
   }
 
