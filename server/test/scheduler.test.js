@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import nodemailer from 'nodemailer';
+import { cancelOccurrenceNotificationDeliveries } from '../src/tasks.js';
 import {
   advanceExpiredTask,
   buildReminderNotification,
@@ -609,6 +611,121 @@ test('a delivery disabled by the user preference is marked cancelled', async () 
   assert.equal(updates[0][1].$set.status, 'cancelled');
 });
 
+test('a delivery cancelled after eligibility is checked does not reach the email provider', async () => {
+  const occurrence = {
+    _id: 'occurrence-1',
+    taskId: 'task-1',
+    userId: 'user-1',
+    status: 'missed',
+    dueAt: new Date(),
+  };
+  const delivery = {
+    _id: 'delivery-1',
+    notificationId: 'notification-1',
+    userId: 'user-1',
+    claimId: 'claim-1',
+    status: 'sending',
+    channel: 'email',
+  };
+  const notification = {
+    _id: 'notification-1',
+    sourceOccurrenceId: occurrence._id,
+    title: 'Reminder',
+    body: 'Task due',
+  };
+  let providerCalls = 0;
+  const oldCreateTransport = nodemailer.createTransport;
+  const emailEnv = ['EMAIL_SMTP_HOST', 'EMAIL_SMTP_PORT', 'EMAIL_SMTP_USER', 'EMAIL_SMTP_PASSWORD', 'EMAIL_FROM'];
+  const previousEnv = Object.fromEntries(emailEnv.map((name) => [name, process.env[name]]));
+  for (const [name, value] of Object.entries({
+    EMAIL_SMTP_HOST: 'smtp.example.test',
+    EMAIL_SMTP_PORT: '25',
+    EMAIL_SMTP_USER: '',
+    EMAIL_SMTP_PASSWORD: '',
+    EMAIL_FROM: 'tasks@example.test',
+  })) process.env[name] = value;
+  nodemailer.createTransport = () => ({
+    sendMail: async () => { providerCalls += 1; },
+  });
+  const database = {
+    collection(name) {
+      if (name === 'occurrences') return { findOne: async () => occurrence };
+      if (name === 'tasks') {
+        return {
+          findOne: async () => ({
+            _id: 'task-1',
+            frequency: 'daily',
+            timezone: 'UTC',
+            dueTime: '09:00',
+          }),
+        };
+      }
+      if (name === 'users') {
+        return {
+          findOne: async () => {
+            occurrence.supersededAt = new Date();
+            await cancelOccurrenceNotificationDeliveries(
+              database,
+              'user-1',
+              [occurrence._id],
+            );
+            return { _id: 'user-1' };
+          },
+        };
+      }
+      if (name === 'notifications') {
+        return {
+          find: (filter) => ({
+            toArray: async () => (
+              filter.$or.some((clause) => (
+                clause.occurrenceId?.$in.includes(occurrence._id)
+                || clause.sourceOccurrenceId?.$in.includes(occurrence._id)
+              )) ? [notification] : []
+            ),
+          }),
+        };
+      }
+      if (name === 'notificationDeliveries') {
+        return {
+          updateMany: async (filter, update) => {
+            assert.deepEqual(filter.sendStartedAt, { $exists: false });
+            if (delivery.status === 'sending' && !delivery.sendStartedAt) {
+              delivery.status = update.$set.status;
+            }
+            return { matchedCount: 1 };
+          },
+          updateOne: async (filter, update) => {
+            assert.deepEqual(filter, {
+              _id: delivery._id,
+              userId: delivery.userId,
+              status: 'sending',
+              claimId: delivery.claimId,
+              sendStartedAt: { $exists: false },
+            });
+            if (delivery.status !== filter.status) return { matchedCount: 0 };
+            Object.assign(delivery, update.$set);
+            return { matchedCount: 1 };
+          },
+        };
+      }
+      assert.fail(`Unexpected collection: ${name}`);
+    },
+  };
+
+  try {
+    const sent = await sendDelivery({ ...delivery, notification }, database);
+    assert.equal(sent, false);
+    assert.equal(providerCalls, 0);
+    assert.equal(delivery.sendStartedAt, undefined);
+  } finally {
+    nodemailer.createTransport = oldCreateTransport;
+    for (const name of emailEnv) {
+      if (previousEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = previousEnv[name];
+    }
+  }
+});
+
 test('delivery completion only updates the claim that performed the send', async () => {
   const updates = [];
   await processClaimedDelivery({
@@ -657,7 +774,7 @@ test('stale deliveries at the attempt limit fail without another send', async ()
     updatedAt: { $lt: new Date(now.getTime() - 5 * 60_000) },
   });
   assert.equal(updates[0][1].$set.status, 'failed');
-  assert.deepEqual(updates[0][1].$unset, { claimId: '' });
+  assert.deepEqual(updates[0][1].$unset, { claimId: '', sendStartedAt: '' });
 });
 
 test('slow delivery does not block scheduling and shutdown waits for delivery', async () => {
