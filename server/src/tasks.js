@@ -137,8 +137,8 @@ export async function activeTaskForOccurrence(database, occurrence, userId, now,
   return task;
 }
 
-async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
-  if (!occurrenceIds.length) return;
+async function linkedOccurrenceNotificationIds(database, userId, occurrenceIds, session) {
+  if (!occurrenceIds.length) return [];
 
   const filter = {
     userId,
@@ -150,16 +150,53 @@ async function deleteOccurrenceNotifications(database, userId, occurrenceIds, se
   const notifications = database.collection('notifications');
   const linked = await notifications.find(filter, {
     projection: { _id: 1 },
-    session,
+    ...(session ? { session } : {}),
   }).toArray();
-  const notificationIds = linked.map((notification) => notification._id);
+  return linked.map((notification) => notification._id);
+}
+
+async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
+  const notificationIds = await linkedOccurrenceNotificationIds(
+    database,
+    userId,
+    occurrenceIds,
+    session,
+  );
   if (!notificationIds.length) return;
 
+  const notifications = database.collection('notifications');
   await database.collection('notificationDeliveries').deleteMany(
     { userId, notificationId: { $in: notificationIds } },
     { session },
   );
   await notifications.deleteMany({ _id: { $in: notificationIds }, userId }, { session });
+}
+
+export async function cancelOccurrenceNotificationDeliveries(
+  database,
+  userId,
+  occurrenceIds,
+  session,
+) {
+  if (!occurrenceIds.length) return;
+  const notificationIds = await linkedOccurrenceNotificationIds(
+    database,
+    userId,
+    occurrenceIds,
+    session,
+  );
+  if (!notificationIds.length) return;
+
+  await database.collection('notificationDeliveries').updateMany(
+    {
+      userId,
+      notificationId: { $in: notificationIds },
+      status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
+      sendStartedAt: { $exists: false },
+    },
+    { $set: { status: 'cancelled', updatedAt: new Date() } },
+    session ? { session } : {},
+  );
 }
 
 export function historyClearFilter(userId) {
@@ -220,7 +257,6 @@ export function historyDeletionPlan(occurrences) {
 }
 
 export async function cancelTaskNotificationDeliveries(database, userId, taskId, session) {
-  const sessionOption = session ? { session } : {};
   const occurrences = await database.collection('occurrences').find(
     {
       taskId,
@@ -228,33 +264,10 @@ export async function cancelTaskNotificationDeliveries(database, userId, taskId,
       status: { $in: ['pending', 'missed'] },
       supersededAt: { $exists: false },
     },
-    { projection: { _id: 1 }, ...sessionOption },
+    { projection: { _id: 1 }, ...(session ? { session } : {}) },
   ).toArray();
   const occurrenceIds = occurrences.map((occurrence) => occurrence._id);
-  if (!occurrenceIds.length) return;
-
-  const notifications = await database.collection('notifications').find(
-    {
-      userId,
-      $or: [
-        { occurrenceId: { $in: occurrenceIds } },
-        { sourceOccurrenceId: { $in: occurrenceIds } },
-      ],
-    },
-    { projection: { _id: 1 }, ...sessionOption },
-  ).toArray();
-  const notificationIds = notifications.map((notification) => notification._id);
-  if (!notificationIds.length) return;
-
-  await database.collection('notificationDeliveries').updateMany(
-    {
-      userId,
-      notificationId: { $in: notificationIds },
-      status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
-    },
-    { $set: { status: 'cancelled', updatedAt: new Date() } },
-    sessionOption,
-  );
+  await cancelOccurrenceNotificationDeliveries(database, userId, occurrenceIds, session);
 }
 
 export function buildHistoryRestoreUpdate() {
@@ -515,17 +528,28 @@ export async function saveTask(userId, taskId, input, {
           occurrence, occurrence.timezone ?? existing.timezone, now,
         ))
         .map((occurrence) => occurrence._id);
+      const supersedeFilter = {
+        taskId,
+        userId,
+        ...(preservedIds.length ? { _id: { $nin: preservedIds } } : {}),
+        dueAt: { $lte: now },
+        status: { $in: ['pending', 'missed'] },
+        supersededAt: { $exists: false },
+      };
+      const superseded = await occurrences.find(
+        supersedeFilter,
+        { projection: { _id: 1 }, session },
+      ).toArray();
       await occurrences.updateMany(
-        {
-          taskId,
-          userId,
-          ...(preservedIds.length ? { _id: { $nin: preservedIds } } : {}),
-          dueAt: { $lte: now },
-          status: { $in: ['pending', 'missed'] },
-          supersededAt: { $exists: false },
-        },
+        supersedeFilter,
         buildSupersedeOccurrenceUpdate(now),
         { session },
+      );
+      await cancelOccurrenceNotificationDeliveries(
+        database,
+        userId,
+        superseded.map((occurrence) => occurrence._id),
+        session,
       );
       if (preservedIds.length) {
         await occurrences.updateMany(
