@@ -30,6 +30,7 @@ import { CalendarView, CalendarDayView } from './components/CalendarView.jsx';
 import { TaskCard } from './components/TaskCard.jsx';
 import { TaskForm } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
+import { BrandMark } from './components/BrandMark.jsx';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
@@ -383,7 +384,7 @@ export default function App() {
   }
 
   if (!authChecked) {
-    return <main className="loading-screen"><div className="brand-mark">t</div><p>Getting things ready…</p></main>;
+    return <main className="loading-screen"><BrandMark /><p>Getting things ready…</p></main>;
   }
   if (!user) {
     return (
@@ -416,7 +417,7 @@ export default function App() {
             setTab('tasks');
           }}
         >
-          <span className="brand-mark small-mark">t</span>
+          <BrandMark small />
           <span>task_keeper</span>
         </a>
         <p className="sidebar-caption">YOUR SPACE</p>

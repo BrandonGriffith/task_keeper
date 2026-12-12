@@ -184,16 +184,10 @@ h3,
 }
 
 .brand-mark {
-  display: grid;
+  display: block;
   width: 48px;
   height: 48px;
-  place-items: center;
-  border-radius: 16px;
-  color: var(--on-accent);
-  background: var(--green);
-  font-family: 'Segoe UI', sans-serif;
-  font-size: 1.7rem;
-  font-weight: 800;
+  object-fit: contain;
 }
 
 .auth-shell {
@@ -389,8 +383,6 @@ h3,
 .small-mark {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
-  font-size: 1.15rem;
 }
 
 .sidebar-caption {
@@ -1747,7 +1739,6 @@ h3,
 }
 
 :root[data-theme='dark'] .primary-button,
-:root[data-theme='dark'] .brand-mark,
 :root[data-theme='dark'] .count-badge,
 :root[data-theme='dark'] .toast {
   color: var(--toast-ink);
@@ -1773,7 +1764,6 @@ h3,
   color: var(--accent-blue);
 }
 
-:root[data-theme='dark'] .brand-mark,
 :root[data-theme='dark'] .count-badge {
   color: var(--paper);
   background: var(--accent-teal);
