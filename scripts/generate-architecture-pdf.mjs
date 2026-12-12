@@ -486,16 +486,19 @@ function makeDependenciesPage() {
 function makeOperationsPage(updatedDate) {
   const page = new Page({ number: 6 });
   let y = page.title('Configuration, security & operations',
-    'Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets in the private environment and use loopback binding for local-only development.');
+    'Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets private, require HTTPS in production, and use loopback binding for local-only development.');
   y = page.table(margin, y, [145, 130, 251], ['SETTING', 'DEFAULT', 'PURPOSE'], [
     ['MONGODB_URI', 'required', 'MongoDB connection string; keep credentials private.'],
-    ['JWT_SECRET', 'required (32+ chars)', 'At least 128 estimated entropy bits; use a random key.'],
+    ['JWT_SECRET', 'required (32+ chars)', 'At least 128 estimated bits; generate with openssl rand -base64 48.'],
     ['MONGODB_DATABASE', 'URI name / task_keeper', 'Database selected by the API.'],
     ['DB_POOL_MAX', '10', 'MongoDB maximum connection-pool size.'],
     ['PORT', '3001', 'API listen port.'],
     ['HOST', 'all interfaces', 'Optional bind address for API and Vite. Use 127.0.0.1 for loopback only.'],
     ['REDIS_URL', 'redis://localhost:6379', 'Optional shared auth limits and short-lived response cache.'],
     ['ENV_FILE', 'project .env', 'Optional path to the private server environment file.'],
+    ['NODE_ENV', 'unset', 'production enables Secure cookies and rejects untrusted HTTP requests.'],
+    ['TRUST_PROXY', 'unset', 'Set the trusted proxy IP/CIDR so Express can verify forwarded HTTPS.'],
+    ['EMAIL_SMTP_SECURE', 'false (STARTTLS)', 'true uses implicit TLS; otherwise STARTTLS is required.'],
   ], { fontSize: 7.9, leading: 9.8, rowPadding: 5 });
 
   y += 17;
@@ -514,7 +517,9 @@ function makeOperationsPage(updatedDate) {
   page.section(margin, y, 'Security boundaries');
   y += 20;
   const security = [
-    'HTTP-only, SameSite=Lax, Secure-in-production cookie; production requests require HTTPS from a trusted proxy.',
+    'Production: terminate TLS at the trusted proxy, redirect HTTP to HTTPS, set TRUST_PROXY, and keep the app listener private.',
+    'Production requests must be HTTPS as seen by Express; session cookies are HTTP-only, SameSite=Lax, and Secure.',
+    'SMTP uses implicit TLS or requires STARTTLS; uncertain email send outcomes are cancelled to avoid duplicate messages.',
     'Zod input validation and user-ID-scoped database operations protect application routes.',
     'Push subscription endpoints are restricted to supported secure providers and owned by one account.',
     'Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks otherwise.',
