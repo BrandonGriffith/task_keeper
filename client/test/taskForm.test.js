@@ -22,7 +22,7 @@ async function withAppModule(run) {
         return null;
       },
       transform(code, id) {
-        if (!id.endsWith('/src/App.jsx') && !id.endsWith('/src/components/TaskForm.jsx')) return null;
+        if (!id.endsWith('/src/App.jsx') && !id.includes('/src/components/')) return null;
         return code.replace("from 'react';", "from 'virtual:task-form-react-test';");
       },
       load(id) {
