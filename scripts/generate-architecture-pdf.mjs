@@ -468,7 +468,7 @@ function makeDependenciesPage() {
   page.section(margin, y, 'Platform and requirements');
   y += 20;
   const requirements = [
-    ['Runtime', 'Node.js 20.19+ and npm. MongoDB driver 7 requires Node.js 20.19 or newer.'],
+    ['Runtime', 'Node.js 22.12+ and npm. Vite 8 and concurrently 10 require Node.js 22.12 or newer.'],
     ['Database', 'MongoDB Atlas or another replica set; multi-document transactions are required.'],
     ['Browser APIs', 'Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.'],
     ['Optional services', 'Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.'],
