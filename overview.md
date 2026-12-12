@@ -112,6 +112,8 @@ The root package uses npm workspaces to coordinate the client and server:
 .
 ├── client/
 │   ├── public/
+│   │   ├── apple-touch-icon.png
+│   │   ├── favicon.ico, favicon-16x16.png, favicon-32x32.png
 │   │   ├── icon.svg
 │   │   ├── sw.js
 │   │   └── theme-init.js
