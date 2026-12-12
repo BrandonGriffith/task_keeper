@@ -618,11 +618,13 @@ export async function expireMissedOccurrences(changedUserIds, {
   expiryRecheckCursor = batch.recheckCursor;
 }
 
-function emailTransport() {
+export function emailTransport() {
+  const secure = process.env.EMAIL_SMTP_SECURE === 'true';
   return nodemailer.createTransport({
     host: process.env.EMAIL_SMTP_HOST,
     port: Number(process.env.EMAIL_SMTP_PORT),
-    secure: process.env.EMAIL_SMTP_SECURE === 'true',
+    secure,
+    requireTLS: !secure,
     auth: process.env.EMAIL_SMTP_USER
       ? { user: process.env.EMAIL_SMTP_USER, pass: process.env.EMAIL_SMTP_PASSWORD }
       : undefined,
@@ -668,15 +670,22 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       return false;
     }
     if (!await markDeliverySendStarted(delivery, database)) return false;
-    // At-least-once: if the process dies or the send times out after the SMTP server
-    // accepted the message, a retry can duplicate it. A stale claim that had already
-    // started sending is never resent (see the check above).
-    await withTimeout(emailTransport().sendMail({
-      from: process.env.EMAIL_FROM,
-      to: user.email,
-      subject: delivery.title,
-      text: delivery.body,
-    }), sendTimeoutMs, 'Email send');
+    try {
+      await withTimeout(emailTransport().sendMail({
+        from: process.env.EMAIL_FROM,
+        to: user.email,
+        subject: delivery.title,
+        text: delivery.body,
+      }), sendTimeoutMs, 'Email send');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'SMTP send failed';
+      console.error(
+        `Email delivery ${delivery._id} has an uncertain send outcome; not retrying to avoid a duplicate: ${message}`,
+      );
+      throw new PermanentDeliveryError(
+        'Email send outcome is uncertain; delivery was cancelled to prevent a duplicate',
+      );
+    }
     return;
   }
 
