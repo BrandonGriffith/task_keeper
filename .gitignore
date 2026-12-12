@@ -3,6 +3,7 @@ client/dist/
 /build/
 .env
 .env.*
+!.env.example
 npm-debug.log*
 
 # Blender icon virtualenv
