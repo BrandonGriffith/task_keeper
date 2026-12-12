@@ -53,7 +53,9 @@ Each style folder contains:
 
 `favicons/preview.png` shows all four styles side by side. Renders are cropped to the icon's bounding box first, so the tile fills the frame.
 
-To use a style, copy its files into `client/public/` and link them from `client/index.html`:
+The app currently uses the **metal** set: `client/public/` holds its `favicon.ico`, 16 and 32 px PNGs, and `apple-touch-icon.png`, linked from `client/index.html`. The flat `client/public/icon.svg` is kept because `client/public/sw.js` uses it for push notification icons. The manifest icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`) are not used yet.
+
+To use a different style, copy its files into `client/public/` and link them from `client/index.html`:
 
 ```html
 <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -62,7 +64,7 @@ To use a style, copy its files into `client/public/` and link them from `client/
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 ```
 
-At 16 px the 3D detail disappears and only the "t" and tile color remain, so the flat `client/public/icon.svg` is still a good choice for the tab icon (`<link rel="icon" type="image/svg+xml" href="/icon.svg" />`). Use the 3D PNGs where size allows, such as the home-screen and manifest icons.
+At 16 px the 3D detail disappears and only the "t" and tile color remain. If a tab icon ever looks too muddy, the flat `client/public/icon.svg` can be linked again with `<link rel="icon" type="image/svg+xml" href="/icon.svg" />`.
 
 ## Conventions
 
