@@ -26,7 +26,7 @@ The application is written in JavaScript and Node.js. It consists of a React bro
 - Node.js 20.19 or newer and npm.
 - A MongoDB replica set, either MongoDB Atlas or a local replica-set deployment. The application uses multi-document transactions.
 - Redis is optional; when available it shares authentication rate limits across API instances and caches per-user task lists, history, notifications, and notification settings for up to 10 seconds.
-- React 19 and Vite 6 for the browser client.
+- React 19 and Vite 8 for the browser client.
 - Express 5 for the API.
 - MongoDB Node.js driver 7 for persistence.
 
@@ -346,20 +346,20 @@ The root `package-lock.json` captures exact resolutions. Versions below are the 
 | --- | --- | ---: | --- |
 | `client` | `react` | 19.3.1 | Browser UI and component state |
 | `client` | `react-dom` | 19.3.1 | Mounts React into the browser DOM |
-| `client` | `vite` | 6.4.5 | Development server and production bundler |
-| `client` | `@vitejs/plugin-react` | 4.7.0 | React support in Vite |
+| `client` | `vite` | 8.4.2 | Development server and production bundler |
+| `client` | `@vitejs/plugin-react` | 6.3.1 | React support in Vite |
 | `server` | `express` | 5.3.0 | HTTP server and API routing |
-| `server` | `mongodb` | 7.7.0 | MongoDB client and connection pool |
+| `server` | `mongodb` | 7.10.0 | MongoDB client and connection pool |
 | `server` | `bcryptjs` | 3.0.3 | Password hashing and verification |
 | `server` | `jsonwebtoken` | 9.0.3 | Session JWT signing and verification |
 | `server` | `cookie-parser` | 1.4.7 | Reads the session cookie |
-| `server` | `express-rate-limit` | 7.5.1 | Limits account registration and login rates |
-| `server` | `redis` | 6.3.1 | Optional Redis client for shared rate limits and short-lived API read caching |
-| `server` | `rate-limit-redis` | 4.3.1 | Redis store for authentication rate limits |
+| `server` | `express-rate-limit` | 8.7.6 | Limits account registration and login rates |
+| `server` | `redis` | 6.4.0 | Optional Redis client for shared rate limits and short-lived API read caching |
+| `server` | `rate-limit-redis` | 6.0.2 | Redis store for authentication rate limits |
 | `server` | `zod` | 4.6.7 | API input validation |
-| `server` | `dotenv` | 16.6.1 | Loads local environment variables |
-| `server` | `nodemailer` | 10.2.1 | SMTP email delivery |
-| `server` | `web-push` | 3.6.7 | VAPID browser push delivery |
+| `server` | `dotenv` | 18.0.10 | Loads local environment variables |
+| `server` | `nodemailer` | 10.6.6 | SMTP email delivery |
+| `server` | `web-push` | 4.0.0 | VAPID browser push delivery |
 
 ### Development dependencies
 
