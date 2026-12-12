@@ -6,6 +6,7 @@ import {
   advanceExpiredTask,
   buildReminderNotification,
   createUpcomingOccurrences,
+  emailTransport,
   ensureNextOpenOccurrence,
   expireMissedOccurrences,
   loadReminderCandidates,
@@ -56,6 +57,32 @@ test('reminders remain unread when in-app notifications are enabled', () => {
   );
 
   assert.equal(notification.readAt, null);
+});
+
+test('SMTP transport requires STARTTLS unless implicit TLS is configured', () => {
+  const originalCreateTransport = nodemailer.createTransport;
+  const originalSecure = process.env.EMAIL_SMTP_SECURE;
+  const options = [];
+  nodemailer.createTransport = (transportOptions) => {
+    options.push(transportOptions);
+    return transportOptions;
+  };
+
+  try {
+    delete process.env.EMAIL_SMTP_SECURE;
+    emailTransport();
+    assert.equal(options.at(-1).secure, false);
+    assert.equal(options.at(-1).requireTLS, true);
+
+    process.env.EMAIL_SMTP_SECURE = 'true';
+    emailTransport();
+    assert.equal(options.at(-1).secure, true);
+    assert.equal(options.at(-1).requireTLS, false);
+  } finally {
+    nodemailer.createTransport = originalCreateTransport;
+    if (originalSecure === undefined) delete process.env.EMAIL_SMTP_SECURE;
+    else process.env.EMAIL_SMTP_SECURE = originalSecure;
+  }
 });
 
 test('missed occurrences cannot receive reminders after their local due day expires', () => {
@@ -645,7 +672,14 @@ test('a delivery cancelled after eligibility is checked does not reach the email
   };
   let providerCalls = 0;
   const oldCreateTransport = nodemailer.createTransport;
-  const emailEnv = ['EMAIL_SMTP_HOST', 'EMAIL_SMTP_PORT', 'EMAIL_SMTP_USER', 'EMAIL_SMTP_PASSWORD', 'EMAIL_FROM'];
+  const emailEnv = [
+    'EMAIL_SMTP_HOST',
+    'EMAIL_SMTP_PORT',
+    'EMAIL_SMTP_SECURE',
+    'EMAIL_SMTP_USER',
+    'EMAIL_SMTP_PASSWORD',
+    'EMAIL_FROM',
+  ];
   const previousEnv = Object.fromEntries(emailEnv.map((name) => [name, process.env[name]]));
   for (const [name, value] of Object.entries({
     EMAIL_SMTP_HOST: 'smtp.example.test',
@@ -732,6 +766,93 @@ test('a delivery cancelled after eligibility is checked does not reach the email
     for (const name of emailEnv) {
       if (previousEnv[name] === undefined) delete process.env[name];
       else process.env[name] = previousEnv[name];
+    }
+  }
+});
+
+test('an uncertain SMTP send failure is cancelled instead of retried', async () => {
+  const oldCreateTransport = nodemailer.createTransport;
+  const originalError = console.error;
+  const emailEnv = [
+    'EMAIL_SMTP_HOST',
+    'EMAIL_SMTP_PORT',
+    'EMAIL_SMTP_SECURE',
+    'EMAIL_SMTP_USER',
+    'EMAIL_SMTP_PASSWORD',
+    'EMAIL_FROM',
+  ];
+  const previousEnv = Object.fromEntries(emailEnv.map((name) => [name, process.env[name]]));
+  for (const [name, value] of Object.entries({
+    EMAIL_SMTP_HOST: 'smtp.example.test',
+    EMAIL_SMTP_PORT: '587',
+    EMAIL_SMTP_USER: '',
+    EMAIL_SMTP_PASSWORD: '',
+    EMAIL_FROM: 'tasks@example.test',
+  })) process.env[name] = value;
+
+  let sendAttempts = 0;
+  const deliveryUpdates = [];
+  nodemailer.createTransport = () => ({
+    sendMail: async () => {
+      sendAttempts += 1;
+      throw new Error('SMTP response timed out after remote acceptance');
+    },
+  });
+  console.error = () => {};
+
+  const database = {
+    collection(name) {
+      if (name === 'notifications') {
+        return {
+          findOne: async () => ({
+            _id: 'notification-1',
+            title: 'Reminder',
+            body: 'Task due',
+          }),
+        };
+      }
+      if (name === 'users') {
+        return {
+          findOne: async () => ({ _id: 'user-1', email: 'user@example.test' }),
+        };
+      }
+      if (name === 'notificationDeliveries') {
+        return {
+          updateOne: async () => ({ matchedCount: 1 }),
+        };
+      }
+      assert.fail(`Unexpected collection: ${name}`);
+    },
+  };
+  const claimed = {
+    _id: 'delivery-1',
+    notificationId: 'notification-1',
+    userId: 'user-1',
+    claimId: 'claim-1',
+    status: 'sending',
+    attempts: 1,
+    channel: 'email',
+  };
+
+  try {
+    await processClaimedDelivery(claimed, {
+      database,
+      collection: {
+        updateOne: async (...args) => deliveryUpdates.push(args),
+      },
+      send: (delivery) => sendDelivery(delivery, database),
+    });
+
+    assert.equal(sendAttempts, 1, JSON.stringify(deliveryUpdates));
+    assert.equal(deliveryUpdates.length, 1);
+    assert.equal(deliveryUpdates[0][1].$set.status, 'cancelled');
+    assert.match(deliveryUpdates[0][1].$set.lastError, /outcome is uncertain/);
+  } finally {
+    nodemailer.createTransport = oldCreateTransport;
+    console.error = originalError;
+    for (const [name, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
     }
   }
 });
