@@ -128,8 +128,8 @@ The repository-shared [task_keeper control skill](./.github/skills/task-keeper-c
 
 ## Features
 
-- User registration and login with bcrypt password hashes, signed HTTP-only JWT cookies, rate-limited authentication endpoints, and Origin checks on unsafe requests. New passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's input limit. Sign-in also accepts legacy passwords up to 128 characters; bcrypt only verifies their first 72 UTF-8 bytes.
-- Optional Redis-backed shared rate limits for registration and login across API instances, plus a short-lived per-user cache for task lists, history, notifications, and notification settings. Cached responses expire after 10 seconds and are invalidated after relevant writes; without Redis, API reads go directly to MongoDB and rate limits remain in process memory.
+- User registration and login with bcrypt password hashes, signed HTTP-only JWT cookies, rate-limited authentication endpoints (per client IP, plus a per-account limit of 10 failed sign-ins per 15 minutes), HS256-pinned sessions, and Origin checks on unsafe requests. New passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's input limit. Sign-in also accepts legacy passwords up to 128 characters; bcrypt only verifies their first 72 UTF-8 bytes.
+- Hardened response headers (strict CSP, COOP/CORP, `Cache-Control: no-store` on `/api`, HSTS in production). Push registration is capped at 20 browsers per account with validated keys and credential-free endpoints. Optional Redis-backed shared rate limits for registration and login across API instances, plus a short-lived per-user cache for task lists, history, notifications, and notification settings. Cached responses expire after 10 seconds and are invalidated after relevant writes; without Redis, API reads go directly to MongoDB and rate limits remain in process memory.
 - Per-user tasks with title, notes, local due time, and IANA timezone; one-time tasks include a selected local calendar date and do not repeat. Search active and archived tasks by title or notes. An expired or completed one-time task stays closed when edited without a schedule change. Completed one-time tasks remain marked **Completed** on their task card even if their history entry is deleted; changing the schedule clears that state and creates a new occurrence.
 - One-time and recurring daily, weekly, monthly, and yearly schedules.
 - Timezone-aware scheduling that retains the local due hour across daylight-saving time changes; nonexistent local times shift forward by the clock gap (for example, 02:30 becomes 03:30), including when a timezone skips a calendar date. Repeated local times use their first occurrence.
@@ -164,11 +164,11 @@ General:
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection-pool size. |
 | `PORT` | `3001` | API listen port. |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine. |
-| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges for client IP detection; an empty value disables trust. Only trust proxies that overwrite forwarded headers. |
+| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges for client IP detection; an empty value disables trust. Only trust proxies that overwrite forwarded headers. Never use `true`: it trusts every forwarded header, so clients can spoof their IP and bypass rate limits (the server warns at startup). Use a hop count such as `1` or your proxy's address range. |
 | `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute. Health checks are limited separately to 60 per minute per IP. |
-| `NODE_ENV` | unset | Set to `production` to enable secure-only session cookies. |
+| `NODE_ENV` | unset | Set to `production` to enable secure-only session cookies and the `Strict-Transport-Security` header. The server warns at startup if it serves the built frontend without it. Terminate HTTPS at your reverse proxy. |
 | `ENV_FILE` | project `.env` | Optional path to the environment file. |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching. Set a different URL for hosted Redis, or leave it empty to disable Redis. If Redis is unavailable, the API uses its local fallbacks. |
+| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching. Set a different URL for hosted Redis (use an authenticated `rediss://` URL, keep port 6379 off public networks, and never publish it from `compose.redis.yml`), or leave it empty to disable Redis. If Redis is unavailable, the API uses its local fallbacks. |
 
 Optional email settings: `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_SECURE`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASSWORD`, and `EMAIL_FROM`.
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpError } from '../src/errors.js';
 import {
-  isTrustedPushEndpoint, loadNotificationPage, parseNotificationQuery,
+  isTrustedPushEndpoint, loadNotificationPage, maxPushSubscriptionsPerUser, parseNotificationQuery,
   reserveNotificationSequence, upsertPushSubscription,
 } from '../src/notifications.js';
 
@@ -14,6 +14,8 @@ const subscription = {
 test('push subscription registration scopes updates to the current account', async () => {
   let update;
   const collection = {
+    async findOne() { return null; },
+    async countDocuments() { return 0; },
     async updateOne(...args) {
       update = args;
     },
@@ -35,11 +37,12 @@ test('push subscription registration scopes updates to the current account', asy
 
 test('push subscription registration reports endpoints owned by another account as a conflict', async () => {
   const collection = {
+    async countDocuments() { return 0; },
     async updateOne() {
       throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
     },
-    async findOne() {
-      return { userId: 'user-1' };
+    async findOne(filter) {
+      return filter.userId ? null : { userId: 'user-1' };
     },
   };
 
@@ -54,7 +57,9 @@ test('push subscription registration treats a concurrent insert by the same acco
     async updateOne() {
       throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
     },
+    async countDocuments() { return 0; },
     async findOne(filter) {
+      if (filter.userId) return null;
       assert.deepEqual(filter, { endpoint: subscription.endpoint });
       return { userId: 'user-2' };
     },
@@ -68,6 +73,32 @@ test('push subscription endpoints must use an allowed secure notification host',
   assert.equal(isTrustedPushEndpoint('http://fcm.googleapis.com/fcm/send/token'), false);
   assert.equal(isTrustedPushEndpoint('https://fcm.googleapis.com.attacker.example/token'), false);
   assert.equal(isTrustedPushEndpoint('https://127.0.0.1/token'), false);
+});
+
+test('push subscription endpoints reject embedded credentials and fragments', () => {
+  assert.equal(isTrustedPushEndpoint('https://user:pass@fcm.googleapis.com/fcm/send/token'), false);
+  assert.equal(isTrustedPushEndpoint('https://fcm.googleapis.com/fcm/send/token#frag'), false);
+});
+
+test('push subscription registration enforces a per-account cap but allows refreshing an existing one', async () => {
+  const full = {
+    async findOne() { return null; },
+    async countDocuments() { return maxPushSubscriptionsPerUser; },
+    async updateOne() { throw new Error('must not write past the cap'); },
+  };
+  await assert.rejects(
+    upsertPushSubscription(full, 'user-2', subscription),
+    (error) => error instanceof HttpError && error.statusCode === 409,
+  );
+
+  let wrote = false;
+  const refresh = {
+    async findOne() { return { _id: 'existing' }; },
+    async countDocuments() { return maxPushSubscriptionsPerUser; },
+    async updateOne() { wrote = true; },
+  };
+  await upsertPushSubscription(refresh, 'user-2', subscription);
+  assert.equal(wrote, true);
 });
 
 test('notification sequence cursors are validated and cannot be combined with history cursors', () => {
