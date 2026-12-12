@@ -6,6 +6,53 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../');
 dotenv.config({ path: process.env.ENV_FILE || resolve(projectRoot, '.env'), quiet: true });
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 
+const minimumJwtSecretEntropyBits = 128;
+const weakJwtSecretPattern = /change[-_ ]?me|secret|password|example|0123456789|abcdefghijklmnopqrstuvwxyz|qwerty/i;
+
+function estimatedSecretEntropyBits(secret) {
+  const characters = [...secret];
+  if (!characters.length) return 0;
+  if (/^[\da-f]+$/i.test(secret)) return characters.length * 4;
+
+  const counts = new Map();
+  for (const character of characters) {
+    counts.set(character, (counts.get(character) ?? 0) + 1);
+  }
+
+  const entropyPerCharacter = [...counts.values()].reduce((entropy, count) => {
+    const probability = count / characters.length;
+    return entropy - probability * Math.log2(probability);
+  }, 0);
+  const smallSampleCorrection = counts.size > 1
+    ? (counts.size - 1) / (2 * Math.LN2)
+    : 0;
+  return entropyPerCharacter * characters.length + smallSampleCorrection;
+}
+
+function hasRepeatedJwtSecretBlock(secret) {
+  const characters = [...secret];
+  if (characters.length < 2) return false;
+
+  const prefixes = new Array(characters.length).fill(0);
+  for (let index = 1, prefixLength = 0; index < characters.length; index += 1) {
+    while (prefixLength && characters[index] !== characters[prefixLength]) {
+      prefixLength = prefixes[prefixLength - 1];
+    }
+    if (characters[index] === characters[prefixLength]) prefixLength += 1;
+    prefixes[index] = prefixLength;
+  }
+
+  const period = characters.length - prefixes.at(-1);
+  return period < characters.length && characters.length % period === 0;
+}
+
+function hasWeakJwtSecret(secret) {
+  return new Set(secret).size < 10
+    || weakJwtSecretPattern.test(secret)
+    || hasRepeatedJwtSecretBlock(secret)
+    || estimatedSecretEntropyBits(secret) < minimumJwtSecretEntropyBits;
+}
+
 export function configureProxyTrust(
   app,
   trustedProxies = process.env.TRUST_PROXY
@@ -20,14 +67,19 @@ export function assertRuntimeConfig() {
   if (process.env.JWT_SECRET.length < 32) {
     throw new Error('JWT_SECRET must contain at least 32 characters');
   }
+  if (hasWeakJwtSecret(process.env.JWT_SECRET)) {
+    throw new Error(
+      'JWT_SECRET must be a high-entropy secret with at least 128 estimated bits; generate one with `openssl rand -base64 48`',
+    );
+  }
 }
 
 // Startup warnings for settings that silently weaken security. Returns the messages it logged.
 export function securityWarnings({ env = process.env, servingBuild = false } = {}) {
   const warnings = [];
   const secret = env.JWT_SECRET ?? '';
-  if (new Set(secret).size < 10 || /change[-_ ]?me|secret|password|example/i.test(secret)) {
-    warnings.push('JWT_SECRET looks weak or like a placeholder; use a long random value (for example `openssl rand -base64 48`).');
+  if (hasWeakJwtSecret(secret)) {
+    warnings.push('JWT_SECRET looks weak or like a placeholder; use a high-entropy value (for example `openssl rand -base64 48`).');
   }
   if (env.NODE_ENV !== 'production' && servingBuild) {
     warnings.push('The built frontend is being served without NODE_ENV=production, so session cookies are not marked Secure. Set NODE_ENV=production for any real deployment.');
