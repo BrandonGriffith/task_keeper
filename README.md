@@ -102,7 +102,7 @@ npm run build
 NODE_ENV=production npm start
 ```
 
-The client build is written to the repository-root `build/` folder, which is ignored by Git. Generate it in the deployment pipeline or deploy it as a build artifact alongside the server; a source checkout by itself does not include the build. Configure `MONGODB_URI` and `JWT_SECRET` through the server environment or a secret manager. Serve the app over HTTPS so production session cookies work securely.
+The client build is written to the repository-root `build/` folder, which is ignored by Git. Building requires dev dependencies (`vite` is a dev dependency), so run `npm ci` without `--omit=dev` in the build step. Generate it in the deployment pipeline or deploy it as a build artifact alongside the server; a source checkout by itself does not include the build. Configure `MONGODB_URI` and `JWT_SECRET` through the server environment or a secret manager. Serve the app over HTTPS so production session cookies work securely.
 
 ## Automated tests
 
