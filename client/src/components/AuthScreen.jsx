@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api as rawApi, friendlyErrorMessage } from '../api.js';
+import { BrandMark } from './BrandMark.jsx';
 import { ThemeFooter } from './ThemeFooter.jsx';
 
 export function AuthScreen({
@@ -41,7 +42,7 @@ export function AuthScreen({
   return (
     <main className="auth-shell">
       <div className="auth-card">
-        <div className="brand-mark">t</div>
+        <BrandMark />
         <p className="eyebrow">A little more intentional</p>
         <h1>task_keeper</h1>
         <p className="muted">Keep the things you plan from slipping through the cracks.</p>

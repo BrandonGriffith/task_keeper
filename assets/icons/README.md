@@ -53,7 +53,7 @@ Each style folder contains:
 
 `favicons/preview.png` shows all four styles side by side. Renders are cropped to the icon's bounding box first, so the tile fills the frame.
 
-The app currently uses the **metal** set: `client/public/` holds its `favicon.ico`, 16 and 32 px PNGs, and `apple-touch-icon.png`, linked from `client/index.html`. The flat `client/public/icon.svg` is kept because `client/public/sw.js` uses it for push notification icons. The manifest icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`) are not used yet.
+The app currently uses the **metal** set: `client/public/` holds its `favicon.ico`, 16 and 32 px PNGs, and `apple-touch-icon.png`, linked from `client/index.html`. The same metal icon is the app logo (`client/public/brand-icon.png`, a copy of the 192 px export, shown by `client/src/components/BrandMark.jsx` in the sidebar, sign-in card and loading screen). The flat `client/public/icon.svg` is kept because `client/public/sw.js` uses it for push notification icons. The manifest icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`) are not used yet.
 
 To use a different style, copy its files into `client/public/` and link them from `client/index.html`:
 
