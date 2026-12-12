@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../');
-dotenv.config({ path: process.env.ENV_FILE || resolve(projectRoot, '.env') });
+dotenv.config({ path: process.env.ENV_FILE || resolve(projectRoot, '.env'), quiet: true });
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 
 export function configureProxyTrust(

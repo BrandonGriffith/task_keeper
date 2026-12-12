@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 import { emailConfigured, pushConfigured } from './config.js';
 import {
   buildDeliveryFailureUpdate,
