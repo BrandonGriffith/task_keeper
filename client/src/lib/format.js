@@ -1,0 +1,155 @@
+export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const dueFormatters = new Map();
+export const dateKeyFormatters = new Map();
+export const agendaDateFormatters = new Map();
+export const agendaTimeFormatters = new Map();
+export const calendarTimeFormatters = new Map();
+export const oneTimeDateFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+});
+export const oneTimeTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+});
+export const notificationDateFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+export function formatterFor(cache, timezone, options, locale) {
+  if (!cache.has(timezone)) {
+    cache.set(timezone, new Intl.DateTimeFormat(locale, { ...options, timeZone: timezone }));
+  }
+  return cache.get(timezone);
+}
+
+export function localTimezone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
+export function frequencyLabel(task) {
+  if (task.frequency === 'once') return 'One time';
+  if (task.frequency === 'weekly') return `Weekly · ${weekdays[task.weekly_day]}`;
+  if (task.frequency === 'monthly') return `Monthly · day ${task.monthly_day}`;
+  if (task.frequency === 'yearly') return `Yearly · ${task.yearly_month}/${task.yearly_day}`;
+  return 'Daily';
+}
+
+export function filterTasksByQuery(tasks, query) {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) return tasks;
+  return tasks.filter((task) => (
+    `${task.title ?? ''}\n${task.description ?? ''}`.toLowerCase().includes(normalizedQuery)
+  ));
+}
+
+export function formatDue(instant, timezone) {
+  if (!instant) return 'No open occurrence';
+  return formatterFor(dueFormatters, timezone, {
+    timeZone: timezone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(instant));
+}
+
+export function formatOneTimeSchedule(date, time) {
+  if (!date || !time) return 'No open occurrence';
+  return `${oneTimeDateFormatter.format(new Date(`${date}T00:00:00.000Z`))} · ${
+    oneTimeTimeFormatter.format(new Date(`2000-01-01T${time}:00.000Z`))
+  }`;
+}
+
+export function dateKeyInTimezone(instant, timezone) {
+  const values = Object.fromEntries(
+    formatterFor(dateKeyFormatters, timezone, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }, 'en')
+      .formatToParts(instant)
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  return values.year * 10_000 + values.month * 100 + values.day;
+}
+
+export function formatAgendaDate(instant, timezone) {
+  return formatterFor(agendaDateFormatters, timezone, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(instant);
+}
+
+export function formatAgendaTime(instant, timezone) {
+  return formatterFor(agendaTimeFormatters, timezone, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(new Date(instant));
+}
+
+export function formatCalendarTime(instant, timezone) {
+  return formatterFor(calendarTimeFormatters, timezone, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(instant));
+}
+
+export function localCalendarDate(year, monthIndex, day) {
+  const date = new Date(0);
+  date.setFullYear(year, monthIndex, day);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+export function calendarDaysForMonth(month) {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstDay = localCalendarDate(year, monthIndex, 1).getDay();
+  const daysInMonth = localCalendarDate(year, monthIndex + 1, 0).getDate();
+  const dayCount = Math.ceil((firstDay + daysInMonth) / 7) * 7;
+
+  return Array.from(
+    { length: dayCount },
+    (_value, index) => localCalendarDate(year, monthIndex, index - firstDay + 1),
+  );
+}
+
+export function localDateKey(date) {
+  return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+export function localDateString(date) {
+  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function localMonthString(date) {
+  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function groupAgendaOccurrences(occurrences) {
+  const viewerTimezone = localTimezone();
+  const groups = new Map();
+  const sorted = [...occurrences].sort((left, right) => (
+    new Date(left.due_at) - new Date(right.due_at) || left.id.localeCompare(right.id)
+  ));
+
+  for (const occurrence of sorted) {
+    const dueAt = new Date(occurrence.due_at);
+    const dateKey = dateKeyInTimezone(dueAt, viewerTimezone);
+    if (!groups.has(dateKey)) {
+      groups.set(dateKey, {
+        dateKey,
+        label: formatAgendaDate(dueAt, viewerTimezone),
+        occurrences: [],
+      });
+    }
+    groups.get(dateKey).occurrences.push(occurrence);
+  }
+
+  return [...groups.values()];
+}
