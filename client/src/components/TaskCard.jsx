@@ -1,0 +1,88 @@
+import {
+  dateKeyInTimezone,
+  formatDue,
+  formatOneTimeSchedule,
+  frequencyLabel,
+} from '../lib/format.js';
+
+export function TaskCard({
+  task,
+  onEdit,
+  onComplete,
+  onSnooze,
+  onArchive,
+  onRestore,
+  onDelete,
+  showDisabledComplete = false,
+}) {
+  const isOpen = Boolean(task.occurrence_id);
+  const dueNow = task.due_at && new Date(task.due_at) <= new Date();
+  const dueDay = task.due_at && task.timezone
+    ? dateKeyInTimezone(new Date(task.due_at), task.timezone)
+    : null;
+  const canComplete = dueDay !== null
+    && dueDay === dateKeyInTimezone(new Date(), task.timezone);
+  const isMissed = task.occurrence_status === 'missed';
+  const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > new Date();
+  const dueLabel = isSnoozed
+    ? 'Snoozed until'
+    : isMissed ? 'Missed occurrence'
+      : isOpen ? 'Next due'
+        : task.frequency === 'once'
+          ? task.one_time_completed_at ? 'Completed' : task.next_due_at ? 'Scheduled for' : 'No upcoming occurrence'
+          : 'Schedule';
+  const displayedDue = isSnoozed ? task.snoozed_until : task.due_at;
+  const dueText = task.frequency === 'once' && !isOpen
+    ? formatOneTimeSchedule(task.due_date, task.due_time)
+    : formatDue(displayedDue, task.timezone);
+  return (
+    <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`}>
+      <div className="task-card-top">
+        <div className="task-title-wrap">
+          <span className={`status-dot ${isMissed ? 'status-dot-missed' : ''}`} />
+          <div>
+            <h3>{task.title}</h3>
+            <p className="task-meta">{frequencyLabel(task)}</p>
+          </div>
+        </div>
+        <button className="quiet-button" onClick={() => onEdit(task)} disabled={task.archived}>
+          Edit
+        </button>
+      </div>
+      {task.description && <p className="task-description">{task.description}</p>}
+      <div className="task-card-bottom">
+        <div>
+          <p className="due-label">{dueLabel}</p>
+          <p className="due-date">{dueText}</p>
+          {task.date_adjusted && (
+            <p className="adjustment-note">Moved to this month’s last day; see notification history.</p>
+          )}
+        </div>
+        <div className="task-actions">
+          {!task.archived && (isOpen || showDisabledComplete) && (
+            <>
+              <button
+                className="secondary-button small-button"
+                onClick={() => onComplete(task.occurrence_id)}
+                disabled={!isOpen || !canComplete}
+              >
+                Complete
+              </button>
+              {isOpen && (isMissed || dueNow) && canComplete && (
+                <button className="quiet-button" onClick={() => onSnooze(task.occurrence_id)}>
+                  Snooze 30m
+                </button>
+              )}
+            </>
+          )}
+          {task.archived ? (
+            <>
+              <button className="quiet-button" onClick={() => onRestore(task.id)}>Restore</button>
+              <button className="quiet-button danger-button" onClick={() => onDelete(task)}>Delete permanently</button>
+            </>
+          ) : <button className="quiet-button danger-button" onClick={() => onArchive(task.id)}>Archive</button>}
+        </div>
+      </div>
+    </article>
+  );
+}
