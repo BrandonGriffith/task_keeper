@@ -408,7 +408,7 @@ function makeApiSchedulerPage() {
   page.card(margin, y + 239, contentWidth, 61, { fill: colors.lightAmber, stroke: 'E6D7C2' });
   page.text(margin + 13, y + 250, 'DELIVERY SAFETY', 7.7, 'bold', colors.amber);
   page.paragraph(margin + 13, y + 267, contentWidth - 26,
-    'A lease prevents concurrent scheduler ticks. MongoDB uniqueness constraints guard duplicate open occurrences and linked notices; push retries skip subscriptions already recorded as delivered.',
+    'Leases and uniqueness constraints prevent duplicate scheduler work and open occurrences. Push retries skip successful subscriptions; an uncertain SMTP send is cancelled, not retried, to avoid duplicate email.',
     { size: 8.1, leading: 10.8 });
   return addPage(page);
 }
@@ -489,7 +489,7 @@ function makeOperationsPage(updatedDate) {
     'Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets in the private environment and use loopback binding for local-only development.');
   y = page.table(margin, y, [145, 130, 251], ['SETTING', 'DEFAULT', 'PURPOSE'], [
     ['MONGODB_URI', 'required', 'MongoDB connection string; keep credentials private.'],
-    ['JWT_SECRET', 'required (32+ chars)', 'Signing key for session cookies.'],
+    ['JWT_SECRET', 'required (32+ chars)', 'At least 128 estimated entropy bits; use a random key.'],
     ['MONGODB_DATABASE', 'URI name / task_keeper', 'Database selected by the API.'],
     ['DB_POOL_MAX', '10', 'MongoDB maximum connection-pool size.'],
     ['PORT', '3001', 'API listen port.'],
@@ -514,7 +514,7 @@ function makeOperationsPage(updatedDate) {
   page.section(margin, y, 'Security boundaries');
   y += 20;
   const security = [
-    'HTTP-only, SameSite=Lax session cookie; Secure in production. Registration and login are rate limited.',
+    'HTTP-only, SameSite=Lax, Secure-in-production cookie; production requests require HTTPS from a trusted proxy.',
     'Zod input validation and user-ID-scoped database operations protect application routes.',
     'Push subscription endpoints are restricted to supported secure providers and owned by one account.',
     'Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks otherwise.',
