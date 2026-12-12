@@ -31,6 +31,36 @@
   --accent-amber-soft: #f8f1e7;
   --switch-track: #dce2dc;
   --switch-border: #5f6e65;
+  --on-accent: #fff;
+  --line-soft: #f0f1ed;
+  --line-input: #dfe4df;
+  --select-focus: #6f9985;
+  --nav-hover-bg: #f1f2ed;
+  --avatar-bg: #e4ede7;
+  --dot-border: #83a492;
+  --dot-missed-border: #d28a67;
+  --dot-missed-bg: #f8e7dd;
+  --danger-hover: #8f3025;
+  --ink-strong: #39483f;
+  --icon-muted: #89948e;
+  --alert-border: #efcfca;
+  --alert-ink: #8f3e33;
+  --alert-bg: #fff6f3;
+  --toast-bg: #294d40;
+  --toast-ink: #b7bfba;
+  --nav-ink: #b1beb6;
+  --empty-border: #43534a;
+  --notice-ink: #9ac9ac;
+  --eyebrow-ink: #a1c2ae;
+  --eyebrow-ink-compact: #8e9891;
+  --history-ok-ink: #a3d2b5;
+  --history-ok-bg: #1b3024;
+  --history-missed-ink: #f0ad9d;
+  --history-missed-bg: #35201c;
+  --history-status-ink: #8eae98;
+  --status-ink-compact: #9da69f;
+  --nav-active-ink: #8dbb9a;
+  --missed-ink: #c28f82;
 }
 
 :root[data-theme='dark'] {
@@ -61,6 +91,36 @@
   --accent-amber-soft: #30271d;
   --switch-track: #1b1f1c;
   --switch-border: #7d8680;
+  --on-accent: #fff;
+  --line-soft: #f0f1ed;
+  --line-input: #dfe4df;
+  --select-focus: #6f9985;
+  --nav-hover-bg: #f1f2ed;
+  --avatar-bg: #e4ede7;
+  --dot-border: #83a492;
+  --dot-missed-border: #d28a67;
+  --dot-missed-bg: #f8e7dd;
+  --danger-hover: #8f3025;
+  --ink-strong: #39483f;
+  --icon-muted: #89948e;
+  --alert-border: #6b3e37;
+  --alert-ink: #ffc0b6;
+  --alert-bg: #382522;
+  --toast-bg: #294d40;
+  --toast-ink: #b7bfba;
+  --nav-ink: #b1beb6;
+  --empty-border: #43534a;
+  --notice-ink: #9ac9ac;
+  --eyebrow-ink: #a1c2ae;
+  --eyebrow-ink-compact: #8e9891;
+  --history-ok-ink: #a3d2b5;
+  --history-ok-bg: #1b3024;
+  --history-missed-ink: #f0ad9d;
+  --history-missed-bg: #35201c;
+  --history-status-ink: #8eae98;
+  --status-ink-compact: #9da69f;
+  --nav-active-ink: #8dbb9a;
+  --missed-ink: #c28f82;
 }
 
 * {
@@ -129,7 +189,7 @@ h3,
   height: 48px;
   place-items: center;
   border-radius: 16px;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--green);
   font-family: 'Segoe UI', sans-serif;
   font-size: 1.7rem;
@@ -155,7 +215,7 @@ h3,
 .auth-card {
   width: min(100%, 430px);
   padding: 42px;
-  border: 1px solid #eeeee9;
+  border: 1px solid var(--line-soft);
   border-radius: 24px;
   background: var(--paper);
   box-shadow: 0 16px 45px rgb(54 67 57 / 6%);
@@ -206,7 +266,7 @@ h3,
 .form-row select {
   width: 100%;
   padding: 12px 13px;
-  border: 1px solid #dfe4df;
+  border: 1px solid var(--line-input);
   border-radius: 9px;
   outline: none;
   color: var(--ink);
@@ -223,7 +283,7 @@ h3,
 .stack-form textarea:focus,
 .form-row input:focus,
 .form-row select:focus {
-  border-color: #6f9985;
+  border-color: var(--select-focus);
   box-shadow: 0 0 0 3px rgb(49 91 77 / 10%);
 }
 
@@ -250,7 +310,7 @@ h3,
 }
 
 .primary-button {
-  color: #fff;
+  color: var(--on-accent);
   background: var(--green);
 }
 
@@ -469,7 +529,7 @@ h3,
 
 .nav-item:hover:not(.active) {
   color: var(--ink);
-  background: #f1f2ed;
+  background: var(--nav-hover-bg);
 }
 
 .count-badge {
@@ -479,7 +539,7 @@ h3,
   margin-left: auto;
   place-items: center;
   border-radius: 50%;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--green);
   font-size: 0.68rem;
 }
@@ -510,7 +570,7 @@ h3,
   border: 0;
   border-radius: 50%;
   color: var(--green);
-  background: #e4ede7;
+  background: var(--avatar-bg);
   font-size: 0.77rem;
   font-weight: 700;
 }
@@ -865,13 +925,13 @@ h3,
   width: 10px;
   height: 10px;
   flex: 0 0 auto;
-  border: 2px solid #83a492;
+  border: 2px solid var(--dot-border);
   border-radius: 50%;
 }
 
 .status-dot-missed {
-  border-color: #d28a67;
-  background: #f8e7dd;
+  border-color: var(--dot-missed-border);
+  background: var(--dot-missed-bg);
 }
 
 .task-description {
@@ -884,7 +944,7 @@ h3,
   align-items: end;
   margin-top: 17px;
   padding-top: 14px;
-  border-top: 1px solid #f0f1ed;
+  border-top: 1px solid var(--line-soft);
 }
 
 .due-label {
@@ -898,7 +958,7 @@ h3,
 
 .due-date {
   margin: 0;
-  color: #46564d;
+  color: var(--secondary-ink);
   font-size: 0.81rem;
   font-weight: 600;
 }
@@ -931,7 +991,7 @@ h3,
 }
 
 .danger-button:hover {
-  color: #8f3025;
+  color: var(--danger-hover);
 }
 
 .settings-card {
@@ -954,7 +1014,7 @@ h3,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-top: 1px solid #eceeea;
+  border-top: 1px solid var(--line-soft);
   cursor: pointer;
 }
 
@@ -1413,7 +1473,7 @@ h3,
   align-items: center;
   gap: 13px;
   padding: 14px 18px;
-  border-bottom: 1px solid #f0f1ed;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .history-item:last-child {
@@ -1490,7 +1550,7 @@ h3,
   gap: 14px;
   padding: 0 18px;
   border: 0;
-  border-bottom: 1px solid #f0f1ed;
+  border-bottom: 1px solid var(--line-soft);
   background: var(--paper);
 }
 
@@ -1546,7 +1606,7 @@ h3,
 }
 
 .notification-copy strong {
-  color: #39483f;
+  color: var(--ink-strong);
   font-size: 0.82rem;
 }
 
@@ -1604,7 +1664,7 @@ h3,
 }
 
 .icon-button {
-  color: #89948e;
+  color: var(--icon-muted);
   font-size: 1.6rem;
   line-height: 1;
 }
@@ -1647,10 +1707,10 @@ h3,
   gap: 18px;
   margin: 16px clamp(22px, 5vw, 66px) 0;
   padding: 11px 14px;
-  border: 1px solid #efcfca;
+  border: 1px solid var(--alert-border);
   border-radius: 9px;
-  color: #8f3e33;
-  background: #fff6f3;
+  color: var(--alert-ink);
+  background: var(--alert-bg);
   font-size: 0.8rem;
 }
 
@@ -1670,7 +1730,7 @@ h3,
   padding: 13px 18px;
   border-radius: 10px;
   color: white;
-  background: #294d40;
+  background: var(--toast-bg);
   box-shadow: var(--shadow);
   font-size: 0.82rem;
 }
@@ -1690,7 +1750,7 @@ h3,
 :root[data-theme='dark'] .brand-mark,
 :root[data-theme='dark'] .count-badge,
 :root[data-theme='dark'] .toast {
-  color: #b7bfba;
+  color: var(--toast-ink);
 }
 
 :root[data-theme='dark'] .primary-button {
@@ -1729,7 +1789,7 @@ h3,
 }
 
 :root[data-theme='dark'] .nav-item {
-  color: #b1beb6;
+  color: var(--nav-ink);
 }
 
 :root[data-theme='dark'] .nav-item:hover:not(.active) {
@@ -1770,7 +1830,7 @@ h3,
 
 :root[data-theme='dark'] .notification-copy > span,
 :root[data-theme='dark'] .user-email {
-  color: #b1beb6;
+  color: var(--nav-ink);
 }
 
 :root[data-theme='dark'] .notification-item:hover,
@@ -1779,40 +1839,40 @@ h3,
 }
 
 :root[data-theme='dark'] .empty-state {
-  border-color: #43534a;
+  border-color: var(--empty-border);
 }
 
 :root[data-theme='dark'] .page-alert {
-  border-color: #6b3e37;
-  color: #ffc0b6;
-  background: #382522;
+  border-color: var(--alert-border);
+  color: var(--alert-ink);
+  background: var(--alert-bg);
 }
 
 :root[data-theme='dark'] .settings-notice {
-  color: #9ac9ac;
+  color: var(--notice-ink);
 }
 
 :root[data-theme='dark'] .eyebrow {
-  color: #a1c2ae;
+  color: var(--eyebrow-ink);
 }
 
 :root[data-theme='dark'] .history-complete {
-  color: #a3d2b5;
-  background: #1b3024;
+  color: var(--history-ok-ink);
+  background: var(--history-ok-bg);
 }
 
 :root[data-theme='dark'] .history-missed {
-  color: #f0ad9d;
-  background: #35201c;
+  color: var(--history-missed-ink);
+  background: var(--history-missed-bg);
 }
 
 :root[data-theme='dark'] .history-status {
-  color: #8eae98;
+  color: var(--history-status-ink);
 }
 
 :root[data-theme='dark'] .nav-item.active {
-  color: #8dbb9a;
-  background: #182c20;
+  color: var(--nav-active-ink);
+  background: var(--green-light);
 }
 
 :root[data-theme='dark'] .main-nav .nav-agenda.active,
@@ -1846,7 +1906,7 @@ h3,
 :root[data-theme='dark'] .danger-button,
 :root[data-theme='dark'] .missed-text,
 :root[data-theme='dark'] .missed-text.history-status {
-  color: #c28f82;
+  color: var(--missed-ink);
 }
 
 .loading-screen .brand-mark {
@@ -1976,16 +2036,16 @@ h3,
   :root[data-theme='dark'] .notification-copy > span,
   :root[data-theme='dark'] .user-email,
   :root[data-theme='dark'] .notification-copy strong {
-    color: #a4aca7;
+    color: var(--ink);
   }
 
   :root[data-theme='dark'] .eyebrow {
-    color: #8e9891;
+    color: var(--eyebrow-ink-compact);
   }
 
   :root[data-theme='dark'] .history-status,
   :root[data-theme='dark'] .settings-notice {
-    color: #9da69f;
+    color: var(--status-ink-compact);
   }
 
   .page-intro {
