@@ -30,11 +30,22 @@ export function isTrustedPushEndpoint(value) {
   const trustedHost = directPushHosts.has(endpoint.hostname)
     || endpoint.hostname.endsWith('.notify.windows.com');
   return endpoint.protocol === 'https:'
+    && !endpoint.username
+    && !endpoint.password
+    && !endpoint.hash
     && trustedHost
     && (!endpoint.port || endpoint.port === '443');
 }
 
 export async function upsertPushSubscription(collection, userId, subscription, now = new Date()) {
+  const alreadyRegistered = await collection.findOne(
+    { endpoint: subscription.endpoint, userId },
+    { projection: { _id: 1 } },
+  );
+  if (!alreadyRegistered
+    && await collection.countDocuments({ userId }) >= maxPushSubscriptionsPerUser) {
+    throw new HttpError(409, `You can register up to ${maxPushSubscriptionsPerUser} browsers for push notifications. Remove one to add another`);
+  }
   try {
     await collection.updateOne(
       { endpoint: subscription.endpoint, userId },
@@ -54,13 +65,16 @@ export async function upsertPushSubscription(collection, userId, subscription, n
   }
 }
 
+const base64UrlKey = /^[A-Za-z0-9_-]+={0,2}$/;
+export const maxPushSubscriptionsPerUser = 20;
+
 const subscriptionSchema = z.object({
   endpoint: z.string().url().max(2048).refine(isTrustedPushEndpoint, {
     message: 'Push endpoint must be a supported secure browser notification service',
   }),
   keys: z.object({
-    p256dh: z.string().min(1),
-    auth: z.string().min(1),
+    p256dh: z.string().min(1).max(128).regex(base64UrlKey, 'Invalid push key'),
+    auth: z.string().min(1).max(64).regex(base64UrlKey, 'Invalid push key'),
   }),
 });
 

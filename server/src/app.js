@@ -18,8 +18,16 @@ const clientDist = resolve(fileURLToPath(new URL('../../build/', import.meta.url
 
 configureProxyTrust(app);
 app.disable('x-powered-by');
-app.use((_request, response, next) => {
+app.use((request, response, next) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  // Authenticated API responses must never be stored by browsers or shared caches.
+  if (request.path.startsWith('/api')) response.setHeader('Cache-Control', 'no-store');
+  // Tell browsers to stay on HTTPS once reached that way (TLS itself comes from the reverse proxy).
+  if (process.env.NODE_ENV === 'production' && request.secure) {
+    response.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  }
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
