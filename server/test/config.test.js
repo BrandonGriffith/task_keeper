@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
-import { configureProxyTrust, emailConfigured, securityWarnings } from '../src/config.js';
+import {
+  assertRuntimeConfig,
+  configureProxyTrust,
+  emailConfigured,
+  securityWarnings,
+} from '../src/config.js';
 
 const emailVariables = [
   'EMAIL_SMTP_HOST',
@@ -108,4 +113,40 @@ test('security warnings flag weak secrets, an unsafe production flag, and a blan
   assert.equal(securityWarnings({ env: { JWT_SECRET: strong, NODE_ENV: 'production' }, servingBuild: true }).length, 0);
   assert.equal(securityWarnings({ env: { JWT_SECRET: strong, TRUST_PROXY: 'true' } }).length, 1);
   assert.equal(securityWarnings({ env: { JWT_SECRET: strong, TRUST_PROXY: '1' } }).length, 0);
+});
+
+test('runtime configuration rejects short and low-entropy JWT secrets', () => {
+  const original = {
+    MONGODB_URI: process.env.MONGODB_URI,
+    JWT_SECRET: process.env.JWT_SECRET,
+  };
+  process.env.MONGODB_URI = 'mongodb://localhost/task_keeper';
+
+  try {
+    process.env.JWT_SECRET = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(36))).toString('base64');
+    assert.doesNotThrow(assertRuntimeConfig);
+
+    process.env.JWT_SECRET = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16))).toString('hex');
+    assert.doesNotThrow(assertRuntimeConfig);
+
+    process.env.JWT_SECRET = 'short';
+    assert.throws(assertRuntimeConfig, /at least 32 characters/);
+
+    process.env.JWT_SECRET = 'a'.repeat(40);
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+
+    process.env.JWT_SECRET = 'abcdefghij'.repeat(4);
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+
+    process.env.JWT_SECRET = '0123456789abcdef'.repeat(2);
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+
+    process.env.JWT_SECRET = 'please-change-me-to-something-random-1234';
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+  } finally {
+    for (const [name, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
