@@ -13,9 +13,9 @@
     "start": "npm run start --workspace server"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^10.1.0"
   },
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   }
 }

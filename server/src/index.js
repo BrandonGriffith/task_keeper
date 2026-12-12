@@ -10,7 +10,8 @@ import { startScheduler, stopScheduler } from './scheduler.js';
 
 assertRuntimeConfig();
 logSecurityWarnings({
-  servingBuild: existsSync(new URL('../../build/index.html', import.meta.url)),
+  servingBuild: !process.argv.includes('--trust-local-dev-proxy')
+    && existsSync(new URL('../../build/index.html', import.meta.url)),
 });
 const port = Number(process.env.PORT || 3001);
 const server = createServer(app);

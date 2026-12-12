@@ -23,14 +23,14 @@ The application is written in JavaScript and Node.js. It consists of a React bro
 
 ## Current technology and requirements
 
-- Node.js 20.19 or newer and npm.
+- Node.js 22.12 or newer and npm.
 - A MongoDB replica set, either MongoDB Atlas or a local replica-set deployment. The application uses multi-document transactions.
 - Redis is optional; when available it shares authentication rate limits across API instances and caches per-user task lists, history, notifications, and notification settings for up to 10 seconds.
 - React 19 and Vite 8 for the browser client.
 - Express 5 for the API.
 - MongoDB Node.js driver 7 for persistence.
 
-MongoDB driver 7 requires Node.js 20.19 or later. A standalone local `mongod` is not sufficient for the app's transaction-based task and reminder operations.
+Vite 8 and `concurrently` 10 require Node.js 22.12 or later (MongoDB driver 7 alone needs 20.19). A standalone local `mongod` is not sufficient for the app's transaction-based task and reminder operations.
 
 ## Features and behavior
 
