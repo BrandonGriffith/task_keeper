@@ -15,7 +15,7 @@ A personal-first task manager built with JavaScript, React, Node.js/Express, and
 
 ## Requirements
 
-- Node.js 20.19 or newer (required by the MongoDB Node.js driver)
+- Node.js 22.12 or newer (required by Vite 8 and `concurrently` 10; the MongoDB driver alone needs 20.19)
 - npm
 - A MongoDB replica set. MongoDB Atlas is supported through an SRV connection string; local development needs a replica-set configuration because the app uses MongoDB transactions.
 
