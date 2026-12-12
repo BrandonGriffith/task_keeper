@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import { api as rawApi, friendlyErrorMessage } from '../api.js';
+import { ThemeFooter } from './ThemeFooter.jsx';
+
+export function AuthScreen({
+  onSignedIn,
+  darkMode,
+  onThemeChange,
+  startupError,
+  onRetryStartup,
+  onClearStartupError,
+}) {
+  const [mode, setMode] = useState('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    onClearStartupError();
+    if (mode === 'signup' && new TextEncoder().encode(password).length > 72) {
+      setError('Password cannot exceed 72 UTF-8 bytes.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await rawApi(`/auth/${mode === 'signup' ? 'register' : 'login'}`, {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      onSignedIn(result.user);
+    } catch (cause) {
+      setError(friendlyErrorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <div className="auth-card">
+        <div className="brand-mark">t</div>
+        <p className="eyebrow">A little more intentional</p>
+        <h1>task_keeper</h1>
+        <p className="muted">Keep the things you plan from slipping through the cracks.</p>
+        <form onSubmit={submit} className="stack-form">
+          <label>
+            Email
+            <input
+              autoComplete="email"
+              type="email"
+              required
+              maxLength="254"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          <label>
+            Password
+            <input
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              type="password"
+              minLength="10"
+              maxLength="128"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            {mode === 'signup' && (
+              <small>Use at least 10 characters and no more than 72 UTF-8 bytes.</small>
+            )}
+          </label>
+          {startupError && (
+            <>
+              <p className="error-message" role="alert">{startupError}</p>
+              <button type="button" className="text-button" onClick={onRetryStartup}>
+                Retry connection
+              </button>
+            </>
+          )}
+          {error && <p className="error-message" role="alert">{error}</p>}
+          <button className="primary-button" disabled={busy}>
+            {busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : 'Sign in'}
+          </button>
+        </form>
+        <p className="auth-switch">
+          {mode === 'signup' ? 'Already have an account?' : 'New to task_keeper?'}
+          {' '}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setMode(mode === 'signup' ? 'login' : 'signup');
+              setError('');
+            }}
+          >
+            {mode === 'signup' ? 'Sign in' : 'Create an account'}
+          </button>
+        </p>
+      </div>
+      <ThemeFooter darkMode={darkMode} onThemeChange={onThemeChange} />
+    </main>
+  );
+}
