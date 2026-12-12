@@ -1,3 +1,12 @@
+// Not a delivery failure: the user has no browser subscription (yet). Callers wait
+// without consuming a delivery attempt so a later-registered browser still gets the reminder.
+export class NoPushSubscriptionError extends Error {
+  constructor() {
+    super('No browser push subscription is registered');
+    this.name = 'NoPushSubscriptionError';
+  }
+}
+
 export async function sendPendingPushSubscriptions({
   subscriptions,
   deliveredSubscriptionIds = [],
@@ -23,5 +32,5 @@ export async function sendPendingPushSubscriptions({
   }
 
   if (failures.length) throw failures[0];
-  if (!delivered.size) throw new Error('No browser push subscription is registered');
+  if (!delivered.size) throw new NoPushSubscriptionError();
 }
