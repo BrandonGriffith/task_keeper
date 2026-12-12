@@ -21,6 +21,10 @@ On Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked. PowerShell has no 
 
 For production, build the client first, set `NODE_ENV=production` in the server environment, then run `npm start`. Express serves the frontend from the Git-ignored repository-root `build/` folder when present. Generate this folder on the deployment host or include it as a build artifact. See [README.md](./README.md) for platform-specific commands and deployment requirements.
 
+## Git
+
+The default branch is `master`, not `main`. Develop on a feature branch and merge through a pull request into `master`. CI (`.github/workflows/ci.yml`) runs `npm ci`, `npm test`, and `npm run build` on pushes and pull requests.
+
 ## Before you start
 
 1. `.env` must exist with `MONGODB_URI` and a long random `JWT_SECRET`; never print, log, commit, or paste it.
@@ -41,7 +45,11 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.
 - `server/test/`: focused Node.js regression tests.
 - `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
-- `client/src/App.jsx`: the whole UI (auth, tasks, Agenda, Calendar, history, notifications, theme switch).
+- `client/src/App.jsx`: the app shell. It owns the active tab, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the pieces below.
+- `client/src/components/`: presentational views (`TaskForm`, `TaskCard`, `AgendaView`, `CalendarView` with the day view, `AuthScreen`, `NotificationSettings`, `ThemeFooter`). `App.jsx` re-exports the ones `client/test/taskForm.test.js` imports from the App module.
+- `client/src/hooks/`: state slices extracted from `App()` (`useAuthSession`, `useNotifications`, `useTasks`, `useAgenda`, `useCalendar`, `useHistory`). Keep their generation counters and `isCurrentSession` guards; the notification poll uses a ref plus a stable interval, so do not put changing callbacks in its dependencies.
+- `client/src/lib/format.js` and `client/src/calendarDates.js`: shared date/format and Calendar grid helpers.
+- `client/public/theme-init.js`: CSP-safe pre-paint theme script (the server CSP forbids inline scripts).
 - `client/src/viewPreferences.js`: validated same-tab persistence for the active view, Calendar month/day, and archived-task mode.
 - `client/src/styles.css`: all styling, with CSS-variable light and dark themes.
 

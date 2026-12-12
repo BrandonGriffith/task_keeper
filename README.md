@@ -112,7 +112,7 @@ Run the server and client regression tests from the repository root:
 npm test
 ```
 
-Both suites use Node.js's built-in test runner and do not require a MongoDB connection.
+Both suites use Node.js's built-in test runner and do not require a MongoDB connection. GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm test`, and `npm run build` on every push and pull request using the Node version in `.nvmrc`. The default branch is `master`.
 
 The [architecture and dependencies PDF](./task_keeper_architecture_dependencies.pdf) is generated from the current source and package manifests. Regenerate it with:
 
