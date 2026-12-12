@@ -113,12 +113,16 @@ The root package uses npm workspaces to coordinate the client and server:
 ├── client/
 │   ├── public/
 │   │   ├── icon.svg
-│   │   └── sw.js
+│   │   ├── sw.js
+│   │   └── theme-init.js
 │   ├── test/
 │   │   ├── api.test.js
 │   │   ├── feeds.test.js
+│   │   ├── hooks.test.js
 │   │   ├── notificationSettings.test.js
 │   │   ├── push.test.js
+│   │   ├── serviceWorker.test.js
+│   │   ├── sessionGuard.test.js
 │   │   ├── taskForm.test.js
 │   │   ├── theme.test.js
 │   │   ├── userPreferences.test.js
@@ -126,10 +130,15 @@ The root package uses npm workspaces to coordinate the client and server:
 │   ├── src/
 │   │   ├── api.js
 │   │   ├── App.jsx
+│   │   ├── calendarDates.js
+│   │   ├── components/   (AgendaView, AuthScreen, CalendarView, NotificationSettings, TaskCard, TaskForm, ThemeFooter)
+│   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotifications, useTasks)
+│   │   ├── lib/format.js
 │   │   ├── feeds.js
 │   │   ├── main.jsx
 │   │   ├── notificationSettings.js
 │   │   ├── push.js
+│   │   ├── sessionGuard.js
 │   │   ├── theme.js
 │   │   ├── userPreferences.js
 │   │   ├── viewPreferences.js
@@ -166,13 +175,17 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── occurrences.test.js
 │   │   ├── pushDelivery.test.js
 │   │   ├── recurrence.test.js
+│   │   ├── redisInvalidate.test.js
 │   │   ├── requestSecurity.test.js
 │   │   ├── scheduler.test.js
+│   │   ├── schedulerResilience.test.js
 │   │   ├── shutdown.test.js
 │   │   ├── tasks.test.js
 │   │   └── validation.test.js
 │   └── package.json
+├── .github/workflows/ci.yml
 ├── .gitignore
+├── .nvmrc
 ├── AGENTS.md
 ├── compose.redis.yml
 ├── package.json
@@ -185,7 +198,11 @@ The root package uses npm workspaces to coordinate the client and server:
 
 ### Client
 
-- `client/src/App.jsx` implements account forms, task creation/editing, active/archived lists, the seven-day Agenda and monthly Calendar, task actions, history, notifications, and reminder settings, including foreground browser alerts and background push subscription management. Email remains a server-side integration without UI controls.
+- `client/src/App.jsx` is the app shell: it owns the active page, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the components and hooks below. Email remains a server-side integration without UI controls.
+- `client/src/components/` holds the views: `AuthScreen`, `TaskForm` (new/edit dialog, timezone-aware, with an inert background while open), `TaskCard`, `AgendaView` (seven-day Agenda), `CalendarView` (monthly Calendar and the day view), `NotificationSettings` (reminder settings, foreground alerts, background push controls), and `ThemeFooter`.
+- `client/src/hooks/` holds state extracted from the shell: `useAuthSession` (sign-in/out, expiry, startup retry), `useNotifications` (the 15-second poll, toasts, foreground alerts, push), `useTasks`, `useAgenda`, `useCalendar`, and `useHistory`. Each data hook guards against stale responses with a generation counter, and the poll uses a ref plus a stable interval.
+- `client/src/lib/format.js` and `client/src/calendarDates.js` contain shared date/format and Calendar grid helpers.
+- `client/public/theme-init.js` sets the theme before first paint without an inline script, and `client/public/sw.js` handles push and only opens same-origin relative notification URLs.
 - `client/src/feeds.js` loads cursor-paginated history and notification pages, including unread notifications used by foreground alerts.
 - `client/src/api.js` is the same-origin JSON API helper; it includes session cookies and normalizes network and server errors for the UI.
 - `client/src/viewPreferences.js` validates and stores the active section, Calendar month/selected date, and archived-list mode in `sessionStorage` so they can be restored after a reload in the same tab.

@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { friendlyErrorMessage } from '../api.js';
+
+// Active and archived task lists, task search, and the archived-view restore effect.
+export function useTasks({ api, activeUserId, setPageError, user, tab }) {
+  const [tasks, setTasks] = useState([]);
+  const [taskSearch, setTaskSearch] = useState('');
+  const [archivedTasks, setArchivedTasks] = useState([]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [archivedLoaded, setArchivedLoaded] = useState(false);
+  const [loadingArchived, setLoadingArchived] = useState(false);
+  const taskGeneration = useRef(0);
+  const archivedRestoreRequested = useRef(false);
+
+  const refreshTasks = useCallback(async () => {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    const requestGeneration = ++taskGeneration.current;
+    const result = await api('/tasks');
+    if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
+      setTasks(result.tasks);
+    }
+  }, [api]);
+
+  async function openArchivedTasks() {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    setLoadingArchived(true);
+    try {
+      const result = await api('/tasks?archived=true');
+      if (activeUserId.current !== requestUserId) return;
+      setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
+      setArchivedLoaded(true);
+      setShowArchived(true);
+    } catch (error) {
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+    } finally {
+      if (activeUserId.current === requestUserId) setLoadingArchived(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!showArchived) {
+      archivedRestoreRequested.current = false;
+      return;
+    }
+    if (!user || tab !== 'tasks' || archivedLoaded || archivedRestoreRequested.current) return;
+    archivedRestoreRequested.current = true;
+    void openArchivedTasks();
+  }, [user, tab, showArchived, archivedLoaded]);
+
+  // Used by the combined data refresh: begin() claims a generation, apply() commits it.
+  function beginTaskRefresh() {
+    return ++taskGeneration.current;
+  }
+
+  function applyTaskRefresh(taskData, request) {
+    if (taskGeneration.current === request) setTasks(taskData.tasks);
+  }
+
+  function resetForActivation() {
+    taskGeneration.current += 1;
+  }
+
+  function clearTaskData() {
+    setTasks([]);
+    setArchivedTasks([]);
+    setArchivedLoaded(false);
+  }
+
+  return {
+    tasks,
+    taskSearch,
+    setTaskSearch,
+    archivedTasks,
+    setArchivedTasks,
+    showArchived,
+    setShowArchived,
+    archivedLoaded,
+    loadingArchived,
+    setLoadingArchived,
+    refreshTasks,
+    openArchivedTasks,
+    beginTaskRefresh,
+    applyTaskRefresh,
+    resetForActivation,
+    clearTaskData,
+  };
+}
