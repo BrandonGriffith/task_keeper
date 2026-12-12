@@ -9,6 +9,7 @@ import {
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
+  signOutWithPushCleanup,
   unsubscribeCurrentPushSubscription,
 } from './push.js';
 import { createSessionGuard } from './sessionGuard.js';
@@ -2046,16 +2047,14 @@ export default function App() {
 
   async function signOut() {
     try {
-      if ('serviceWorker' in navigator) {
-        await removeCurrentPushSubscription(
-          navigator.serviceWorker,
-          (endpoint) => api('/push-subscriptions', {
-            method: 'DELETE',
-            body: JSON.stringify({ endpoint }),
-          }),
-        );
-      }
-      await api('/auth/logout', { method: 'POST', body: '{}' });
+      await signOutWithPushCleanup(
+        'serviceWorker' in navigator ? navigator.serviceWorker : null,
+        (endpoint) => api('/push-subscriptions', {
+          method: 'DELETE',
+          body: JSON.stringify({ endpoint }),
+        }),
+        () => api('/auth/logout', { method: 'POST', body: '{}' }),
+      );
       clearUserData();
     } catch (error) {
       setPageError(error.message);
