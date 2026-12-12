@@ -19,7 +19,7 @@ A personal task manager with one-time schedules, recurring daily/weekly/monthly/
 
 On Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked. PowerShell has no `&&`; chain with `;`.
 
-For production, build the client first, set `NODE_ENV=production` in the server environment, then run `npm start`. Express serves the frontend from the Git-ignored repository-root `build/` folder when present. Generate this folder on the deployment host or include it as a build artifact. See [README.md](./README.md) for platform-specific commands and deployment requirements.
+For production, build the client first, set `NODE_ENV=production` in the server environment, then run `npm start`. Express serves the frontend from the Git-ignored repository-root `build/` folder when present. Generate this folder on the deployment host or include it as a build artifact. Production requests must arrive over HTTPS through a trusted proxy: redirect HTTP to HTTPS, set `TRUST_PROXY` to the proxy's exact address or CIDR range, and keep the app listener private. See [README.md](./README.md) for platform-specific commands and deployment requirements.
 
 ## Git
 
@@ -27,7 +27,7 @@ The default branch is `master`, not `main`. Develop on a feature branch and merg
 
 ## Before you start
 
-1. `.env` must exist with `MONGODB_URI` and a long random `JWT_SECRET`; never print, log, commit, or paste it.
+1. `.env` must exist with `MONGODB_URI` and a high-entropy `JWT_SECRET` (at least 32 characters and 128 estimated bits); never print, log, commit, or paste it.
 2. Check whether the app is already running: `curl http://localhost:3001/api/health` should return `{"status":"ok"}`.
 3. Run `git status` and `git log` to see the current state. Commit meaningful changes.
 4. Development Vite and API servers bind to all interfaces by default; use them only on a trusted network. Set `HOST=127.0.0.1` before starting them to restrict both servers to the local machine. In PowerShell, use `$env:HOST='127.0.0.1'; npm.cmd run dev`.
@@ -73,7 +73,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 ## Verification notes
 
-- Run `npm test` for the server and client regression suites and `npm run build` for client build validation; use the browser-control skill for safe, user-visible workflow checks.
+- Run `npm test` for the server and client regression suites and `npm run build` for client build validation; use the browser-control skill for safe, user-visible workflow checks. The server test runner is serialized with `--test-concurrency=1` to keep resource use predictable; preserve this setting.
 - Editing server files restarts the API (`node --watch`); wait for "API listening" before checking API behavior.
 - Preserve key flows: register/login, create tasks of all four frequencies, edit after snooze or missed (no stale "snoozed until" or "missed occurrence"), keep missed tasks actionable until completion or the end of their scheduled local due day, repeated 30-minute snoozes, complete, clear history and notifications, and delete individual history/notifications/archived tasks.
 
