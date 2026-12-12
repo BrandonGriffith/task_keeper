@@ -173,6 +173,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── deliveryRetry.test.js
 │   │   ├── devProxy.test.js
 │   │   ├── errors.test.js
+│   │   ├── https.test.js
 │   │   ├── notifications.test.js
 │   │   ├── occurrences.test.js
 │   │   ├── pushDelivery.test.js
@@ -237,7 +238,7 @@ The root package uses npm workspaces to coordinate the client and server:
 - `server/src/scheduler.js` fills the occurrence schedule, creates initial, snooze-expiry, and 10-minute repeat reminders for open missed occurrences, revalidates missed-expiry timestamps, and processes email/push delivery documents.
 - `server/src/deliveryRetry.js` calculates notification delivery retry states and delays; `server/src/pushDelivery.js` tracks successful push subscriptions across retries.
 - `server/src/shutdown.js` runs ordered shutdown cleanup steps without skipping later resources after a failure.
-- `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`.
+- `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`; server tests run serially (`--test-concurrency=1`) to limit resource use.
 - `server/src/notifications.js` implements notification queries, read state, preferences, and push subscriptions.
 - `server/src/validation.js` validates task input and calendar constraints.
 - `server/src/config.js` loads `.env` and validates required/optional runtime configuration.
@@ -365,7 +366,7 @@ The root `package-lock.json` captures exact resolutions. Versions below are the 
 
 | Workspace | Package | Resolved version | Purpose |
 | --- | --- | ---: | --- |
-| root | `concurrently` | 9.2.5 | Runs the frontend and API dev processes together |
+| root | `concurrently` | 10.1.0 | Runs the frontend and API dev processes together |
 
 The client uses CSS and standard browser APIs. Both workspaces also rely on platform APIs such as HTTP, `Intl.DateTimeFormat`, service workers, notifications, and push subscriptions.
 
@@ -409,7 +410,7 @@ Create a private `.env` file in the project root; `.env` is local configuration 
 1. Create a database user in Atlas with access to the application's database.
 2. Add the API server's IP/network to the Atlas Network Access allowlist.
 3. Copy the Node.js driver URI from Atlas.
-4. Create a private `.env` file; set `MONGODB_URI`, `MONGODB_DATABASE`, and a long random `JWT_SECRET`.
+4. Create a private `.env` file; set `MONGODB_URI`, `MONGODB_DATABASE`, and a high-entropy `JWT_SECRET` of at least 32 characters and 128 estimated bits (for example, generate one with `openssl rand -base64 48`).
 5. URL-encode any reserved characters in the database username or password used in the connection URI.
 6. Keep the private `.env` file from step 4; do not commit or share its contents. The local Redis default is `redis://localhost:6379`; no Redis setting needs to be added to `.env` unless you want to use another Redis server.
 
@@ -451,7 +452,7 @@ $env:NODE_ENV = 'production'
 npm start
 ```
 
-The production client is built into the repository-root `build/` folder, which Express serves with the API on the configured `PORT` (default `3001`) when the build exists. This folder is ignored by Git and must be generated with `npm run build` on the deployment host or included as a deployment artifact alongside the server. Provide `MONGODB_URI` and `JWT_SECRET` through the server environment or a secret manager. Production deployments should use HTTPS, persistent MongoDB Atlas, restricted network access, backups, and monitoring for the API and scheduler.
+The production client is built into the repository-root `build/` folder, which Express serves with the API on the configured `PORT` (default `3001`) when the build exists. This folder is ignored by Git and must be generated with `npm run build` on the deployment host or included as a deployment artifact alongside the server. Provide `MONGODB_URI` and `JWT_SECRET` through the server environment or a secret manager. Terminate TLS at a trusted reverse proxy, redirect HTTP to HTTPS, set `TRUST_PROXY` to the proxy's exact address or CIDR range, and keep the app listener private; production requests that Express does not recognize as secure are rejected. Production deployments should also use persistent MongoDB Atlas, restricted network access, backups, and monitoring for the API and scheduler.
 
 ## Scripts
 
@@ -461,11 +462,11 @@ Run from the repository root:
 | --- | --- |
 | `npm run dev` | Starts the API in Node watch mode and the Vite development server |
 | `npm run build` | Builds the React client into the repository-root `build/` folder |
-| `npm test` | Runs the server and client regression tests with Node.js's built-in test runner |
+| `npm test` | Runs all server tests serially to limit resource use, then the client regression suite |
 | `npm run docs:pdf` | Regenerates the architecture and dependencies PDF from the current project manifests |
 | `npm start` | Starts the API, MongoDB client, and reminder scheduler |
 
-Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
+Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Server tests intentionally use `--test-concurrency=1` to avoid high resource spikes; keep the tests serial when changing the test script. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
 
 On Windows, if PowerShell blocks the `npm.ps1` shim, run commands as `npm.cmd run dev`, `npm.cmd run build`, and similar.
 
