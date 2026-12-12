@@ -21,6 +21,13 @@ python3 -m venv .venv-blender
 
 `bpy` is large (several hundred MB), so keep the virtual environment out of Git (`.venv-blender/` is ignored). Each script takes optional arguments: output path, size in pixels, and the glyph SVG. Defaults write to `renders/` and read `source/t-glyph.svg`.
 
+## Styles
+
+| Script | Render | Look |
+| --- | --- | --- |
+| `gold-rim.py` | `renders/gold-rim-1024.png` | Glossy cream 't' on a beveled green tile with a gold rim and an inset gradient panel |
+| `clay.py` | `renders/clay-1024.png` | Soft matte clay tile with a puffy inflated cream 't' |
+
 ## Conventions
 
 - Keep the brand colors: green `#315b4d`, cream `#f7f6f2` (see `client/public/icon.svg`).
