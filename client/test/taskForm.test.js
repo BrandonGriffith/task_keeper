@@ -22,7 +22,7 @@ async function withAppModule(run) {
         return null;
       },
       transform(code, id) {
-        if (!id.endsWith('/src/App.jsx')) return null;
+        if (!id.endsWith('/src/App.jsx') && !id.endsWith('/src/components/CalendarView.jsx')) return null;
         return code.replace("from 'react';", "from 'virtual:task-form-react-test';");
       },
       load(id) {
