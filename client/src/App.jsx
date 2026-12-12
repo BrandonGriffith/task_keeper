@@ -26,6 +26,7 @@ import {
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
 import { readViewPreference, saveViewPreference } from './viewPreferences.js';
+import { useAuthSession } from './hooks/useAuthSession.js';
 import { useAgenda } from './hooks/useAgenda.js';
 import { useCalendar } from './hooks/useCalendar.js';
 import { useHistory } from './hooks/useHistory.js';
@@ -1181,10 +1182,7 @@ function currentCalendarMonth() {
 }
 
 export default function App() {
-  const [user, setUser] = useState(null);
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
-  const [authChecked, setAuthChecked] = useState(false);
-  const [authRetryKey, setAuthRetryKey] = useState(0);
   const [darkMode, setDarkMode] = useState(() => {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
@@ -1193,15 +1191,22 @@ export default function App() {
   const [agendaSection, setAgendaSection] = useState('agenda');
   const [modalTask, setModalTask] = useState(undefined);
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
-  const [pageError, setPageError] = useState('');
-  const activeUserId = useRef(null);
-  const sessionGeneration = useRef(0);
-  const refreshGeneration = useRef(0);
+  const {
+    user,
+    authChecked,
+    pageError,
+    setPageError,
+    activeUserId,
+    sessionGeneration,
+    refreshGeneration,
+    api,
+    signOut,
+    handleSignedIn,
+    retryStartup,
+  } = useAuthSession({ resetForActivation, clearForSignOut });
 
-  function activateUser(nextUser) {
-    activeUserId.current = nextUser?.id ?? null;
-    sessionGeneration.current += 1;
-    refreshGeneration.current += 1;
+  // Hoisted function declarations: they run only after the slice hooks below have rendered.
+  function resetForActivation(nextUser) {
     resetHistoryForActivation();
     resetTasksForActivation();
     resetAgendaForActivation();
@@ -1221,17 +1226,14 @@ export default function App() {
       setShowArchived(saved.showArchived);
       setLoadingArchived(saved.showArchived && saved.tab === 'tasks');
     }
-    setUser(nextUser);
   }
 
-  function clearUserData(message = '') {
-    activateUser(null);
+  function clearForSignOut() {
     clearTaskData();
     clearAgendaData();
     clearHistoryData();
     clearNotificationData();
     setModalTask(undefined);
-    setPageError(message);
     setShowArchived(false);
     setLoadingArchived(false);
     setAgendaSection('agenda');
@@ -1239,25 +1241,6 @@ export default function App() {
     setCalendarSelectedDate(null);
     setCalendarMonth(currentCalendarMonth());
   }
-
-  const api = useMemo(() => createAuthenticatedApi(
-    rawApi,
-    () => activeUserId.current ? sessionGeneration.current : null,
-    () => {
-      clearUserData('Your session has expired; sign in again.');
-      if ('serviceWorker' in navigator) {
-        setAuthChecked(false);
-        void unsubscribeCurrentPushSubscription(navigator.serviceWorker).catch((cause) => {
-          console.error('Could not remove the expired session’s browser push subscription.', cause);
-          if (!activeUserId.current) {
-            setPageError('Your session expired, and this browser could not unsubscribe from push reminders. Sign in again to remove it.');
-          }
-        }).finally(() => {
-          setAuthChecked(true);
-        });
-      }
-    },
-  ), []);
 
   useLayoutEffect(() => {
     applyTheme(darkMode ? 'dark' : 'light');
@@ -1394,47 +1377,6 @@ export default function App() {
   });
 
   useEffect(() => {
-    let active = true;
-    let retryTimer;
-
-    async function checkSession() {
-      let attempt = 0;
-      while (active) {
-        try {
-          const result = await rawApi('/auth/me');
-          if (active) {
-            setPageError('');
-            activateUser(result.user);
-          }
-          break;
-        } catch (error) {
-          if (!active) return;
-          if (error.status === 401) break;
-          if (error.status !== undefined && error.status < 500) {
-            if (active) setPageError(friendlyErrorMessage(error));
-            break;
-          }
-          if (attempt >= authRetryDelaysMs.length) {
-            if (active) setPageError(friendlyErrorMessage(error));
-            break;
-          }
-          await new Promise((resolve) => {
-            retryTimer = window.setTimeout(resolve, authRetryDelaysMs[attempt]);
-          });
-          attempt += 1;
-        }
-      }
-      if (active) setAuthChecked(true);
-    }
-
-    void checkSession();
-    return () => {
-      active = false;
-      window.clearTimeout(retryTimer);
-    };
-  }, [authRetryKey]);
-
-  useEffect(() => {
     if (!user) return;
     const requestUserId = user.id;
     refreshData().catch((error) => {
@@ -1554,22 +1496,6 @@ export default function App() {
     }
   }
 
-  async function signOut() {
-    try {
-      await signOutWithPushCleanup(
-        'serviceWorker' in navigator ? navigator.serviceWorker : null,
-        (endpoint) => api('/push-subscriptions', {
-          method: 'DELETE',
-          body: JSON.stringify({ endpoint }),
-        }),
-        () => api('/auth/logout', { method: 'POST', body: '{}' }),
-      );
-      clearUserData();
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    }
-  }
-
   function navigateToPage(page) {
     if (page === 'calendar') {
       setCalendarSelectedDate(null);
@@ -1591,19 +1517,12 @@ export default function App() {
   if (!user) {
     return (
       <AuthScreen
-        onSignedIn={(account) => {
-          setPageError('');
-          activateUser(account);
-        }}
+        onSignedIn={handleSignedIn}
         darkMode={darkMode}
         onThemeChange={setDarkMode}
         startupError={pageError}
         onClearStartupError={() => setPageError('')}
-        onRetryStartup={() => {
-          setPageError('');
-          setAuthChecked(false);
-          setAuthRetryKey((current) => current + 1);
-        }}
+        onRetryStartup={retryStartup}
       />
     );
   }
