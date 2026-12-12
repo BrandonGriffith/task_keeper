@@ -27,6 +27,7 @@ python3 -m venv .venv-blender
 | --- | --- | --- |
 | `gold-rim.py` | `renders/gold-rim-1024.png` | Glossy cream 't' on a beveled green tile with a gold rim and an inset gradient panel |
 | `clay.py` | `renders/clay-1024.png` | Soft matte clay tile with a puffy inflated cream 't' |
+| `glass.py` | `renders/glass-1024.png` | Draft. Translucent glass tile with a mint inner glow and a frosted 't'. The glow is brighter than the brand green, the 't' is overexposed, and there are a few white specks on the edges |
 
 ## Conventions
 
