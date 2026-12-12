@@ -13,6 +13,7 @@ function clickHandler(clients) {
       addEventListener: (type, callback) => { if (type === 'notificationclick') handler = callback; },
     },
     clients,
+    URL,
   });
   return handler;
 }
@@ -58,3 +59,28 @@ test('notification click opens the saved URL when no app window exists', async (
 
   assert.deepEqual(calls, ['/tasks/today']);
 });
+
+for (const unsafe of [
+  'https://evil.example.test/phish',
+  '//evil.example.test/phish',
+  '/\\evil.example.test',
+  'javascript:alert(1)',
+  'tasks/today',
+  '/ok\nbad',
+  42,
+  null,
+]) {
+  test(`notification click falls back to / for unsafe URL ${JSON.stringify(unsafe)}`, async () => {
+    const calls = [];
+    const handler = clickHandler({
+      matchAll: async () => [],
+      openWindow: async (url) => { calls.push(url); },
+    });
+    const event = clickEvent(unsafe);
+
+    handler(event);
+    await event.work;
+
+    assert.deepEqual(calls, ['/']);
+  });
+}

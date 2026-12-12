@@ -96,10 +96,10 @@ for (const [failure, unsubscribe] of [
   });
 }
 
-test('sign-out does not log out when server push-subscription deletion fails', async () => {
+test('sign-out still logs out when server push-subscription deletion fails', async () => {
   const calls = [];
-  const deletionError = new Error('Could not remove push subscription');
-  await assert.rejects(signOutWithPushCleanup({
+  const errors = [];
+  await signOutWithPushCleanup({
     getRegistration: async () => ({
       pushManager: {
         getSubscription: async () => ({
@@ -113,14 +113,22 @@ test('sign-out does not log out when server push-subscription deletion fails', a
     }),
   }, async () => {
     calls.push('remove');
-    throw deletionError;
+    throw new Error('Offline');
   }, async () => {
     calls.push('logout');
-  }, () => {
-    calls.push('log');
-  }), (error) => error === deletionError);
+  }, (...error) => errors.push(error));
 
-  assert.deepEqual(calls, ['remove']);
+  assert.deepEqual(calls, ['remove', 'logout']);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0][0], /continuing sign-out/);
+});
+
+test('sign-out still logs out when the service worker lookup fails', async () => {
+  const calls = [];
+  await signOutWithPushCleanup({
+    getRegistration: async () => { throw new Error('No service worker'); },
+  }, async () => {}, async () => { calls.push('logout'); }, () => {});
+  assert.deepEqual(calls, ['logout']);
 });
 
 test('push cleanup is a no-op when this browser has no subscription', async () => {

@@ -16,8 +16,8 @@ test('active view preference preserves the selected page and calendar position',
     showArchived: true,
   };
 
-  saveViewPreference(view, getStorage);
-  assert.deepEqual(readViewPreference(getStorage), view);
+  saveViewPreference('user-a', view, getStorage);
+  assert.deepEqual(readViewPreference('user-a', getStorage), view);
 });
 
 test('invalid saved view values fall back to safe defaults', () => {
@@ -31,7 +31,7 @@ test('invalid saved view values fall back to safe defaults', () => {
     }),
   });
 
-  assert.deepEqual(readViewPreference(getStorage), {
+  assert.deepEqual(readViewPreference('user-a', getStorage), {
     tab: 'tasks',
     agendaSection: 'agenda',
     calendarMonth: null,
@@ -48,7 +48,29 @@ test('saved calendar values reject year zero', () => {
     }),
   });
 
-  const view = readViewPreference(getStorage);
+  const view = readViewPreference('user-a', getStorage);
   assert.equal(view.calendarMonth, null);
   assert.equal(view.calendarSelectedDate, null);
+});
+
+test('saved view is scoped to the signed-in user', () => {
+  const store = new Map();
+  const getStorage = () => ({
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => { store.set(key, value); },
+  });
+  saveViewPreference('user-a', {
+    tab: 'agenda',
+    agendaSection: 'calendar',
+    calendarMonth: '2026-12',
+    calendarSelectedDate: '2026-12-26',
+    showArchived: true,
+  }, getStorage);
+
+  const other = readViewPreference('user-b', getStorage);
+  assert.equal(other.tab, 'tasks');
+  assert.equal(other.calendarSelectedDate, null);
+  assert.equal(other.showArchived, false);
+  assert.equal(readViewPreference(null, getStorage).tab, 'tasks');
+  assert.equal(readViewPreference('user-a', getStorage).tab, 'agenda');
 });

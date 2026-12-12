@@ -81,3 +81,20 @@ test('email configuration requires username and password together', () => {
     }
   }
 });
+
+test('warns once in production when forwarded headers arrive without TRUST_PROXY', async () => {
+  const { warnIfUntrustedProxy, resetProxyWarning } = await import('../src/config.js');
+  resetProxyWarning();
+  const warnings = [];
+  const logger = { warn: (message) => warnings.push(message) };
+  const request = { headers: { 'x-forwarded-for': '1.2.3.4' } };
+  warnIfUntrustedProxy(request, { env: { NODE_ENV: 'production' }, logger, trusted: undefined });
+  warnIfUntrustedProxy(request, { env: { NODE_ENV: 'production' }, logger, trusted: undefined });
+  assert.equal(warnings.length, 1);
+  resetProxyWarning();
+  warnIfUntrustedProxy(request, { env: { NODE_ENV: 'production', TRUST_PROXY: '1' }, logger, trusted: '1' });
+  warnIfUntrustedProxy(request, { env: { NODE_ENV: 'development' }, logger, trusted: undefined });
+  warnIfUntrustedProxy({ headers: {} }, { env: { NODE_ENV: 'production' }, logger, trusted: undefined });
+  assert.equal(warnings.length, 1);
+  resetProxyWarning();
+});

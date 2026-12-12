@@ -288,6 +288,9 @@ export function buildCompletionUpdate(now) {
   };
 }
 
+export const maxSnoozeHistory = 50;
+export const maxTasksPerUser = 500;
+
 export function buildSnoozeUpdate(now) {
   return [
     {
@@ -299,9 +302,9 @@ export function buildSnoozeUpdate(now) {
           ],
         },
         snoozeHistory: {
-          $concatArrays: [
-            { $ifNull: ['$snoozeHistory', []] },
-            [now],
+          $slice: [
+            { $concatArrays: [{ $ifNull: ['$snoozeHistory', []] }, [now]] },
+            -maxSnoozeHistory,
           ],
         },
         historyDeletedAt: '$$REMOVE',
@@ -574,6 +577,10 @@ export async function saveTask(userId, taskId, input, {
         await occurrences.deleteMany({ _id: { $in: occurrenceIds }, userId }, { session });
       }
     } else {
+      const taskCount = await tasks.countDocuments({ userId }, { session });
+      if (taskCount >= maxTasksPerUser) {
+        throw new HttpError(409, `You can keep up to ${maxTasksPerUser} tasks. Delete some tasks to add more`);
+      }
       first = firstOccurrence(schedule, now);
       const nextDueAt = input.frequency === 'once'
         ? first.dueAt
