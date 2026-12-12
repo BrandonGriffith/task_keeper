@@ -26,7 +26,11 @@ import {
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
 import { readViewPreference, saveViewPreference } from './viewPreferences.js';
+import { useAgenda } from './hooks/useAgenda.js';
+import { useCalendar } from './hooks/useCalendar.js';
+import { useHistory } from './hooks/useHistory.js';
 import { useNotifications } from './hooks/useNotifications.js';
+import { useTasks } from './hooks/useTasks.js';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
@@ -1187,60 +1191,21 @@ export default function App() {
   });
   const [tab, setTab] = useState('tasks');
   const [agendaSection, setAgendaSection] = useState('agenda');
-  const [tasks, setTasks] = useState([]);
-  const [taskSearch, setTaskSearch] = useState('');
-  const [agenda, setAgenda] = useState([]);
-  const [agendaLoaded, setAgendaLoaded] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => currentCalendarMonth());
-  const [calendarSelectedDate, setCalendarSelectedDate] = useState(null);
-  const [calendarOccurrences, setCalendarOccurrences] = useState([]);
-  const [calendarLoaded, setCalendarLoaded] = useState(false);
-  const [archivedTasks, setArchivedTasks] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [historyNextCursor, setHistoryNextCursor] = useState(null);
-  const [loadingOlderHistory, setLoadingOlderHistory] = useState(false);
   const [modalTask, setModalTask] = useState(undefined);
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
   const [pageError, setPageError] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const [archivedLoaded, setArchivedLoaded] = useState(false);
-  const [loadingArchived, setLoadingArchived] = useState(false);
-  const [clearingHistory, setClearingHistory] = useState(false);
   const activeUserId = useRef(null);
   const sessionGeneration = useRef(0);
   const refreshGeneration = useRef(0);
-  const historyLoadInFlight = useRef(false);
-  const historyGeneration = useRef(0);
-  const historyPageCount = useRef(1);
-  const taskGeneration = useRef(0);
-  const agendaGeneration = useRef(0);
-  const archivedRestoreRequested = useRef(false);
-  const calendarGeneration = useRef(0);
-  const calendarGrid = useMemo(() => calendarDaysForMonth(calendarMonth), [calendarMonth]);
-  const calendarRange = useMemo(() => {
-    const first = calendarGrid[0];
-    const last = calendarGrid.at(-1);
-    return {
-      startAt: localCalendarDate(first.getFullYear(), first.getMonth(), first.getDate()),
-      endAt: localCalendarDate(last.getFullYear(), last.getMonth(), last.getDate() + 1),
-    };
-  }, [calendarGrid]);
 
   function activateUser(nextUser) {
     activeUserId.current = nextUser?.id ?? null;
     sessionGeneration.current += 1;
     refreshGeneration.current += 1;
-    historyGeneration.current += 1;
-    taskGeneration.current += 1;
-    agendaGeneration.current += 1;
-    calendarGeneration.current += 1;
-    setAgenda([]);
-    setAgendaLoaded(false);
-    setCalendarOccurrences([]);
-    setCalendarLoaded(false);
-    historyPageCount.current = 1;
-    historyLoadInFlight.current = false;
-    setLoadingOlderHistory(false);
+    resetHistoryForActivation();
+    resetTasksForActivation();
+    resetAgendaForActivation();
+    resetCalendarForActivation();
     resetNotificationsForActivation();
     if (nextUser) {
       const saved = readViewPreference(nextUser.id);
@@ -1261,13 +1226,9 @@ export default function App() {
 
   function clearUserData(message = '') {
     activateUser(null);
-    setTasks([]);
-    setAgenda([]);
-    setAgendaLoaded(false);
-    setArchivedTasks([]);
-    setArchivedLoaded(false);
-    setHistory([]);
-    setHistoryNextCursor(null);
+    clearTaskData();
+    clearAgendaData();
+    clearHistoryData();
     clearNotificationData();
     setModalTask(undefined);
     setPageError(message);
@@ -1307,12 +1268,12 @@ export default function App() {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
     const requestGeneration = ++refreshGeneration.current;
-    const historyRequest = ++historyGeneration.current;
-    const taskRequest = ++taskGeneration.current;
+    const historyRefresh = beginHistoryRefresh();
+    const taskRequest = beginTaskRefresh();
     const notificationRefresh = beginNotificationRefresh();
     const [taskData, historyData, notificationData, settingsData] = await Promise.all([
       api('/tasks'),
-      loadHistoryPages(api, historyPageCount.current),
+      loadHistoryPages(api, historyRefresh.pageCount),
       loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
       api('/settings/notifications'),
     ]);
@@ -1322,61 +1283,72 @@ export default function App() {
       || refreshGeneration.current !== requestGeneration
     ) return;
 
-    if (taskGeneration.current === taskRequest) setTasks(taskData.tasks);
-    if (historyGeneration.current === historyRequest) {
-      setHistory(historyData.occurrences);
-      setHistoryNextCursor(historyData.next_cursor);
-    }
+    applyTaskRefresh(taskData, taskRequest);
+    applyHistoryRefresh(historyData, historyRefresh.request);
     applyNotificationRefresh(notificationData, notificationRefresh.request);
     setSettings(settingsData);
   }, [api]);
 
-  const refreshTasks = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    const requestGeneration = ++taskGeneration.current;
-    const result = await api('/tasks');
-    if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
-      setTasks(result.tasks);
-    }
-  }, [api]);
+  const {
+    tasks,
+    taskSearch,
+    setTaskSearch,
+    archivedTasks,
+    setArchivedTasks,
+    showArchived,
+    setShowArchived,
+    archivedLoaded,
+    loadingArchived,
+    setLoadingArchived,
+    refreshTasks,
+    openArchivedTasks,
+    beginTaskRefresh,
+    applyTaskRefresh,
+    resetForActivation: resetTasksForActivation,
+    clearTaskData,
+  } = useTasks({ api, activeUserId, setPageError, user, tab });
 
-  const refreshAgenda = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    const requestGeneration = ++agendaGeneration.current;
-    const result = await api('/tasks/agenda');
-    if (activeUserId.current === requestUserId && agendaGeneration.current === requestGeneration) {
-      setAgenda(result.occurrences);
-      setAgendaLoaded(true);
-    }
-  }, [api]);
+  const {
+    agenda,
+    agendaLoaded,
+    refreshAgenda,
+    resetForActivation: resetAgendaForActivation,
+    clearAgendaData,
+  } = useAgenda({ api, activeUserId });
 
-  const refreshCalendar = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    const requestGeneration = ++calendarGeneration.current;
-    const query = new URLSearchParams({
-      start_at: calendarRange.startAt.toISOString(),
-      end_at: calendarRange.endAt.toISOString(),
-    });
-    const result = await api(`/tasks/calendar?${query}`);
-    if (activeUserId.current === requestUserId && calendarGeneration.current === requestGeneration) {
-      setCalendarOccurrences(result.occurrences);
-      setCalendarLoaded(true);
-    }
-  }, [api, calendarRange]);
+  const {
+    calendarMonth,
+    setCalendarMonth,
+    calendarSelectedDate,
+    setCalendarSelectedDate,
+    calendarOccurrences,
+    calendarLoaded,
+    setCalendarLoaded,
+    refreshCalendar,
+    resetForActivation: resetCalendarForActivation,
+  } = useCalendar({ api, activeUserId });
 
-  const refreshHistory = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId || historyLoadInFlight.current) return;
-    const requestGeneration = ++historyGeneration.current;
-    const result = await loadHistoryPages(api, historyPageCount.current);
-    if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-      setHistory(result.occurrences);
-      setHistoryNextCursor(result.next_cursor);
-    }
-  }, [api]);
+  const {
+    history,
+    historyNextCursor,
+    loadingOlderHistory,
+    clearingHistory,
+    refreshHistory,
+    beginHistoryRefresh,
+    applyHistoryRefresh,
+    resetForActivation: resetHistoryForActivation,
+    clearHistoryData,
+    deleteHistoryItem,
+    clearHistory,
+    loadOlderHistory,
+  } = useHistory({
+    api,
+    activeUserId,
+    refreshGeneration,
+    setPageError,
+    refreshSavedData,
+    notify: (message) => notify(message),
+  });
 
   const {
     notifications,
@@ -1469,16 +1441,6 @@ export default function App() {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     });
   }, [user, refreshData]);
-
-  useEffect(() => {
-    if (!showArchived) {
-      archivedRestoreRequested.current = false;
-      return;
-    }
-    if (!user || tab !== 'tasks' || archivedLoaded || archivedRestoreRequested.current) return;
-    archivedRestoreRequested.current = true;
-    void openArchivedTasks();
-  }, [user, tab, showArchived, archivedLoaded]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return;
@@ -1589,95 +1551,6 @@ export default function App() {
       notify('Archived task and its history deleted.');
     } catch (error) {
       setPageError(friendlyErrorMessage(error));
-    }
-  }
-
-  async function deleteHistoryItem(item) {
-    if (!window.confirm(`Delete this history entry for "${item.title}"? Its linked notifications will also be deleted. Any active missed task will remain in My tasks.`)) {
-      return;
-    }
-    const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
-    historyGeneration.current += 1;
-    historyLoadInFlight.current = false;
-    setLoadingOlderHistory(false);
-    try {
-      await api(`/tasks/history/${item.id}`, { method: 'DELETE' });
-      if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
-      notify('History entry deleted.');
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    }
-  }
-
-  async function clearHistory() {
-    if (!window.confirm('Clear all completed and missed history entries? Active missed tasks will remain in My tasks. Linked notifications and delivery records will also be deleted. This cannot be undone.')) {
-      return;
-    }
-    const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
-    historyGeneration.current += 1;
-    historyLoadInFlight.current = false;
-    setLoadingOlderHistory(false);
-    setClearingHistory(true);
-    try {
-      await api('/tasks/history', { method: 'DELETE' });
-      if (activeUserId.current !== requestUserId) return;
-      historyPageCount.current = 1;
-      await refreshSavedData();
-      notify('History cleared.');
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    } finally {
-      setClearingHistory(false);
-    }
-  }
-
-  async function loadOlderHistory() {
-    if (historyNextCursor === null || historyLoadInFlight.current) return;
-    const requestUserId = activeUserId.current;
-    const requestGeneration = ++historyGeneration.current;
-    const request = {};
-    historyLoadInFlight.current = request;
-    setLoadingOlderHistory(true);
-    try {
-      const query = new URLSearchParams({
-        limit: '100',
-        before_due_at: historyNextCursor.due_at,
-        before_id: historyNextCursor.id,
-      });
-      const page = await api(`/tasks/history?${query}`);
-      if (activeUserId.current !== requestUserId || historyGeneration.current !== requestGeneration) return;
-      setHistory((items) => [...items, ...page.occurrences]);
-      setHistoryNextCursor(page.next_cursor);
-      historyPageCount.current += 1;
-    } catch (error) {
-      if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-        setPageError(friendlyErrorMessage(error));
-      }
-    } finally {
-      if (historyLoadInFlight.current === request) {
-        historyLoadInFlight.current = false;
-        setLoadingOlderHistory(false);
-      }
-    }
-  }
-
-  async function openArchivedTasks() {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    setLoadingArchived(true);
-    try {
-      const result = await api('/tasks?archived=true');
-      if (activeUserId.current !== requestUserId) return;
-      setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
-      setArchivedLoaded(true);
-      setShowArchived(true);
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    } finally {
-      if (activeUserId.current === requestUserId) setLoadingArchived(false);
     }
   }
 
