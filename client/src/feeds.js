@@ -1,3 +1,5 @@
+import { ApiError } from './api.js';
+
 export async function loadHistoryPages(api, pageCount) {
   let cursor = null;
   const occurrences = [];
@@ -30,7 +32,7 @@ export async function loadNotificationPages(api, { pageCount = 1, unreadOnly = f
     const result = await api(`/notifications?${query}`);
     if (page === 0) {
       if (!Number.isSafeInteger(result.notification_sequence) || result.notification_sequence < 0) {
-        throw new Error('The server returned an invalid notification response. Please try again.');
+        throw new ApiError('The server returned an invalid notification response. Please try again.');
       }
       unreadCount = result.unread_count;
       notificationSequence = result.notification_sequence;
@@ -57,17 +59,17 @@ export async function loadNewUnreadNotifications(api, after) {
     });
     const result = await api(`/notifications?${query}`);
     if (!Number.isSafeInteger(result.notification_sequence) || result.notification_sequence < 0) {
-      throw new Error('The server returned an invalid notification response. Please try again.');
+      throw new ApiError('The server returned an invalid notification response. Please try again.');
     }
     let previous = cursor;
     for (const notification of result.notifications) {
       if (!Number.isSafeInteger(notification.sequence) || notification.sequence <= previous) {
-        throw new Error('The server returned an invalid notification response. Please try again.');
+        throw new ApiError('The server returned an invalid notification response. Please try again.');
       }
       previous = notification.sequence;
     }
     if (result.next_sequence !== null && (result.next_sequence !== previous || previous <= cursor)) {
-      throw new Error('The server returned an invalid notification response. Please try again.');
+      throw new ApiError('The server returned an invalid notification response. Please try again.');
     }
     notifications.push(...result.notifications);
     const last = result.notifications.at(-1);

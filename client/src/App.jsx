@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api as rawApi, createAuthenticatedApi, refreshAfterMutation } from './api.js';
+import {
+  ApiError,
+  api as rawApi,
+  createAuthenticatedApi,
+  friendlyErrorMessage,
+  refreshAfterMutation,
+} from './api.js';
 import {
   foregroundReminderToast,
   loadHistoryPages,
@@ -498,7 +504,7 @@ function AuthScreen({
       });
       onSignedIn(result.user);
     } catch (cause) {
-      setError(cause.message);
+      setError(friendlyErrorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -598,6 +604,16 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
       'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
     )].filter((element) => element.getClientRects().length);
     dialog.querySelector('input')?.focus();
+    // Make everything outside the dialog inert and hidden from assistive technology.
+    const hidden = [];
+    for (let node = dialog.parentElement; node && node !== document.body; node = node.parentElement) {
+      for (const sibling of node.parentElement?.children ?? []) {
+        if (sibling === node || sibling.matches('script, [role="status"]')) continue;
+        hidden.push([sibling, sibling.inert, sibling.getAttribute('aria-hidden')]);
+        sibling.inert = true;
+        sibling.setAttribute('aria-hidden', 'true');
+      }
+    }
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -622,15 +638,22 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      for (const [element, wasInert, ariaHidden] of hidden) {
+        element.inert = wasInert;
+        if (ariaHidden === null) element.removeAttribute('aria-hidden');
+        else element.setAttribute('aria-hidden', ariaHidden);
+      }
       if (previousFocus.current?.isConnected) previousFocus.current.focus();
     };
   }, []);
   useLayoutEffect(() => {
     if (busy) dialogRef.current?.focus();
   }, [busy]);
-  const now = new Date();
+  // Freeze "now" while the dialog is open so defaults and min date don't shift mid-edit.
+  const openedAt = useRef(null);
+  if (openedAt.current === null) openedAt.current = new Date();
+  const now = openedAt.current;
   const defaults = defaultTaskSchedule(now);
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const monthLength = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const [form, setForm] = useState(() => ({
     title: task?.title ?? '',
@@ -645,6 +668,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     yearlyDay: task?.yearly_day ?? defaults.yearlyDay,
   }));
   const [error, setError] = useState('');
+  const today = dateKeyInTimezone(now, form.timezone);
   const yearDays = new Date(2000, form.yearlyMonth, 0).getDate();
   const allowedYearDays = form.yearlyMonth === 2 ? Math.min(yearDays, 28) : yearDays;
 
@@ -678,7 +702,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
       await onSave(payload);
       onClose();
     } catch (cause) {
-      setError(cause.message);
+      setError(friendlyErrorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -688,7 +712,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) closeRef.current();
     }}>
-      <section ref={dialogRef} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-form-title" aria-busy={busy} tabIndex="-1">
+      <section ref={dialogRef} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-form-title" aria-describedby={error ? 'task-form-error' : undefined} aria-busy={busy} tabIndex="-1">
         <div className="modal-heading">
           <div>
             <p className="eyebrow">{task ? 'Update your routine' : 'Make room for what matters'}</p>
@@ -696,7 +720,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
           </div>
           <button className="icon-button" aria-label="Close" disabled={busy} onClick={onClose}>×</button>
         </div>
-        <form className="stack-form" onSubmit={submit}>
+        <form className="stack-form" onSubmit={submit} aria-describedby={error ? 'task-form-error' : undefined}>
           <fieldset className="task-form-fields" disabled={busy}>
             <label>
               Task name
@@ -826,7 +850,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
           <p className="timezone-note">
             Times follow this task's timezone: <strong>{form.timezone}</strong>
           </p>
-          {error && <p className="error-message" role="alert">{error}</p>}
+          {error && <p id="task-form-error" className="error-message" role="alert">{error}</p>}
           <div className="form-actions">
             <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button>
             <button className="primary-button" disabled={busy}>
@@ -1159,9 +1183,13 @@ function NotificationSettings({
   );
 }
 
+function currentCalendarMonth() {
+  const now = new Date();
+  return localCalendarDate(now.getFullYear(), now.getMonth(), 1);
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
-  const [restoredView] = useState(readViewPreference);
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
   const [authChecked, setAuthChecked] = useState(false);
   const [authRetryKey, setAuthRetryKey] = useState(0);
@@ -1169,21 +1197,14 @@ export default function App() {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
   });
-  const [tab, setTab] = useState(restoredView.tab);
-  const [agendaSection, setAgendaSection] = useState(restoredView.agendaSection);
+  const [tab, setTab] = useState('tasks');
+  const [agendaSection, setAgendaSection] = useState('agenda');
   const [tasks, setTasks] = useState([]);
   const [taskSearch, setTaskSearch] = useState('');
   const [agenda, setAgenda] = useState([]);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => {
-    if (restoredView.calendarMonth) {
-      const [year, month] = restoredView.calendarMonth.split('-').map(Number);
-      return localCalendarDate(year, month - 1, 1);
-    }
-    const now = new Date();
-    return localCalendarDate(now.getFullYear(), now.getMonth(), 1);
-  });
-  const [calendarSelectedDate, setCalendarSelectedDate] = useState(restoredView.calendarSelectedDate);
+  const [calendarMonth, setCalendarMonth] = useState(() => currentCalendarMonth());
+  const [calendarSelectedDate, setCalendarSelectedDate] = useState(null);
   const [calendarOccurrences, setCalendarOccurrences] = useState([]);
   const [calendarLoaded, setCalendarLoaded] = useState(false);
   const [archivedTasks, setArchivedTasks] = useState([]);
@@ -1200,9 +1221,9 @@ export default function App() {
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
   const [pageError, setPageError] = useState('');
   const [toast, setToast] = useState('');
-  const [showArchived, setShowArchived] = useState(restoredView.showArchived);
+  const [showArchived, setShowArchived] = useState(false);
   const [archivedLoaded, setArchivedLoaded] = useState(false);
-  const [loadingArchived, setLoadingArchived] = useState(restoredView.showArchived);
+  const [loadingArchived, setLoadingArchived] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState('');
   const [clearingHistory, setClearingHistory] = useState(false);
@@ -1213,6 +1234,8 @@ export default function App() {
   const [browserAlertsReady, setBrowserAlertsReady] = useState(false);
   const [backgroundPushReady, setBackgroundPushReady] = useState(false);
   const notificationCursor = useRef(null);
+  const pollNotificationsRef = useRef(null);
+  const notificationPollInFlight = useRef(null);
   const toastTimer = useRef(null);
   const activeUserId = useRef(null);
   const sessionGeneration = useRef(0);
@@ -1255,11 +1278,26 @@ export default function App() {
     historyLoadInFlight.current = false;
     notificationLoadInFlight.current = false;
     notificationCursor.current = null;
+    notificationPollInFlight.current = null;
     setLoadingOlderHistory(false);
     setLoadingOlderNotifications(false);
     setSettings(null);
     setSettingsBusy(false);
     setSettingsNotice('');
+    if (nextUser) {
+      const saved = readViewPreference(nextUser.id);
+      setTab(saved.tab);
+      setAgendaSection(saved.agendaSection);
+      if (saved.calendarMonth) {
+        const [year, month] = saved.calendarMonth.split('-').map(Number);
+        setCalendarMonth(localCalendarDate(year, month - 1, 1));
+      } else {
+        setCalendarMonth(currentCalendarMonth());
+      }
+      setCalendarSelectedDate(saved.calendarSelectedDate);
+      setShowArchived(saved.showArchived);
+      setLoadingArchived(saved.showArchived && saved.tab === 'tasks');
+    }
     setUser(nextUser);
   }
 
@@ -1283,6 +1321,7 @@ export default function App() {
     setAgendaSection('agenda');
     setTab('tasks');
     setCalendarSelectedDate(null);
+    setCalendarMonth(currentCalendarMonth());
   }
 
   const api = useMemo(() => createAuthenticatedApi(
@@ -1291,7 +1330,6 @@ export default function App() {
     () => {
       clearUserData('Your session has expired; sign in again.');
       if ('serviceWorker' in navigator) {
-        const expiredGeneration = sessionGeneration.current;
         setAuthChecked(false);
         void unsubscribeCurrentPushSubscription(navigator.serviceWorker).catch((cause) => {
           console.error('Could not remove the expired session’s browser push subscription.', cause);
@@ -1299,9 +1337,7 @@ export default function App() {
             setPageError('Your session expired, and this browser could not unsubscribe from push reminders. Sign in again to remove it.');
           }
         }).finally(() => {
-          if (!activeUserId.current && sessionGeneration.current === expiredGeneration) {
-            setAuthChecked(true);
-          }
+          setAuthChecked(true);
         });
       }
     },
@@ -1412,11 +1448,11 @@ export default function App() {
           if (!active) return;
           if (error.status === 401) break;
           if (error.status !== undefined && error.status < 500) {
-            if (active) setPageError(error.message);
+            if (active) setPageError(friendlyErrorMessage(error));
             break;
           }
           if (attempt >= authRetryDelaysMs.length) {
-            if (active) setPageError(error.message);
+            if (active) setPageError(friendlyErrorMessage(error));
             break;
           }
           await new Promise((resolve) => {
@@ -1439,7 +1475,7 @@ export default function App() {
     if (!user) return;
     const requestUserId = user.id;
     refreshData().catch((error) => {
-      if (activeUserId.current === requestUserId) setPageError(error.message);
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     });
   }, [user, refreshData]);
 
@@ -1459,120 +1495,119 @@ export default function App() {
     if (agendaSection === 'calendar') {
       setCalendarLoaded(false);
       refreshCalendar().catch((error) => {
-        if (activeUserId.current === requestUserId) setPageError(error.message);
+        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
       });
     } else {
       refreshAgenda().catch((error) => {
-        if (activeUserId.current === requestUserId) setPageError(error.message);
+        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
       });
     }
   }, [user, tab, agendaSection, refreshAgenda, refreshCalendar]);
 
+  // The poll body is rebuilt every render so it always sees the latest tab/settings,
+  // while the interval below depends only on the signed-in user and never resets.
+  pollNotificationsRef.current = async (isActive) => {
+    if (notificationPollInFlight.current) return;
+    const token = {};
+    notificationPollInFlight.current = token;
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) {
+      notificationPollInFlight.current = null;
+      return;
+    }
+    const active = () => isActive() && activeUserId.current === requestUserId;
+    try {
+      void refreshTasks().catch((error) => {
+        if (active()) console.error('Task refresh failed; it will retry automatically.', error);
+      });
+      void refreshHistory().catch((error) => {
+        if (active()) console.error('History refresh failed; it will retry automatically.', error);
+      });
+      if (tab === 'agenda') {
+        const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
+        void refresh().catch((error) => {
+          if (active()) console.error('Agenda refresh failed; it will retry automatically.', error);
+        });
+      }
+      if (!settingsLoaded) {
+        void api('/settings/notifications').then((result) => {
+          if (active()) setSettings(result);
+        }).catch((error) => {
+          if (active()) console.error('Notification settings refresh failed; it will retry automatically.', error);
+        });
+      }
+      if (notificationLoadInFlight.current) return;
+      const notificationRequest = ++notificationGeneration.current;
+      const cursor = notificationCursor.current;
+      const [result, unread] = await Promise.all([
+        loadNotificationPages(api, { pageCount: notificationPageCount.current }),
+        cursor !== null ? loadNewUnreadNotifications(api, cursor) : Promise.resolve(null),
+      ]);
+      if (!active() || notificationGeneration.current !== notificationRequest) return;
+      const unseen = unread?.notifications ?? [];
+      setNotifications((current) => (
+        sameNotifications(current, result.notifications) ? current : result.notifications
+      ));
+      setNotificationNextCursor(result.next_cursor);
+      setUnreadCount(result.unread_count);
+      // Advance the cursor before delivering so a failed delivery is attempted once,
+      // not re-fetched and re-alerted on every poll.
+      if (notificationCursor.current === null) {
+        notificationCursor.current = result.notification_sequence;
+      } else if (unread) {
+        notificationCursor.current = unread.cursor;
+      }
+      if (unseen.length) {
+        const reminderToast = foregroundReminderToast(unseen);
+        let shownNatively = false;
+        if (browserAlertsReady) {
+          const reminders = unseen.filter((notification) => notification.kind === 'reminder');
+          if (reminders.length) {
+            try {
+              const registration = await navigator.serviceWorker.getRegistration();
+              if (!registration) throw new Error('No service worker is registered for browser alerts.');
+              if (!active()) return;
+              const results = await Promise.allSettled(reminders.map((notification) => registration.showNotification(
+                notification.title,
+                {
+                  body: notification.body,
+                  icon: '/icon.svg',
+                  badge: '/icon.svg',
+                  tag: notification.id,
+                  data: { url: '/' },
+                },
+              )));
+              const failure = results.find((item) => item.status === 'rejected');
+              if (failure) throw failure.reason;
+              shownNatively = true;
+            } catch (error) {
+              console.error('Could not display a task reminder browser notification.', error);
+            }
+          }
+        }
+        if (!shownNatively && document.visibilityState === 'visible' && reminderToast) {
+          notify(reminderToast);
+        }
+      }
+    } catch (error) {
+      if (active()) console.error('Notification polling failed; it will retry automatically.', error);
+    } finally {
+      if (notificationPollInFlight.current === token) notificationPollInFlight.current = null;
+    }
+  };
+
   useEffect(() => {
     if (!user) return undefined;
     let active = true;
-    let polling = false;
-    const pollNotifications = async () => {
-      if (polling) return;
-      polling = true;
-      const requestUserId = user.id;
-      try {
-        void refreshTasks().catch((error) => {
-          if (active) console.error('Task refresh failed; it will retry automatically.', error);
-        });
-        void refreshHistory().catch((error) => {
-          if (active) console.error('History refresh failed; it will retry automatically.', error);
-        });
-        if (tab === 'agenda') {
-          const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
-          void refresh().catch((error) => {
-            if (active) console.error('Agenda refresh failed; it will retry automatically.', error);
-          });
-        }
-        if (!settingsLoaded) {
-          void api('/settings/notifications').then((result) => {
-            if (active && activeUserId.current === requestUserId) setSettings(result);
-          }).catch((error) => {
-            if (active) console.error('Notification settings refresh failed; it will retry automatically.', error);
-          });
-        }
-        if (notificationLoadInFlight.current) return;
-        const notificationRequest = ++notificationGeneration.current;
-        const cursor = notificationCursor.current;
-        const [result, unread] = await Promise.all([
-          loadNotificationPages(api, { pageCount: notificationPageCount.current }),
-          cursor !== null ? loadNewUnreadNotifications(api, cursor) : Promise.resolve(null),
-        ]);
-        if (!active || activeUserId.current !== requestUserId
-          || notificationGeneration.current !== notificationRequest) return;
-        const unseen = unread?.notifications ?? [];
-        setNotifications((current) => (
-          sameNotifications(current, result.notifications) ? current : result.notifications
-        ));
-        setNotificationNextCursor(result.next_cursor);
-        setUnreadCount(result.unread_count);
-        if (unseen.length) {
-          const reminderToast = foregroundReminderToast(unseen);
-          if (browserAlertsReady) {
-            const reminders = unseen.filter((notification) => notification.kind === 'reminder');
-            if (reminders.length) {
-              try {
-                const registration = await navigator.serviceWorker.getRegistration();
-                if (!registration) throw new Error('No service worker is registered for browser alerts.');
-                if (!active || activeUserId.current !== requestUserId) return;
-                await Promise.all(reminders.map((notification) => registration.showNotification(
-                  notification.title,
-                  {
-                    body: notification.body,
-                    icon: '/icon.svg',
-                    badge: '/icon.svg',
-                    tag: notification.id,
-                    data: { url: '/' },
-                  },
-                )));
-              } catch (error) {
-                console.error('Could not display a task reminder browser notification.', error);
-                if (document.visibilityState === 'visible' && reminderToast) {
-                  notify(reminderToast);
-                } else {
-                  return;
-                }
-              }
-            }
-          }
-          if (!browserAlertsReady && document.visibilityState === 'visible' && reminderToast) {
-            notify(reminderToast);
-          }
-        }
-        if (!active || activeUserId.current !== requestUserId) return;
-        if (notificationCursor.current === null) {
-          notificationCursor.current = result.notification_sequence;
-        } else if (unread) {
-          notificationCursor.current = unread.cursor;
-        }
-      } catch (error) {
-        if (active) console.error('Notification polling failed; it will retry automatically.', error);
-      } finally {
-        polling = false;
-      }
-    };
-    const interval = window.setInterval(pollNotifications, 15_000);
+    const run = () => pollNotificationsRef.current?.(() => active);
+    const initial = window.setTimeout(run, 0);
+    const interval = window.setInterval(run, 15_000);
     return () => {
       active = false;
+      window.clearTimeout(initial);
       window.clearInterval(interval);
     };
-  }, [
-    user,
-    api,
-    refreshTasks,
-    refreshHistory,
-    refreshAgenda,
-    refreshCalendar,
-    browserAlertsReady,
-    settingsLoaded,
-    tab,
-    agendaSection,
-  ]);
+  }, [user]);
 
   useEffect(() => {
     let active = true;
@@ -1626,14 +1661,15 @@ export default function App() {
   }, [unreadCount]);
 
   useEffect(() => {
-    saveViewPreference({
+    if (!user) return;
+    saveViewPreference(user.id, {
       tab,
       agendaSection,
       calendarMonth: localMonthString(calendarMonth),
       calendarSelectedDate,
       showArchived,
     });
-  }, [tab, agendaSection, calendarMonth, calendarSelectedDate, showArchived]);
+  }, [user, tab, agendaSection, calendarMonth, calendarSelectedDate, showArchived]);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
@@ -1682,7 +1718,7 @@ export default function App() {
       await refreshSavedData();
       notify('Nice work. That occurrence is complete.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1692,7 +1728,7 @@ export default function App() {
       await refreshSavedData();
       notify('Reminder snoozed for 30 minutes.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1703,7 +1739,7 @@ export default function App() {
       await refreshSavedData();
       notify('Task archived. Its history is still available.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1714,7 +1750,7 @@ export default function App() {
       await refreshSavedData();
       notify('Task restored.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1728,7 +1764,7 @@ export default function App() {
       await refreshSavedData();
       notify('Archived task and its history deleted.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1747,7 +1783,7 @@ export default function App() {
       await refreshSavedData();
       notify('History entry deleted.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1768,7 +1804,7 @@ export default function App() {
       await refreshSavedData();
       notify('History cleared.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     } finally {
       setClearingHistory(false);
     }
@@ -1785,7 +1821,7 @@ export default function App() {
       await refreshSavedData();
       notify('Notification deleted.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1806,7 +1842,7 @@ export default function App() {
       await refreshSavedData();
       notify('Notifications cleared.');
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     } finally {
       setClearingNotifications(false);
     }
@@ -1823,7 +1859,7 @@ export default function App() {
       setSettings(updated);
       return true;
     } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
       return false;
     } finally {
       if (isCurrentSession()) setSettingsBusy(false);
@@ -1843,28 +1879,33 @@ export default function App() {
   }
 
   async function enableBrowserNotifications() {
+    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
+    if (!isCurrentSession) return;
     setSettingsBusy(true);
     setSettingsNotice('');
     try {
       if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-        throw new Error('This browser does not support browser notifications.');
+        throw new ApiError('This browser does not support browser notifications.');
       }
       if (!window.isSecureContext) {
-        throw new Error('Browser notifications require HTTPS or localhost.');
+        throw new ApiError('Browser notifications require HTTPS or localhost.');
       }
       const permission = await Notification.requestPermission();
+      if (!isCurrentSession()) return;
       setBrowserPermission(permission);
       if (permission !== 'granted') {
-        throw new Error('Allow notifications in your browser to enable task alerts.');
+        throw new ApiError('Allow notifications in your browser to enable task alerts.');
       }
       await navigator.serviceWorker.register('/sw.js');
+      if (!isCurrentSession()) return;
       await navigator.serviceWorker.ready;
+      if (!isCurrentSession()) return;
       setBrowserAlertsReady(true);
       setSettingsNotice('Browser notifications are enabled while task_keeper is open.');
     } catch (error) {
-      setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
     } finally {
-      setSettingsBusy(false);
+      if (isCurrentSession()) setSettingsBusy(false);
     }
   }
 
@@ -1875,23 +1916,23 @@ export default function App() {
     setSettingsNotice('');
     try {
       if (!settings?.availability.system || !settings.publicKey) {
-        throw new Error('Background push is not configured on the server.');
+        throw new ApiError('Background push is not configured on the server.');
       }
       if (
         !('Notification' in window)
         || !('serviceWorker' in navigator)
         || !('PushManager' in window)
       ) {
-        throw new Error('This browser does not support background push.');
+        throw new ApiError('This browser does not support background push.');
       }
       if (!window.isSecureContext) {
-        throw new Error('Background push requires HTTPS or localhost.');
+        throw new ApiError('Background push requires HTTPS or localhost.');
       }
       const permission = await Notification.requestPermission();
       if (!isCurrentSession()) return;
       setBrowserPermission(permission);
       if (permission !== 'granted') {
-        throw new Error('Allow notifications in your browser to enable background push.');
+        throw new ApiError('Allow notifications in your browser to enable background push.');
       }
 
       const registration = await navigator.serviceWorker.register('/sw.js');
@@ -1925,7 +1966,7 @@ export default function App() {
       setSettings(updatedSettings);
       setSettingsNotice('Background push is set up for this browser.');
     } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
     } finally {
       if (isCurrentSession()) setSettingsBusy(false);
     }
@@ -1948,7 +1989,7 @@ export default function App() {
       setBackgroundPushReady(false);
       setSettingsNotice('Background push was removed from this browser.');
     } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(error.message);
+      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
     } finally {
       if (isCurrentSession()) setSettingsBusy(false);
     }
@@ -1963,7 +2004,7 @@ export default function App() {
       if (activeUserId.current !== requestUserId) return;
       await refreshSavedData();
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -1987,7 +2028,7 @@ export default function App() {
       historyPageCount.current += 1;
     } catch (error) {
       if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-        setPageError(error.message);
+        setPageError(friendlyErrorMessage(error));
       }
     } finally {
       if (historyLoadInFlight.current === request) {
@@ -2018,7 +2059,7 @@ export default function App() {
       notificationPageCount.current += 1;
     } catch (error) {
       if (activeUserId.current === requestUserId && notificationGeneration.current === requestGeneration) {
-        setPageError(error.message);
+        setPageError(friendlyErrorMessage(error));
       }
     } finally {
       if (notificationLoadInFlight.current === request) {
@@ -2039,7 +2080,7 @@ export default function App() {
       setArchivedLoaded(true);
       setShowArchived(true);
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(error.message);
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
       if (activeUserId.current === requestUserId) setLoadingArchived(false);
     }
@@ -2057,7 +2098,7 @@ export default function App() {
       );
       clearUserData();
     } catch (error) {
-      setPageError(error.message);
+      setPageError(friendlyErrorMessage(error));
     }
   }
 

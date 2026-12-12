@@ -1,3 +1,5 @@
+import { ApiError } from './api.js';
+
 export function applicationServerKeyFromBase64Url(value) {
   const padded = value + '='.repeat((4 - value.length % 4) % 4);
   const base64 = padded.replaceAll('-', '+').replaceAll('_', '/');
@@ -5,7 +7,7 @@ export function applicationServerKeyFromBase64Url(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-export class BrowserPushUnsubscribeError extends Error {
+export class BrowserPushUnsubscribeError extends ApiError {
   constructor(cause) {
     super('Could not unsubscribe this browser.');
     this.name = 'BrowserPushUnsubscribeError';
@@ -37,9 +39,10 @@ export async function signOutWithPushCleanup(
     try {
       await removeCurrentPushSubscription(serviceWorkerContainer, removeSubscription);
     } catch (error) {
-      if (!(error instanceof BrowserPushUnsubscribeError)) throw error;
       logError(
-        'Could not unsubscribe from push reminders after removing the server subscription; continuing sign-out.',
+        error instanceof BrowserPushUnsubscribeError
+          ? 'Could not unsubscribe from push reminders after removing the server subscription; continuing sign-out.'
+          : 'Could not remove the push subscription before sign-out; continuing sign-out.',
         error,
       );
     }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import { applyTheme, readThemePreference, saveThemePreference } from '../src/theme.js';
 
 test('theme preference reads and writes through browser storage', () => {
@@ -48,4 +50,20 @@ test('applying a theme updates the document and browser theme color', () => {
   applyTheme('light', () => document);
   assert.equal(document.documentElement.dataset.theme, 'light');
   assert.equal(themeColor.value, '#f7f6f2');
+});
+
+function runThemeInit(saved) {
+  const meta = { content: '', setAttribute(_name, value) { this.content = value; } };
+  const documentElement = { dataset: {} };
+  vm.runInNewContext(readFileSync(new URL('../public/theme-init.js', import.meta.url), 'utf8'), {
+    window: { localStorage: { getItem: () => { if (saved instanceof Error) throw saved; return saved; } } },
+    document: { documentElement, querySelector: () => meta },
+  });
+  return { theme: documentElement.dataset.theme, color: meta.content };
+}
+
+test('pre-paint theme script defaults to dark and honors a saved light theme', () => {
+  assert.deepEqual(runThemeInit(null), { theme: 'dark', color: '#090a09' });
+  assert.deepEqual(runThemeInit('light'), { theme: 'light', color: '#f7f6f2' });
+  assert.deepEqual(runThemeInit(new Error('blocked')), { theme: 'dark', color: '#090a09' });
 });
