@@ -35,6 +35,9 @@ app.use((request, response, next) => {
     'Content-Security-Policy',
     "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'",
   );
+  if (process.env.NODE_ENV === 'production' && !request.secure) {
+    return response.status(426).json({ error: 'HTTPS is required' });
+  }
   next();
 });
 app.use((request, _response, next) => {
