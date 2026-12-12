@@ -459,7 +459,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
 endobj
 16 0 obj
-<< /Length 5826 >>
+<< /Length 7537 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
@@ -469,8 +469,8 @@ q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
 BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-12) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (6 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Configuration, security & operations) Tj ET
-BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets in the private environment and use) Tj ET
-BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 676.4 Tm (loopback binding for local-only development.) Tj ET
+BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets private, require HTTPS in production,) Tj ET
+BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 676.4 Tm (and use loopback binding for local-only development.) Tj ET
 q 0.1 0.24 0.2 rg 42 636 526 24 re f Q
 BT /F2 8 Tf 1 1 1 rg 1 0 0 1 49 645 Tm (SETTING) Tj ET
 BT /F2 8 Tf 1 1 1 rg 1 0 0 1 194 645 Tm (DEFAULT) Tj ET
@@ -480,63 +480,85 @@ q 0.86 0.89 0.87 RG 0.45 w 42 616.2 m 568 616.2 l S Q
 BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 623.1 Tm (MONGODB_URI) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 623.1 Tm (required) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 623.1 Tm (MongoDB connection string; keep credentials private.) Tj ET
-q 0.94 0.95 0.94 rg 42 596.4 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 596.4 m 568 596.4 l S Q
+q 0.94 0.95 0.94 rg 42 586.6 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 586.6 m 568 586.6 l S Q
 BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 603.3 Tm (JWT_SECRET) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 603.3 Tm (required \(32+ chars\)) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 603.3 Tm (At least 128 estimated entropy bits; use a random key.) Tj ET
-q 1 1 1 rg 42 576.6 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 576.6 m 568 576.6 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 583.5 Tm (MONGODB_DATABASE) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 583.5 Tm (URI name / task_keeper) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 583.5 Tm (Database selected by the API.) Tj ET
-q 0.94 0.95 0.94 rg 42 556.8 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 556.8 m 568 556.8 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 563.7 Tm (DB_POOL_MAX) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 563.7 Tm (10) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 563.7 Tm (MongoDB maximum connection-pool size.) Tj ET
-q 1 1 1 rg 42 537 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 537 m 568 537 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 543.9 Tm (PORT) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 543.9 Tm (3001) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 543.9 Tm (API listen port.) Tj ET
-q 0.94 0.95 0.94 rg 42 507.4 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 507.4 m 568 507.4 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 524.1 Tm (HOST) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 524.1 Tm (all interfaces) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 524.1 Tm (Optional bind address for API and Vite. Use 127.0.0.1 for) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 514.3 Tm (loopback only.) Tj ET
-q 1 1 1 rg 42 487.6 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 487.6 m 568 487.6 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 494.5 Tm (REDIS_URL) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 494.5 Tm (redis://localhost:6379) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 494.5 Tm (Optional shared auth limits and short-lived response cache.) Tj ET
-q 0.94 0.95 0.94 rg 42 467.8 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 467.8 m 568 467.8 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 474.7 Tm (ENV_FILE) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 474.7 Tm (project .env) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 474.7 Tm (Optional path to the private server environment file.) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 442.8 Tm (RUN LOCALLY) Tj ET
-q 0.1 0.24 0.2 rg 42 350.8 254 79 re f Q
-q 0.1 0.24 0.2 RG 0.7 w 42 350.8 254 79 re S Q
-BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 55 411.3 Tm (WSL / POSIX) Tj ET
-BT /F1 7.1 Tf 1 1 1 rg 1 0 0 1 55 391.7 Tm (docker compose -f compose.redis.yml up -d) Tj ET
-BT /F2 8 Tf 1 1 1 rg 1 0 0 1 55 373.8 Tm (HOST=127.0.0.1 npm run dev) Tj ET
-q 0.1 0.24 0.2 rg 316 350.8 254 79 re f Q
-q 0.1 0.24 0.2 RG 0.7 w 316 350.8 254 79 re S Q
-BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 329 411.3 Tm (WINDOWS POWERSHELL) Tj ET
-BT /F1 8 Tf 1 1 1 rg 1 0 0 1 329 390.8 Tm ($env:HOST = '127.0.0.1') Tj ET
-BT /F2 8 Tf 1 1 1 rg 1 0 0 1 329 373.8 Tm (npm.cmd run dev) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 323.8 Tm (SECURITY BOUNDARIES) Tj ET
-q 0.22 0.49 0.47 rg 42 301.8 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 303.7 Tm (HTTP-only, SameSite=Lax, Secure-in-production cookie; production requests require HTTPS from a trusted proxy.) Tj ET
-q 0.22 0.49 0.47 rg 42 285.1 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 287 Tm (Zod input validation and user-ID-scoped database operations protect application routes.) Tj ET
-q 0.22 0.49 0.47 rg 42 268.4 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 270.3 Tm (Push subscription endpoints are restricted to supported secure providers and owned by one account.) Tj ET
-q 0.22 0.49 0.47 rg 42 251.7 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 253.6 Tm (Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks) Tj ET
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 242.9 Tm (otherwise.) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 603.3 Tm (At least 128 estimated bits; generate with openssl rand) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 593.5 Tm (-base64 48.) Tj ET
+q 1 1 1 rg 42 566.8 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 566.8 m 568 566.8 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 573.7 Tm (MONGODB_DATABASE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 573.7 Tm (URI name / task_keeper) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 573.7 Tm (Database selected by the API.) Tj ET
+q 0.94 0.95 0.94 rg 42 547 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 547 m 568 547 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 553.9 Tm (DB_POOL_MAX) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 553.9 Tm (10) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 553.9 Tm (MongoDB maximum connection-pool size.) Tj ET
+q 1 1 1 rg 42 527.2 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 527.2 m 568 527.2 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 534.1 Tm (PORT) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 534.1 Tm (3001) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 534.1 Tm (API listen port.) Tj ET
+q 0.94 0.95 0.94 rg 42 497.6 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 497.6 m 568 497.6 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 514.3 Tm (HOST) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 514.3 Tm (all interfaces) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 514.3 Tm (Optional bind address for API and Vite. Use 127.0.0.1 for) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 504.5 Tm (loopback only.) Tj ET
+q 1 1 1 rg 42 477.8 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 477.8 m 568 477.8 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 484.7 Tm (REDIS_URL) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 484.7 Tm (redis://localhost:6379) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 484.7 Tm (Optional shared auth limits and short-lived response cache.) Tj ET
+q 0.94 0.95 0.94 rg 42 458 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 458 m 568 458 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 464.9 Tm (ENV_FILE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 464.9 Tm (project .env) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 464.9 Tm (Optional path to the private server environment file.) Tj ET
+q 1 1 1 rg 42 428.4 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 428.4 m 568 428.4 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 445.1 Tm (NODE_ENV) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 445.1 Tm (unset) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 445.1 Tm (production enables Secure cookies and rejects untrusted) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 435.3 Tm (HTTP requests.) Tj ET
+q 0.94 0.95 0.94 rg 42 398.8 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 398.8 m 568 398.8 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 415.5 Tm (TRUST_PROXY) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 415.5 Tm (unset) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 415.5 Tm (Set the trusted proxy IP/CIDR so Express can verify) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 405.7 Tm (forwarded HTTPS.) Tj ET
+q 1 1 1 rg 42 379 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 379 m 568 379 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 385.9 Tm (EMAIL_SMTP_SECURE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 385.9 Tm (false \(STARTTLS\)) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 385.9 Tm (true uses implicit TLS; otherwise STARTTLS is required.) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 354 Tm (RUN LOCALLY) Tj ET
+q 0.1 0.24 0.2 rg 42 262 254 79 re f Q
+q 0.1 0.24 0.2 RG 0.7 w 42 262 254 79 re S Q
+BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 55 322.5 Tm (WSL / POSIX) Tj ET
+BT /F1 7.1 Tf 1 1 1 rg 1 0 0 1 55 302.9 Tm (docker compose -f compose.redis.yml up -d) Tj ET
+BT /F2 8 Tf 1 1 1 rg 1 0 0 1 55 285 Tm (HOST=127.0.0.1 npm run dev) Tj ET
+q 0.1 0.24 0.2 rg 316 262 254 79 re f Q
+q 0.1 0.24 0.2 RG 0.7 w 316 262 254 79 re S Q
+BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 329 322.5 Tm (WINDOWS POWERSHELL) Tj ET
+BT /F1 8 Tf 1 1 1 rg 1 0 0 1 329 302 Tm ($env:HOST = '127.0.0.1') Tj ET
+BT /F2 8 Tf 1 1 1 rg 1 0 0 1 329 285 Tm (npm.cmd run dev) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 235 Tm (SECURITY BOUNDARIES) Tj ET
+q 0.22 0.49 0.47 rg 42 213 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 214.9 Tm (Production: terminate TLS at the trusted proxy, redirect HTTP to HTTPS, set TRUST_PROXY, and keep the app listener private.) Tj ET
+q 0.22 0.49 0.47 rg 42 196.3 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 198.2 Tm (Production requests must be HTTPS as seen by Express; session cookies are HTTP-only, SameSite=Lax, and Secure.) Tj ET
+q 0.22 0.49 0.47 rg 42 179.6 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 181.5 Tm (SMTP uses implicit TLS or requires STARTTLS; uncertain email send outcomes are cancelled to avoid duplicate messages.) Tj ET
+q 0.22 0.49 0.47 rg 42 162.9 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 164.8 Tm (Zod input validation and user-ID-scoped database operations protect application routes.) Tj ET
+q 0.22 0.49 0.47 rg 42 146.2 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 148.1 Tm (Push subscription endpoints are restricted to supported secure providers and owned by one account.) Tj ET
+q 0.22 0.49 0.47 rg 42 129.5 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 131.4 Tm (Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 120.7 Tm (otherwise.) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 81 m 570 81 l S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 62 Tm (BUILD  npm run build     TEST  npm test     DOCS  npm run docs:pdf) Tj ET
 BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-12-12) Tj ET
@@ -564,5 +586,5 @@ xref
 trailer
 << /Size 17 /Root 1 0 R >>
 startxref
-36539
+38250
 %%EOF
