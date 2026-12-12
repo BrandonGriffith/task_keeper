@@ -13,3 +13,14 @@ test('sameNotifications compares the rendered notification fields', () => {
   assert.equal(sameNotifications([base], []), false);
   assert.equal(sameNotifications([], []), true);
 });
+
+const { calendarDaysForMonth, calendarRangeForGrid, localCalendarDate } = await import('../src/calendarDates.js');
+
+test('calendar grid covers whole weeks and the range spans it', () => {
+  const grid = calendarDaysForMonth(localCalendarDate(2026, 1, 1));
+  assert.equal(grid.length % 7, 0);
+  assert.equal(grid[0].getDay(), 0);
+  const range = calendarRangeForGrid(grid);
+  assert.equal(range.startAt.getTime(), grid[0].getTime());
+  assert.equal(range.endAt.getTime(), localCalendarDate(2026, 1, 1 + grid.length).getTime());
+});
