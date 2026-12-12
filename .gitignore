@@ -4,3 +4,6 @@ client/dist/
 .env
 .env.*
 npm-debug.log*
+
+# Blender icon virtualenv
+.venv-blender/
