@@ -39,3 +39,24 @@ export function emailConfigured() {
 export function pushConfigured() {
   return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 }
+
+let proxyWarningIssued = false;
+
+export function resetProxyWarning() {
+  proxyWarningIssued = false;
+}
+
+// Logs once when a production deployment receives forwarded headers without TRUST_PROXY,
+// because rate limits would then key every client on the proxy's address.
+export function warnIfUntrustedProxy(request, {
+  env = process.env,
+  logger = console,
+  trusted = env.TRUST_PROXY || process.argv.includes('--trust-local-dev-proxy'),
+} = {}) {
+  if (proxyWarningIssued || env.NODE_ENV !== 'production' || trusted) return;
+  if (!request.headers?.['x-forwarded-for']) return;
+  proxyWarningIssued = true;
+  logger.warn(
+    'Requests include X-Forwarded-For but TRUST_PROXY is not set; rate limiting treats all clients behind the proxy as one IP. Set TRUST_PROXY to your proxy configuration.',
+  );
+}

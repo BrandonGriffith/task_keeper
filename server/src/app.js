@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import authRouter, { requireAuth } from './auth.js';
-import { configureProxyTrust } from './config.js';
+import { rateLimit } from 'express-rate-limit';
+import { configureProxyTrust, warnIfUntrustedProxy } from './config.js';
 import { getDatabase } from './db.js';
 import { errorHandler, HttpError } from './errors.js';
+import { createRateLimitStore } from './redis.js';
 import notificationsRouter from './notifications.js';
 import { hasTrustedMutationOrigin, trustedForwardedHost } from './requestSecurity.js';
 import tasksRouter from './tasks.js';
@@ -27,6 +29,10 @@ app.use((_request, response, next) => {
   );
   next();
 });
+app.use((request, _response, next) => {
+  warnIfUntrustedProxy(request);
+  next();
+});
 app.use(express.json({ limit: '32kb' }));
 app.use(cookieParser());
 app.use((request, _response, next) => {
@@ -41,14 +47,35 @@ app.use((request, _response, next) => {
   return next();
 });
 
-app.get('/api/health', async (_request, response) => {
+const limiterOptions = { standardHeaders: 'draft-7', legacyHeaders: false };
+const apiLimitMessage = { error: 'Too many requests; please wait a moment and try again' };
+
+// Per signed-in user. The UI polls about every 15 s (a few requests each), so 600/min is generous.
+export const apiLimiter = rateLimit({
+  ...limiterOptions,
+  windowMs: 60_000,
+  limit: Number(process.env.API_RATE_LIMIT) || 600,
+  store: createRateLimitStore('task_keeper:api:'),
+  keyGenerator: (request) => `user:${request.user.id}`,
+  message: apiLimitMessage,
+});
+
+const healthLimiter = rateLimit({
+  ...limiterOptions,
+  windowMs: 60_000,
+  limit: 60,
+  store: createRateLimitStore('task_keeper:health:'),
+  message: apiLimitMessage,
+});
+
+app.get('/api/health', healthLimiter, async (_request, response) => {
   await getDatabase().command({ ping: 1 });
   return response.json({ status: 'ok' });
 });
 
 app.use('/api/auth', authRouter);
-app.use('/api/tasks', requireAuth, tasksRouter);
-app.use('/api', requireAuth, notificationsRouter);
+app.use('/api/tasks', requireAuth, apiLimiter, tasksRouter);
+app.use('/api', requireAuth, apiLimiter, notificationsRouter);
 
 if (existsSync(clientDist)) {
   app.use(express.static(clientDist));

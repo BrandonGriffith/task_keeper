@@ -1,4 +1,8 @@
-const viewPreferenceKey = 'task_keeper_active_view';
+const viewPreferenceKeyPrefix = 'task_keeper_active_view';
+
+function viewPreferenceKey(userId) {
+  return `${viewPreferenceKeyPrefix}:${userId}`;
+}
 const validTabs = new Set(['tasks', 'agenda', 'history', 'notifications']);
 const validAgendaSections = new Set(['agenda', 'calendar']);
 
@@ -25,9 +29,10 @@ function defaultViewPreference() {
   };
 }
 
-export function readViewPreference(getStorage = () => window.sessionStorage) {
+export function readViewPreference(userId, getStorage = () => window.sessionStorage) {
+  if (!userId) return defaultViewPreference();
   try {
-    const saved = getStorage().getItem(viewPreferenceKey);
+    const saved = getStorage().getItem(viewPreferenceKey(userId));
     if (!saved) return defaultViewPreference();
 
     const value = JSON.parse(saved);
@@ -48,9 +53,10 @@ export function readViewPreference(getStorage = () => window.sessionStorage) {
   }
 }
 
-export function saveViewPreference(view, getStorage = () => window.sessionStorage) {
+export function saveViewPreference(userId, view, getStorage = () => window.sessionStorage) {
+  if (!userId) return;
   try {
-    getStorage().setItem(viewPreferenceKey, JSON.stringify(view));
+    getStorage().setItem(viewPreferenceKey(userId), JSON.stringify(view));
   } catch (error) {
     console.error('Could not save active view.', error);
   }

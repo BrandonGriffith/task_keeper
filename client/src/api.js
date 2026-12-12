@@ -1,3 +1,17 @@
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ApiError';
+    if (status !== undefined) this.status = status;
+  }
+}
+
+export const genericErrorMessage = 'Something went wrong. Please try again.';
+
+export function friendlyErrorMessage(error, fallback = genericErrorMessage) {
+  return error instanceof ApiError && error.message ? error.message : fallback;
+}
+
 export async function api(path, options = {}) {
   let response;
   try {
@@ -10,7 +24,7 @@ export async function api(path, options = {}) {
       },
     });
   } catch {
-    throw new Error('Could not connect to Task Keeper. Check your connection and try again.');
+    throw new ApiError('Could not connect to Task Keeper. Check your connection and try again.');
   }
 
   if (response.status === 204) return null;
@@ -20,7 +34,7 @@ export async function api(path, options = {}) {
     data = body && typeof body === 'object' ? body : {};
   } catch {
     if (response.ok) {
-      throw new Error('The server returned an invalid response. Please try again.');
+      throw new ApiError('The server returned an invalid response. Please try again.');
     }
     data = {};
   }
@@ -28,9 +42,7 @@ export async function api(path, options = {}) {
     const message = response.status >= 500
       ? 'Something went wrong. Please try again.'
       : data.error || 'The request could not be completed.';
-    const error = new Error(message);
-    error.status = response.status;
-    throw error;
+    throw new ApiError(message, response.status);
   }
   return data;
 }
