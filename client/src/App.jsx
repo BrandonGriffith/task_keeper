@@ -1,43 +1,27 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ApiError,
-  api as rawApi,
-  createAuthenticatedApi,
-  friendlyErrorMessage,
-  refreshAfterMutation,
-} from './api.js';
-import {
-  foregroundReminderToast,
-  loadHistoryPages,
-  loadNewUnreadNotifications,
-  loadNotificationPages,
-} from './feeds.js';
-import {
-  applicationServerKeyFromBase64Url,
-  removeCurrentPushSubscription,
-  signOutWithPushCleanup,
-  unsubscribeCurrentPushSubscription,
-} from './push.js';
-import { createSessionGuard } from './sessionGuard.js';
-import {
-  shouldShowBackgroundPushControls,
-  shouldShowBrowserAlertsSetup,
-} from './notificationSettings.js';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from 'react';
+import { friendlyErrorMessage, refreshAfterMutation } from './api.js';
+import { loadHistoryPages, loadNotificationPages } from './feeds.js';
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
 import { readViewPreference, saveViewPreference } from './viewPreferences.js';
+import { useAuthSession } from './hooks/useAuthSession.js';
+import { useAgenda } from './hooks/useAgenda.js';
+import { useCalendar } from './hooks/useCalendar.js';
+import { useHistory } from './hooks/useHistory.js';
+import { useNotifications } from './hooks/useNotifications.js';
+import { useTasks } from './hooks/useTasks.js';
+import { currentCalendarMonth } from './calendarDates.js';
 
 import {
   notificationDateFormatter,
-  localTimezone,
   filterTasksByQuery,
   formatDue,
-  dateKeyInTimezone,
-  formatAgendaDate,
-  formatAgendaTime,
   localCalendarDate,
-  calendarDaysForMonth,
-  localDateString,
   localMonthString,
 } from './lib/format.js';
 
@@ -52,19 +36,6 @@ import { ThemeFooter } from './components/ThemeFooter.jsx';
 export { filterTasksByQuery };
 export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
 const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
-
-function sameNotifications(current, next) {
-  return current.length === next.length && current.every((notification, index) => {
-    const candidate = next[index];
-    return notification.id === candidate.id
-      && notification.occurrence_id === candidate.occurrence_id
-      && notification.kind === candidate.kind
-      && notification.title === candidate.title
-      && notification.body === candidate.body
-      && notification.read_at === candidate.read_at
-      && notification.created_at === candidate.created_at;
-  });
-}
 
 function currentPageDetails(tab, agendaSection, showArchived) {
   if (tab === 'tasks') {
@@ -81,107 +52,37 @@ function currentPageDetails(tab, agendaSection, showArchived) {
   return { label: 'Notifications', symbol: '♧', tone: 'notifications' };
 }
 
-function currentCalendarMonth() {
-  const now = new Date();
-  return localCalendarDate(now.getFullYear(), now.getMonth(), 1);
-}
-
 export default function App() {
-  const [user, setUser] = useState(null);
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
-  const [authChecked, setAuthChecked] = useState(false);
-  const [authRetryKey, setAuthRetryKey] = useState(0);
   const [darkMode, setDarkMode] = useState(() => {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
   });
   const [tab, setTab] = useState('tasks');
   const [agendaSection, setAgendaSection] = useState('agenda');
-  const [tasks, setTasks] = useState([]);
-  const [taskSearch, setTaskSearch] = useState('');
-  const [agenda, setAgenda] = useState([]);
-  const [agendaLoaded, setAgendaLoaded] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => currentCalendarMonth());
-  const [calendarSelectedDate, setCalendarSelectedDate] = useState(null);
-  const [calendarOccurrences, setCalendarOccurrences] = useState([]);
-  const [calendarLoaded, setCalendarLoaded] = useState(false);
-  const [archivedTasks, setArchivedTasks] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [historyNextCursor, setHistoryNextCursor] = useState(null);
-  const [loadingOlderHistory, setLoadingOlderHistory] = useState(false);
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [notificationNextCursor, setNotificationNextCursor] = useState(null);
-  const [loadingOlderNotifications, setLoadingOlderNotifications] = useState(false);
-  const [settings, setSettings] = useState(null);
-  const settingsLoaded = settings !== null;
   const [modalTask, setModalTask] = useState(undefined);
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
-  const [pageError, setPageError] = useState('');
-  const [toast, setToast] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const [archivedLoaded, setArchivedLoaded] = useState(false);
-  const [loadingArchived, setLoadingArchived] = useState(false);
-  const [settingsBusy, setSettingsBusy] = useState(false);
-  const [settingsNotice, setSettingsNotice] = useState('');
-  const [clearingHistory, setClearingHistory] = useState(false);
-  const [clearingNotifications, setClearingNotifications] = useState(false);
-  const [browserPermission, setBrowserPermission] = useState(() => (
-    'Notification' in window ? Notification.permission : 'unsupported'
-  ));
-  const [browserAlertsReady, setBrowserAlertsReady] = useState(false);
-  const [backgroundPushReady, setBackgroundPushReady] = useState(false);
-  const notificationCursor = useRef(null);
-  const pollNotificationsRef = useRef(null);
-  const notificationPollInFlight = useRef(null);
-  const toastTimer = useRef(null);
-  const activeUserId = useRef(null);
-  const sessionGeneration = useRef(0);
-  const refreshGeneration = useRef(0);
-  const historyLoadInFlight = useRef(false);
-  const historyGeneration = useRef(0);
-  const historyPageCount = useRef(1);
-  const notificationGeneration = useRef(0);
-  const notificationPageCount = useRef(1);
-  const notificationLoadInFlight = useRef(false);
-  const taskGeneration = useRef(0);
-  const agendaGeneration = useRef(0);
-  const archivedRestoreRequested = useRef(false);
-  const calendarGeneration = useRef(0);
-  const calendarGrid = useMemo(() => calendarDaysForMonth(calendarMonth), [calendarMonth]);
-  const calendarRange = useMemo(() => {
-    const first = calendarGrid[0];
-    const last = calendarGrid.at(-1);
-    return {
-      startAt: localCalendarDate(first.getFullYear(), first.getMonth(), first.getDate()),
-      endAt: localCalendarDate(last.getFullYear(), last.getMonth(), last.getDate() + 1),
-    };
-  }, [calendarGrid]);
+  const {
+    user,
+    authChecked,
+    pageError,
+    setPageError,
+    activeUserId,
+    sessionGeneration,
+    refreshGeneration,
+    api,
+    signOut,
+    handleSignedIn,
+    retryStartup,
+  } = useAuthSession({ resetForActivation, clearForSignOut });
 
-  function activateUser(nextUser) {
-    activeUserId.current = nextUser?.id ?? null;
-    sessionGeneration.current += 1;
-    refreshGeneration.current += 1;
-    historyGeneration.current += 1;
-    notificationGeneration.current += 1;
-    taskGeneration.current += 1;
-    agendaGeneration.current += 1;
-    calendarGeneration.current += 1;
-    setAgenda([]);
-    setAgendaLoaded(false);
-    setCalendarOccurrences([]);
-    setCalendarLoaded(false);
-    historyPageCount.current = 1;
-    notificationPageCount.current = 1;
-    historyLoadInFlight.current = false;
-    notificationLoadInFlight.current = false;
-    notificationCursor.current = null;
-    notificationPollInFlight.current = null;
-    setLoadingOlderHistory(false);
-    setLoadingOlderNotifications(false);
-    setSettings(null);
-    setSettingsBusy(false);
-    setSettingsNotice('');
+  // Hoisted function declarations: they run only after the slice hooks below have rendered.
+  function resetForActivation(nextUser) {
+    resetHistoryForActivation();
+    resetTasksForActivation();
+    resetAgendaForActivation();
+    resetCalendarForActivation();
+    resetNotificationsForActivation();
     if (nextUser) {
       const saved = readViewPreference(nextUser.id);
       setTab(saved.tab);
@@ -196,24 +97,14 @@ export default function App() {
       setShowArchived(saved.showArchived);
       setLoadingArchived(saved.showArchived && saved.tab === 'tasks');
     }
-    setUser(nextUser);
   }
 
-  function clearUserData(message = '') {
-    activateUser(null);
-    setTasks([]);
-    setAgenda([]);
-    setAgendaLoaded(false);
-    setArchivedTasks([]);
-    setArchivedLoaded(false);
-    setHistory([]);
-    setHistoryNextCursor(null);
-    setNotifications([]);
-    setUnreadCount(0);
-    setNotificationNextCursor(null);
-    setSettings(null);
+  function clearForSignOut() {
+    clearTaskData();
+    clearAgendaData();
+    clearHistoryData();
+    clearNotificationData();
     setModalTask(undefined);
-    setPageError(message);
     setShowArchived(false);
     setLoadingArchived(false);
     setAgendaSection('agenda');
@@ -221,25 +112,6 @@ export default function App() {
     setCalendarSelectedDate(null);
     setCalendarMonth(currentCalendarMonth());
   }
-
-  const api = useMemo(() => createAuthenticatedApi(
-    rawApi,
-    () => activeUserId.current ? sessionGeneration.current : null,
-    () => {
-      clearUserData('Your session has expired; sign in again.');
-      if ('serviceWorker' in navigator) {
-        setAuthChecked(false);
-        void unsubscribeCurrentPushSubscription(navigator.serviceWorker).catch((cause) => {
-          console.error('Could not remove the expired session’s browser push subscription.', cause);
-          if (!activeUserId.current) {
-            setPageError('Your session expired, and this browser could not unsubscribe from push reminders. Sign in again to remove it.');
-          }
-        }).finally(() => {
-          setAuthChecked(true);
-        });
-      }
-    },
-  ), []);
 
   useLayoutEffect(() => {
     applyTheme(darkMode ? 'dark' : 'light');
@@ -250,13 +122,13 @@ export default function App() {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
     const requestGeneration = ++refreshGeneration.current;
-    const historyRequest = ++historyGeneration.current;
-    const notificationRequest = ++notificationGeneration.current;
-    const taskRequest = ++taskGeneration.current;
+    const historyRefresh = beginHistoryRefresh();
+    const taskRequest = beginTaskRefresh();
+    const notificationRefresh = beginNotificationRefresh();
     const [taskData, historyData, notificationData, settingsData] = await Promise.all([
       api('/tasks'),
-      loadHistoryPages(api, historyPageCount.current),
-      loadNotificationPages(api, { pageCount: notificationPageCount.current }),
+      loadHistoryPages(api, historyRefresh.pageCount),
+      loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
       api('/settings/notifications'),
     ]);
     if (
@@ -265,109 +137,115 @@ export default function App() {
       || refreshGeneration.current !== requestGeneration
     ) return;
 
-    if (taskGeneration.current === taskRequest) setTasks(taskData.tasks);
-    if (historyGeneration.current === historyRequest) {
-      setHistory(historyData.occurrences);
-      setHistoryNextCursor(historyData.next_cursor);
-    }
-    if (notificationGeneration.current === notificationRequest) {
-      setNotifications(notificationData.notifications);
-      setNotificationNextCursor(notificationData.next_cursor);
-      setUnreadCount(notificationData.unread_count);
-    }
-    if (notificationCursor.current === null) {
-      notificationCursor.current = notificationData.notification_sequence;
-    }
+    applyTaskRefresh(taskData, taskRequest);
+    applyHistoryRefresh(historyData, historyRefresh.request);
+    applyNotificationRefresh(notificationData, notificationRefresh.request);
     setSettings(settingsData);
   }, [api]);
 
-  const refreshTasks = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    const requestGeneration = ++taskGeneration.current;
-    const result = await api('/tasks');
-    if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
-      setTasks(result.tasks);
-    }
-  }, [api]);
+  const {
+    tasks,
+    taskSearch,
+    setTaskSearch,
+    archivedTasks,
+    setArchivedTasks,
+    showArchived,
+    setShowArchived,
+    archivedLoaded,
+    loadingArchived,
+    setLoadingArchived,
+    refreshTasks,
+    openArchivedTasks,
+    beginTaskRefresh,
+    applyTaskRefresh,
+    resetForActivation: resetTasksForActivation,
+    clearTaskData,
+  } = useTasks({ api, activeUserId, setPageError, user, tab });
 
-  const refreshAgenda = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    const requestGeneration = ++agendaGeneration.current;
-    const result = await api('/tasks/agenda');
-    if (activeUserId.current === requestUserId && agendaGeneration.current === requestGeneration) {
-      setAgenda(result.occurrences);
-      setAgendaLoaded(true);
-    }
-  }, [api]);
+  const {
+    agenda,
+    agendaLoaded,
+    refreshAgenda,
+    resetForActivation: resetAgendaForActivation,
+    clearAgendaData,
+  } = useAgenda({ api, activeUserId });
 
-  const refreshCalendar = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    const requestGeneration = ++calendarGeneration.current;
-    const query = new URLSearchParams({
-      start_at: calendarRange.startAt.toISOString(),
-      end_at: calendarRange.endAt.toISOString(),
-    });
-    const result = await api(`/tasks/calendar?${query}`);
-    if (activeUserId.current === requestUserId && calendarGeneration.current === requestGeneration) {
-      setCalendarOccurrences(result.occurrences);
-      setCalendarLoaded(true);
-    }
-  }, [api, calendarRange]);
+  const {
+    calendarMonth,
+    setCalendarMonth,
+    calendarSelectedDate,
+    setCalendarSelectedDate,
+    calendarOccurrences,
+    calendarLoaded,
+    setCalendarLoaded,
+    refreshCalendar,
+    resetForActivation: resetCalendarForActivation,
+  } = useCalendar({ api, activeUserId });
 
-  const refreshHistory = useCallback(async () => {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId || historyLoadInFlight.current) return;
-    const requestGeneration = ++historyGeneration.current;
-    const result = await loadHistoryPages(api, historyPageCount.current);
-    if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-      setHistory(result.occurrences);
-      setHistoryNextCursor(result.next_cursor);
-    }
-  }, [api]);
+  const {
+    history,
+    historyNextCursor,
+    loadingOlderHistory,
+    clearingHistory,
+    refreshHistory,
+    beginHistoryRefresh,
+    applyHistoryRefresh,
+    resetForActivation: resetHistoryForActivation,
+    clearHistoryData,
+    deleteHistoryItem,
+    clearHistory,
+    loadOlderHistory,
+  } = useHistory({
+    api,
+    activeUserId,
+    refreshGeneration,
+    setPageError,
+    refreshSavedData,
+    notify: (message) => notify(message),
+  });
 
-  useEffect(() => {
-    let active = true;
-    let retryTimer;
-
-    async function checkSession() {
-      let attempt = 0;
-      while (active) {
-        try {
-          const result = await rawApi('/auth/me');
-          if (active) {
-            setPageError('');
-            activateUser(result.user);
-          }
-          break;
-        } catch (error) {
-          if (!active) return;
-          if (error.status === 401) break;
-          if (error.status !== undefined && error.status < 500) {
-            if (active) setPageError(friendlyErrorMessage(error));
-            break;
-          }
-          if (attempt >= authRetryDelaysMs.length) {
-            if (active) setPageError(friendlyErrorMessage(error));
-            break;
-          }
-          await new Promise((resolve) => {
-            retryTimer = window.setTimeout(resolve, authRetryDelaysMs[attempt]);
-          });
-          attempt += 1;
-        }
-      }
-      if (active) setAuthChecked(true);
-    }
-
-    void checkSession();
-    return () => {
-      active = false;
-      window.clearTimeout(retryTimer);
-    };
-  }, [authRetryKey]);
+  const {
+    notifications,
+    unreadCount,
+    notificationNextCursor,
+    loadingOlderNotifications,
+    settings,
+    settingsBusy,
+    settingsNotice,
+    clearingNotifications,
+    browserPermission,
+    browserAlertsReady,
+    backgroundPushReady,
+    toast,
+    notify,
+    setSettings,
+    resetForActivation: resetNotificationsForActivation,
+    clearNotificationData,
+    beginNotificationRefresh,
+    applyNotificationRefresh,
+    updatePreferences,
+    enableBrowserNotifications,
+    enableBackgroundPush,
+    disableBackgroundPush,
+    markRead,
+    deleteNotification,
+    clearNotifications,
+    loadOlderNotifications,
+  } = useNotifications({
+    api,
+    user,
+    activeUserId,
+    sessionGeneration,
+    refreshGeneration,
+    setPageError,
+    tab,
+    agendaSection,
+    refreshTasks,
+    refreshHistory,
+    refreshAgenda,
+    refreshCalendar,
+    refreshSavedData,
+  });
 
   useEffect(() => {
     if (!user) return;
@@ -376,16 +254,6 @@ export default function App() {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     });
   }, [user, refreshData]);
-
-  useEffect(() => {
-    if (!showArchived) {
-      archivedRestoreRequested.current = false;
-      return;
-    }
-    if (!user || tab !== 'tasks' || archivedLoaded || archivedRestoreRequested.current) return;
-    archivedRestoreRequested.current = true;
-    void openArchivedTasks();
-  }, [user, tab, showArchived, archivedLoaded]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return;
@@ -402,162 +270,6 @@ export default function App() {
     }
   }, [user, tab, agendaSection, refreshAgenda, refreshCalendar]);
 
-  // The poll body is rebuilt every render so it always sees the latest tab/settings,
-  // while the interval below depends only on the signed-in user and never resets.
-  pollNotificationsRef.current = async (isActive) => {
-    if (notificationPollInFlight.current) return;
-    const token = {};
-    notificationPollInFlight.current = token;
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) {
-      notificationPollInFlight.current = null;
-      return;
-    }
-    const active = () => isActive() && activeUserId.current === requestUserId;
-    try {
-      void refreshTasks().catch((error) => {
-        if (active()) console.error('Task refresh failed; it will retry automatically.', error);
-      });
-      void refreshHistory().catch((error) => {
-        if (active()) console.error('History refresh failed; it will retry automatically.', error);
-      });
-      if (tab === 'agenda') {
-        const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
-        void refresh().catch((error) => {
-          if (active()) console.error('Agenda refresh failed; it will retry automatically.', error);
-        });
-      }
-      if (!settingsLoaded) {
-        void api('/settings/notifications').then((result) => {
-          if (active()) setSettings(result);
-        }).catch((error) => {
-          if (active()) console.error('Notification settings refresh failed; it will retry automatically.', error);
-        });
-      }
-      if (notificationLoadInFlight.current) return;
-      const notificationRequest = ++notificationGeneration.current;
-      const cursor = notificationCursor.current;
-      const [result, unread] = await Promise.all([
-        loadNotificationPages(api, { pageCount: notificationPageCount.current }),
-        cursor !== null ? loadNewUnreadNotifications(api, cursor) : Promise.resolve(null),
-      ]);
-      if (!active() || notificationGeneration.current !== notificationRequest) return;
-      const unseen = unread?.notifications ?? [];
-      setNotifications((current) => (
-        sameNotifications(current, result.notifications) ? current : result.notifications
-      ));
-      setNotificationNextCursor(result.next_cursor);
-      setUnreadCount(result.unread_count);
-      // Advance the cursor before delivering so a failed delivery is attempted once,
-      // not re-fetched and re-alerted on every poll.
-      if (notificationCursor.current === null) {
-        notificationCursor.current = result.notification_sequence;
-      } else if (unread) {
-        notificationCursor.current = unread.cursor;
-      }
-      if (unseen.length) {
-        const reminderToast = foregroundReminderToast(unseen);
-        let shownNatively = false;
-        if (browserAlertsReady) {
-          const reminders = unseen.filter((notification) => notification.kind === 'reminder');
-          if (reminders.length) {
-            try {
-              const registration = await navigator.serviceWorker.getRegistration();
-              if (!registration) throw new Error('No service worker is registered for browser alerts.');
-              if (!active()) return;
-              const results = await Promise.allSettled(reminders.map((notification) => registration.showNotification(
-                notification.title,
-                {
-                  body: notification.body,
-                  icon: '/icon.svg',
-                  badge: '/icon.svg',
-                  tag: notification.id,
-                  data: { url: '/' },
-                },
-              )));
-              const failure = results.find((item) => item.status === 'rejected');
-              if (failure) throw failure.reason;
-              shownNatively = true;
-            } catch (error) {
-              console.error('Could not display a task reminder browser notification.', error);
-            }
-          }
-        }
-        if (!shownNatively && document.visibilityState === 'visible' && reminderToast) {
-          notify(reminderToast);
-        }
-      }
-    } catch (error) {
-      if (active()) console.error('Notification polling failed; it will retry automatically.', error);
-    } finally {
-      if (notificationPollInFlight.current === token) notificationPollInFlight.current = null;
-    }
-  };
-
-  useEffect(() => {
-    if (!user) return undefined;
-    let active = true;
-    const run = () => pollNotificationsRef.current?.(() => active);
-    const initial = window.setTimeout(run, 0);
-    const interval = window.setInterval(run, 15_000);
-    return () => {
-      active = false;
-      window.clearTimeout(initial);
-      window.clearInterval(interval);
-    };
-  }, [user]);
-
-  useEffect(() => {
-    let active = true;
-    const updatePermission = async () => {
-      const permission = 'Notification' in window ? Notification.permission : 'unsupported';
-      setBrowserPermission(permission);
-      if (permission !== 'granted' || !('serviceWorker' in navigator)) {
-        setBrowserAlertsReady(false);
-        return;
-      }
-      try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (active) setBrowserAlertsReady(Boolean(registration));
-      } catch (error) {
-        if (active) console.error('Could not check browser notification setup.', error);
-      }
-    };
-    void updatePermission();
-    window.addEventListener('focus', updatePermission);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', updatePermission);
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const updatePushSubscription = async () => {
-      if (!user || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-        setBackgroundPushReady(false);
-        return;
-      }
-      try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        const subscription = await registration?.pushManager.getSubscription();
-        if (active) setBackgroundPushReady(Boolean(subscription));
-      } catch (error) {
-        if (active) console.error('Could not check browser push setup.', error);
-      }
-    };
-    void updatePushSubscription();
-    window.addEventListener('focus', updatePushSubscription);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', updatePushSubscription);
-    };
-  }, [user]);
-
-  useEffect(() => {
-    document.title = unreadCount > 0 ? `(${unreadCount}) task_keeper` : 'task_keeper';
-  }, [unreadCount]);
-
   useEffect(() => {
     if (!user) return;
     saveViewPreference(user.id, {
@@ -568,17 +280,6 @@ export default function App() {
       showArchived,
     });
   }, [user, tab, agendaSection, calendarMonth, calendarSelectedDate, showArchived]);
-
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
-
-  function notify(message) {
-    window.clearTimeout(toastTimer.current);
-    setToast(message);
-    toastTimer.current = window.setTimeout(() => {
-      toastTimer.current = null;
-      setToast('');
-    }, 3200);
-  }
 
   function openNewTask(defaults = null) {
     setNewTaskDefaults(defaults);
@@ -666,340 +367,6 @@ export default function App() {
     }
   }
 
-  async function deleteHistoryItem(item) {
-    if (!window.confirm(`Delete this history entry for "${item.title}"? Its linked notifications will also be deleted. Any active missed task will remain in My tasks.`)) {
-      return;
-    }
-    const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
-    historyGeneration.current += 1;
-    historyLoadInFlight.current = false;
-    setLoadingOlderHistory(false);
-    try {
-      await api(`/tasks/history/${item.id}`, { method: 'DELETE' });
-      if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
-      notify('History entry deleted.');
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    }
-  }
-
-  async function clearHistory() {
-    if (!window.confirm('Clear all completed and missed history entries? Active missed tasks will remain in My tasks. Linked notifications and delivery records will also be deleted. This cannot be undone.')) {
-      return;
-    }
-    const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
-    historyGeneration.current += 1;
-    historyLoadInFlight.current = false;
-    setLoadingOlderHistory(false);
-    setClearingHistory(true);
-    try {
-      await api('/tasks/history', { method: 'DELETE' });
-      if (activeUserId.current !== requestUserId) return;
-      historyPageCount.current = 1;
-      await refreshSavedData();
-      notify('History cleared.');
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    } finally {
-      setClearingHistory(false);
-    }
-  }
-
-  async function deleteNotification(notification) {
-    if (!window.confirm(`Delete the "${notification.title}" notification?`)) return;
-    const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
-    notificationGeneration.current += 1;
-    try {
-      await api(`/notifications/${notification.id}`, { method: 'DELETE' });
-      if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
-      notify('Notification deleted.');
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    }
-  }
-
-  async function clearNotifications() {
-    if (!window.confirm('Clear all notifications and their pending deliveries? This cannot be undone.')) {
-      return;
-    }
-    const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
-    notificationGeneration.current += 1;
-    notificationLoadInFlight.current = false;
-    setLoadingOlderNotifications(false);
-    setClearingNotifications(true);
-    try {
-      await api('/notifications', { method: 'DELETE' });
-      if (activeUserId.current !== requestUserId) return;
-      notificationPageCount.current = 1;
-      await refreshSavedData();
-      notify('Notifications cleared.');
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    } finally {
-      setClearingNotifications(false);
-    }
-  }
-
-  async function updatePreferences(next) {
-    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
-    if (!isCurrentSession) return false;
-    setSettingsBusy(true);
-    setSettingsNotice('');
-    try {
-      const updated = await saveNotificationPreferences(next);
-      if (!isCurrentSession()) return false;
-      setSettings(updated);
-      return true;
-    } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
-      return false;
-    } finally {
-      if (isCurrentSession()) setSettingsBusy(false);
-    }
-  }
-
-  async function saveNotificationPreferences(next) {
-    const result = await api('/settings/notifications', {
-      method: 'PUT',
-      body: JSON.stringify({
-        inAppEnabled: next.inAppEnabled ?? next.in_app_enabled,
-        systemEnabled: next.systemEnabled ?? next.system_enabled,
-        emailEnabled: next.emailEnabled ?? next.email_enabled,
-      }),
-    });
-    return { ...settings, preferences: result.preferences };
-  }
-
-  async function enableBrowserNotifications() {
-    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
-    if (!isCurrentSession) return;
-    setSettingsBusy(true);
-    setSettingsNotice('');
-    try {
-      if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-        throw new ApiError('This browser does not support browser notifications.');
-      }
-      if (!window.isSecureContext) {
-        throw new ApiError('Browser notifications require HTTPS or localhost.');
-      }
-      const permission = await Notification.requestPermission();
-      if (!isCurrentSession()) return;
-      setBrowserPermission(permission);
-      if (permission !== 'granted') {
-        throw new ApiError('Allow notifications in your browser to enable task alerts.');
-      }
-      await navigator.serviceWorker.register('/sw.js');
-      if (!isCurrentSession()) return;
-      await navigator.serviceWorker.ready;
-      if (!isCurrentSession()) return;
-      setBrowserAlertsReady(true);
-      setSettingsNotice('Browser notifications are enabled while task_keeper is open.');
-    } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
-    } finally {
-      if (isCurrentSession()) setSettingsBusy(false);
-    }
-  }
-
-  async function enableBackgroundPush() {
-    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
-    if (!isCurrentSession) return;
-    setSettingsBusy(true);
-    setSettingsNotice('');
-    try {
-      if (!settings?.availability.system || !settings.publicKey) {
-        throw new ApiError('Background push is not configured on the server.');
-      }
-      if (
-        !('Notification' in window)
-        || !('serviceWorker' in navigator)
-        || !('PushManager' in window)
-      ) {
-        throw new ApiError('This browser does not support background push.');
-      }
-      if (!window.isSecureContext) {
-        throw new ApiError('Background push requires HTTPS or localhost.');
-      }
-      const permission = await Notification.requestPermission();
-      if (!isCurrentSession()) return;
-      setBrowserPermission(permission);
-      if (permission !== 'granted') {
-        throw new ApiError('Allow notifications in your browser to enable background push.');
-      }
-
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      if (!isCurrentSession()) return;
-      await navigator.serviceWorker.ready;
-      if (!isCurrentSession()) return;
-      setBrowserAlertsReady(true);
-      let subscription = await registration.pushManager.getSubscription();
-      if (!isCurrentSession()) return;
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: applicationServerKeyFromBase64Url(settings.publicKey),
-        });
-        if (!isCurrentSession()) return;
-      }
-      await api('/push-subscriptions', {
-        method: 'POST',
-        body: JSON.stringify(subscription.toJSON()),
-      });
-      if (!isCurrentSession()) return;
-      setBackgroundPushReady(true);
-
-      const updatedSettings = settings.preferences.system_enabled
-        ? settings
-        : await saveNotificationPreferences({
-          ...settings.preferences,
-          systemEnabled: true,
-        });
-      if (!isCurrentSession()) return;
-      setSettings(updatedSettings);
-      setSettingsNotice('Background push is set up for this browser.');
-    } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
-    } finally {
-      if (isCurrentSession()) setSettingsBusy(false);
-    }
-  }
-
-  async function disableBackgroundPush() {
-    const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
-    if (!isCurrentSession) return;
-    setSettingsBusy(true);
-    setSettingsNotice('');
-    try {
-      await removeCurrentPushSubscription(
-        navigator.serviceWorker,
-        (endpoint) => api('/push-subscriptions', {
-          method: 'DELETE',
-          body: JSON.stringify({ endpoint }),
-        }),
-      );
-      if (!isCurrentSession()) return;
-      setBackgroundPushReady(false);
-      setSettingsNotice('Background push was removed from this browser.');
-    } catch (error) {
-      if (isCurrentSession()) setSettingsNotice(friendlyErrorMessage(error));
-    } finally {
-      if (isCurrentSession()) setSettingsBusy(false);
-    }
-  }
-
-  async function markRead(notification) {
-    if (notification.read_at) return;
-    const requestUserId = activeUserId.current;
-    notificationGeneration.current += 1;
-    try {
-      await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
-      if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    }
-  }
-
-  async function loadOlderHistory() {
-    if (historyNextCursor === null || historyLoadInFlight.current) return;
-    const requestUserId = activeUserId.current;
-    const requestGeneration = ++historyGeneration.current;
-    const request = {};
-    historyLoadInFlight.current = request;
-    setLoadingOlderHistory(true);
-    try {
-      const query = new URLSearchParams({
-        limit: '100',
-        before_due_at: historyNextCursor.due_at,
-        before_id: historyNextCursor.id,
-      });
-      const page = await api(`/tasks/history?${query}`);
-      if (activeUserId.current !== requestUserId || historyGeneration.current !== requestGeneration) return;
-      setHistory((items) => [...items, ...page.occurrences]);
-      setHistoryNextCursor(page.next_cursor);
-      historyPageCount.current += 1;
-    } catch (error) {
-      if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-        setPageError(friendlyErrorMessage(error));
-      }
-    } finally {
-      if (historyLoadInFlight.current === request) {
-        historyLoadInFlight.current = false;
-        setLoadingOlderHistory(false);
-      }
-    }
-  }
-
-  async function loadOlderNotifications() {
-    if (!notificationNextCursor || notificationLoadInFlight.current) return;
-    const requestUserId = activeUserId.current;
-    const requestGeneration = ++notificationGeneration.current;
-    const request = {};
-    notificationLoadInFlight.current = request;
-    setLoadingOlderNotifications(true);
-    try {
-      const query = new URLSearchParams({
-        limit: '100',
-        before_created_at: notificationNextCursor.created_at,
-        before_id: notificationNextCursor.id,
-      });
-      const page = await api(`/notifications?${query}`);
-      if (activeUserId.current !== requestUserId || notificationGeneration.current !== requestGeneration) return;
-      setNotifications((items) => [...items, ...page.notifications]);
-      setNotificationNextCursor(page.next_cursor);
-      setUnreadCount(page.unread_count);
-      notificationPageCount.current += 1;
-    } catch (error) {
-      if (activeUserId.current === requestUserId && notificationGeneration.current === requestGeneration) {
-        setPageError(friendlyErrorMessage(error));
-      }
-    } finally {
-      if (notificationLoadInFlight.current === request) {
-        notificationLoadInFlight.current = false;
-        setLoadingOlderNotifications(false);
-      }
-    }
-  }
-
-  async function openArchivedTasks() {
-    const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
-    setLoadingArchived(true);
-    try {
-      const result = await api('/tasks?archived=true');
-      if (activeUserId.current !== requestUserId) return;
-      setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
-      setArchivedLoaded(true);
-      setShowArchived(true);
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    } finally {
-      if (activeUserId.current === requestUserId) setLoadingArchived(false);
-    }
-  }
-
-  async function signOut() {
-    try {
-      await signOutWithPushCleanup(
-        'serviceWorker' in navigator ? navigator.serviceWorker : null,
-        (endpoint) => api('/push-subscriptions', {
-          method: 'DELETE',
-          body: JSON.stringify({ endpoint }),
-        }),
-        () => api('/auth/logout', { method: 'POST', body: '{}' }),
-      );
-      clearUserData();
-    } catch (error) {
-      setPageError(friendlyErrorMessage(error));
-    }
-  }
-
   function navigateToPage(page) {
     if (page === 'calendar') {
       setCalendarSelectedDate(null);
@@ -1021,19 +388,12 @@ export default function App() {
   if (!user) {
     return (
       <AuthScreen
-        onSignedIn={(account) => {
-          setPageError('');
-          activateUser(account);
-        }}
+        onSignedIn={handleSignedIn}
         darkMode={darkMode}
         onThemeChange={setDarkMode}
         startupError={pageError}
         onClearStartupError={() => setPageError('')}
-        onRetryStartup={() => {
-          setPageError('');
-          setAuthChecked(false);
-          setAuthRetryKey((current) => current + 1);
-        }}
+        onRetryStartup={retryStartup}
       />
     );
   }
