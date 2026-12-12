@@ -60,6 +60,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Scope every user-data query and mutation by the authenticated `userId`. System-wide scheduler and lease queries are not user data. One-time tasks have one scheduled occurrence and must never be advanced into a repeat.
 - Completing a one-time task sets its task-level completion timestamp so the task card remains marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
 - Input validation uses zod in `server/src/validation.js`.
+- Tests and fixtures must never contain secret-like literals (long random-looking keys, tokens, JWT secrets, VAPID keys, credentialed URIs), even fake ones: secret scanners flag them and they are costly to scrub from history. Generate such values at run time (for example `crypto.randomBytes`), or use obviously readable placeholders. If a secret-like value is ever committed, remove it and rewrite history so it never existed.
 - Users must never see raw server or stack errors. Show short friendly messages.
 - Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup change.
 
