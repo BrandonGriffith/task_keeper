@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
-import { configureProxyTrust, emailConfigured } from '../src/config.js';
+import { configureProxyTrust, emailConfigured, securityWarnings } from '../src/config.js';
 
 const emailVariables = [
   'EMAIL_SMTP_HOST',
@@ -97,4 +97,15 @@ test('warns once in production when forwarded headers arrive without TRUST_PROXY
   warnIfUntrustedProxy({ headers: {} }, { env: { NODE_ENV: 'production' }, logger, trusted: undefined });
   assert.equal(warnings.length, 1);
   resetProxyWarning();
+});
+
+test('security warnings flag weak secrets, an unsafe production flag, and a blanket proxy trust', () => {
+  const strong = 'k3Jx9QpL2vZbN8mT5wYcR7dFgH1sA4uE6oIqP0';
+  assert.deepEqual(securityWarnings({ env: { JWT_SECRET: strong, NODE_ENV: 'production' } }), []);
+  assert.equal(securityWarnings({ env: { JWT_SECRET: 'a'.repeat(40) } }).length, 1);
+  assert.equal(securityWarnings({ env: { JWT_SECRET: 'please-change-me-to-something-random-1234' } }).length, 1);
+  assert.equal(securityWarnings({ env: { JWT_SECRET: strong }, servingBuild: true }).length, 1);
+  assert.equal(securityWarnings({ env: { JWT_SECRET: strong, NODE_ENV: 'production' }, servingBuild: true }).length, 0);
+  assert.equal(securityWarnings({ env: { JWT_SECRET: strong, TRUST_PROXY: 'true' } }).length, 1);
+  assert.equal(securityWarnings({ env: { JWT_SECRET: strong, TRUST_PROXY: '1' } }).length, 0);
 });

@@ -22,6 +22,28 @@ export function assertRuntimeConfig() {
   }
 }
 
+// Startup warnings for settings that silently weaken security. Returns the messages it logged.
+export function securityWarnings({ env = process.env, servingBuild = false } = {}) {
+  const warnings = [];
+  const secret = env.JWT_SECRET ?? '';
+  if (new Set(secret).size < 10 || /change[-_ ]?me|secret|password|example/i.test(secret)) {
+    warnings.push('JWT_SECRET looks weak or like a placeholder; use a long random value (for example `openssl rand -base64 48`).');
+  }
+  if (env.NODE_ENV !== 'production' && servingBuild) {
+    warnings.push('The built frontend is being served without NODE_ENV=production, so session cookies are not marked Secure. Set NODE_ENV=production for any real deployment.');
+  }
+  if (String(env.TRUST_PROXY).toLowerCase() === 'true') {
+    warnings.push('TRUST_PROXY=true trusts every forwarded header, so clients can spoof their IP and defeat rate limits. Use a hop count (for example 1) or your proxy address range.');
+  }
+  return warnings;
+}
+
+export function logSecurityWarnings(options = {}, logger = console) {
+  const warnings = securityWarnings(options);
+  for (const warning of warnings) logger.warn(`Security warning: ${warning}`);
+  return warnings;
+}
+
 export function emailConfigured() {
   const port = Number(process.env.EMAIL_SMTP_PORT);
   const username = process.env.EMAIL_SMTP_USER;

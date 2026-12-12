@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { getDatabase } from './db.js';
 import { HttpError } from './errors.js';
-import { createAuthRateLimitStore } from './redis.js';
+import { createAuthRateLimitStore, createRateLimitStore } from './redis.js';
 import { parseCredentials, parseLoginCredentials } from './validation.js';
 
 const router = Router();
@@ -31,7 +31,7 @@ function tokenFor(user) {
   return jwt.sign(
     { sub: user._id, email: user.email, tv: user.tokenVersion ?? 0 },
     process.env.JWT_SECRET,
-    { expiresIn: '7d' },
+    { algorithm: 'HS256', expiresIn: '7d' },
   );
 }
 
@@ -51,6 +51,32 @@ const authLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   store: createAuthRateLimitStore(),
+});
+
+// Per-account throttle on failed sign-ins so spreading guesses across many IPs does not help.
+// Successful sign-ins are not counted. Keyed on a hash so raw emails never reach the store.
+export const loginFailureLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  store: createRateLimitStore('task_keeper:login-email:'),
+  message: { error: 'Too many sign-in attempts for this account; please wait a few minutes and try again' },
+  keyGenerator: (request) => {
+    const email = request.body?.email;
+    if (typeof email !== 'string' || !email.trim()) return `ip:${ipKeyGenerator(request.ip ?? '')}`;
+    return `email:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
+  },
+});
+
+const meLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  store: createRateLimitStore('task_keeper:me:'),
+  message: { error: 'Too many requests; please wait a moment and try again' },
 });
 
 router.post('/register', authLimiter, async (request, response) => {
@@ -78,7 +104,7 @@ router.post('/register', authLimiter, async (request, response) => {
   return response.status(201).json({ user: { id: user._id, email: user.email } });
 });
 
-router.post('/login', authLimiter, async (request, response) => {
+router.post('/login', authLimiter, loginFailureLimiter, async (request, response) => {
   const input = parseLoginCredentials(request.body);
   const user = await getDatabase().collection('users').findOne({ email: input.email });
   const passwordMatches = await bcrypt.compare(input.password, user?.passwordHash ?? dummyPasswordHash);
@@ -93,7 +119,7 @@ router.post('/logout', async (request, response) => {
   const token = request.cookies?.task_keeper_session;
   if (token) {
     try {
-      const claims = jwt.verify(token, process.env.JWT_SECRET);
+      const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
       await sessionStore.revoke(claims.sub);
     } catch (error) {
       // Invalid or expired tokens need no revocation; still clear the cookie.
@@ -115,7 +141,7 @@ export async function requireAuth(request, _response, next) {
   const token = request.cookies?.task_keeper_session;
   if (!token) return next(new HttpError(401, 'Sign in to continue'));
   try {
-    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     const currentVersion = await sessionStore.getTokenVersion(claims.sub);
     if (currentVersion === undefined || (claims.tv ?? 0) !== currentVersion) {
       return next(new HttpError(401, 'Your session has expired; sign in again'));
@@ -130,6 +156,6 @@ export async function requireAuth(request, _response, next) {
   }
 }
 
-router.get('/me', requireAuth, (request, response) => response.json({ user: request.user }));
+router.get('/me', meLimiter, requireAuth, (request, response) => response.json({ user: request.user }));
 
 export default router;

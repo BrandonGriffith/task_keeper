@@ -1,13 +1,17 @@
 import './config.js';
 import { createServer } from 'node:http';
 import app from './app.js';
-import { assertRuntimeConfig } from './config.js';
+import { existsSync } from 'node:fs';
+import { assertRuntimeConfig, logSecurityWarnings } from './config.js';
 import { closeDatabase, connectToDatabase } from './db.js';
 import { closeRedis, connectToRedis } from './redis.js';
 import { runCleanupSteps } from './shutdown.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
 
 assertRuntimeConfig();
+logSecurityWarnings({
+  servingBuild: existsSync(new URL('../../build/index.html', import.meta.url)),
+});
 const port = Number(process.env.PORT || 3001);
 const server = createServer(app);
 const databaseRetryDelayMs = 5_000;
