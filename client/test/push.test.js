@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
+  signOutWithPushCleanup,
   unsubscribeCurrentPushSubscription,
 } from '../src/push.js';
 
@@ -58,6 +59,68 @@ test('push cleanup reports a failed browser unsubscribe', async () => {
     removeCurrentPushSubscription(serviceWorkerContainer, async () => {}),
     /Could not unsubscribe this browser/,
   );
+});
+
+for (const [failure, unsubscribe] of [
+  ['returns false', async () => false],
+  ['throws', async () => { throw new Error('Browser unsubscribe failed'); }],
+]) {
+  test(`sign-out continues after browser unsubscribe ${failure}`, async () => {
+    const calls = [];
+    const errors = [];
+    await signOutWithPushCleanup({
+      getRegistration: async () => ({
+        pushManager: {
+          getSubscription: async () => ({
+            endpoint: 'https://push.example.test/subscription',
+            unsubscribe: async () => {
+              calls.push('unsubscribe');
+              return unsubscribe();
+            },
+          }),
+        },
+      }),
+    }, async (endpoint) => {
+      calls.push(`remove:${endpoint}`);
+    }, async () => {
+      calls.push('logout');
+    }, (...error) => errors.push(error));
+
+    assert.deepEqual(calls, [
+      'remove:https://push.example.test/subscription',
+      'unsubscribe',
+      'logout',
+    ]);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0][0], /continuing sign-out/);
+  });
+}
+
+test('sign-out does not log out when server push-subscription deletion fails', async () => {
+  const calls = [];
+  const deletionError = new Error('Could not remove push subscription');
+  await assert.rejects(signOutWithPushCleanup({
+    getRegistration: async () => ({
+      pushManager: {
+        getSubscription: async () => ({
+          endpoint: 'https://push.example.test/subscription',
+          unsubscribe: async () => {
+            calls.push('unsubscribe');
+            return true;
+          },
+        }),
+      },
+    }),
+  }, async () => {
+    calls.push('remove');
+    throw deletionError;
+  }, async () => {
+    calls.push('logout');
+  }, () => {
+    calls.push('log');
+  }), (error) => error === deletionError);
+
+  assert.deepEqual(calls, ['remove']);
 });
 
 test('push cleanup is a no-op when this browser has no subscription', async () => {
