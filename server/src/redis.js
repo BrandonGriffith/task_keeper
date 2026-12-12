@@ -70,6 +70,12 @@ export async function closeRedis() {
 
 class RedisRateLimitStore {
   localKeys = false;
+  prefix;
+
+  constructor(prefix = 'task_keeper:auth:') {
+    this.prefix = prefix;
+  }
+
   memoryStore = new MemoryStore();
   redisStore;
   options;
@@ -83,7 +89,7 @@ class RedisRateLimitStore {
     if (!client?.isReady) return undefined;
     if (!this.redisStore) {
       this.redisStore = new RedisStore({
-        prefix: 'task_keeper:auth:',
+        prefix: this.prefix,
         sendCommand: (...args) => client.sendCommand(args),
       });
       this.redisStore.init(this.options);
@@ -122,6 +128,10 @@ class RedisRateLimitStore {
 
 export function createAuthRateLimitStore() {
   return process.env.REDIS_URL ? new RedisRateLimitStore() : undefined;
+}
+
+export function createRateLimitStore(prefix) {
+  return process.env.REDIS_URL ? new RedisRateLimitStore(prefix) : undefined;
 }
 
 export async function getCachedJsonResponse(userId, responseKey, load) {

@@ -2,9 +2,14 @@ import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import webPush from 'web-push';
 import { emailConfigured, pushConfigured } from './config.js';
-import { buildDeliveryFailureUpdate, maxDeliveryAttempts } from './deliveryRetry.js';
+import {
+  buildDeliveryFailureUpdate,
+  maxDeliveryAttempts,
+  PermanentDeliveryError,
+} from './deliveryRetry.js';
 import { getDatabase, withMongoTransaction } from './db.js';
-import { sendPendingPushSubscriptions } from './pushDelivery.js';
+import { NoPushSubscriptionError, sendPendingPushSubscriptions } from './pushDelivery.js';
+import { withTimeout } from './shutdown.js';
 import { reserveNotificationSequence } from './notifications.js';
 import { insertOccurrence, insertScheduleAdjustment } from './occurrences.js';
 import {
@@ -25,6 +30,34 @@ let activeDeliveryTick;
 let expiryRecheckCursor;
 let schedulerStopping = false;
 
+const sendTimeoutMs = 30_000;
+const stopWaitTimeoutMs = 60_000;
+const failedItemBackoffMs = 5 * 60_000;
+const failedItems = new Map();
+
+// A record that keeps failing must not starve the oldest-first batches: remember it
+// for a while and exclude it from the next queries, then retry it.
+function backedOffIds(kind, now = new Date()) {
+  const ids = [];
+  for (const [key, until] of failedItems) {
+    if (until <= now.getTime()) failedItems.delete(key);
+    else if (key.startsWith(`${kind}:`)) ids.push(key.slice(kind.length + 1));
+  }
+  return ids;
+}
+
+async function runItem(kind, id, work, now = new Date()) {
+  try {
+    return await work();
+  } catch (error) {
+    failedItems.set(`${kind}:${id}`, now.getTime() + failedItemBackoffMs);
+    console.error(`Scheduler ${kind} ${id} failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    return false;
+  }
+}
+
+const alwaysActive = () => true;
+
 function taskSchedule(task) {
   return {
     frequency: task.frequency,
@@ -44,11 +77,12 @@ export function missedOccurrenceReminderEligible(occurrence, task, now = new Dat
   return expiresAt > now;
 }
 
-export async function loadOccurrencesForExpiry(occurrences, now, recheckCursor = null) {
+export async function loadOccurrencesForExpiry(occurrences, now, recheckCursor = null, excludeIds = []) {
   const active = {
     status: { $in: ['missed', 'pending'] },
     supersededAt: { $exists: false },
     dueAt: { $lte: now },
+    ...(excludeIds.length ? { _id: { $nin: excludeIds } } : {}),
   };
   const expired = await occurrences.find({
     ...active,
@@ -83,9 +117,9 @@ export async function loadOccurrencesForExpiry(occurrences, now, recheckCursor =
   };
 }
 
-export function loadReminderCandidates(occurrences, filter, sort) {
+export function loadReminderCandidates(occurrences, filter, sort, excludeIds = []) {
   return occurrences.aggregate([
-    { $match: filter },
+    { $match: excludeIds.length ? { ...filter, _id: { $nin: excludeIds } } : filter },
     { $sort: sort },
     {
       $lookup: {
@@ -120,20 +154,24 @@ export async function createUpcomingOccurrences(changedUserIds, {
   now = new Date(),
   insert = insertOccurrence,
   insertAdjustment = insertScheduleAdjustment,
+  isActive = alwaysActive,
 } = {}) {
   const horizonEnd = new Date(now.getTime() + occurrenceHorizonMs);
+  const skipTaskIds = backedOffIds('task', now);
   const tasks = await database.collection('tasks')
     .find({
       archived: false,
       frequency: { $ne: 'once' },
       nextDueAt: { $lte: horizonEnd },
+      ...(skipTaskIds.length ? { _id: { $nin: skipTaskIds } } : {}),
     })
     .sort({ nextDueAt: 1 })
     .limit(100)
     .toArray();
 
   for (const task of tasks) {
-    const changed = await transaction(async (session) => {
+    if (!isActive()) return;
+    const changed = await runItem('task', task._id, () => transaction(async (session) => {
       const currentTask = await database.collection('tasks').findOne(
         {
           _id: task._id,
@@ -176,7 +214,7 @@ export async function createUpcomingOccurrences(changedUserIds, {
         { session },
       );
       return true;
-    });
+    }), now);
     if (changed) changedUserIds.add(task.userId);
   }
 }
@@ -205,7 +243,16 @@ export async function ensureNextOpenOccurrence(task, session, {
   let scheduledAt = task.nextDueAt;
   let hasFutureOccurrence = false;
   let iterations = 0;
-  while (!hasFutureOccurrence && iterations < 400) {
+  let steps = 0;
+  const startedAt = new Date();
+  while (!hasFutureOccurrence && iterations < 400 && steps < 5000) {
+    steps += 1;
+    // Slots whose missed window already ended can never be acted on; advance past them
+    // without writing hundreds of rows in one transaction.
+    if (missedOccurrenceExpiresAt(config, scheduledAt) <= startedAt) {
+      scheduledAt = nextOccurrence(config, scheduledAt).dueAt;
+      continue;
+    }
     const adjusted = occurrenceDateAdjusted(config, scheduledAt);
     const { occurrence, created } = await insert(task, scheduledAt, adjusted, session);
     await insertAdjustment(task, occurrence, created, session);
@@ -249,9 +296,8 @@ export function buildReminderNotification(
   };
 }
 
-async function insertReminder(occurrence, task, user, session, { repeated = false } = {}) {
+async function insertReminder(occurrence, task, user, session, { repeated = false, now = new Date() } = {}) {
   const database = getDatabase();
-  const now = new Date();
   const expiresAt = missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt);
   if (expiresAt <= now) return false;
   const preferences = notificationPreferences(user);
@@ -263,6 +309,7 @@ async function insertReminder(occurrence, task, user, session, { repeated = fals
   const updated = await database.collection('occurrences').findOneAndUpdate(
     {
       _id: occurrence._id,
+      userId: occurrence.userId,
       status: 'missed',
       supersededAt: { $exists: false },
       snoozedUntil: null,
@@ -303,9 +350,10 @@ async function insertReminder(occurrence, task, user, session, { repeated = fals
   return true;
 }
 
-async function createDueReminders(changedUserIds) {
+async function createDueReminders(changedUserIds, { isActive = alwaysActive } = {}) {
   const database = getDatabase();
   const occurrences = database.collection('occurrences');
+  const skipIds = backedOffIds('occurrence');
   const due = await loadReminderCandidates(occurrences, {
     status: 'pending',
     supersededAt: { $exists: false },
@@ -313,10 +361,11 @@ async function createDueReminders(changedUserIds) {
     lastReminderAt: null,
     snoozedUntil: null,
     dueAt: { $lte: new Date() },
-  }, { dueAt: 1 });
+  }, { dueAt: 1 }, skipIds);
 
   for (const occurrence of due) {
-    const changed = await withMongoTransaction(async (session) => {
+    if (!isActive()) return;
+    const changed = await runItem('occurrence', occurrence._id, () => withMongoTransaction(async (session) => {
       const task = await database.collection('tasks').findOne({
         _id: occurrence.taskId,
         userId: occurrence.userId,
@@ -328,6 +377,7 @@ async function createDueReminders(changedUserIds) {
       const updated = await occurrences.findOneAndUpdate(
         {
           _id: occurrence._id,
+          userId: occurrence.userId,
           status: 'pending',
           supersededAt: { $exists: false },
           initialNotifiedAt: null,
@@ -348,8 +398,8 @@ async function createDueReminders(changedUserIds) {
         { _id: occurrence.userId },
         { session },
       );
-      return insertReminder(updated, task, user, session);
-    });
+      return insertReminder(updated, task, user, session, { now });
+    }));
     if (changed) changedUserIds.add(occurrence.userId);
   }
 
@@ -357,9 +407,10 @@ async function createDueReminders(changedUserIds) {
     status: { $in: ['pending', 'missed'] },
     supersededAt: { $exists: false },
     snoozedUntil: { $lte: new Date() },
-  }, { snoozedUntil: 1 });
+  }, { snoozedUntil: 1 }, skipIds);
   for (const occurrence of snoozed) {
-    const changed = await withMongoTransaction(async (session) => {
+    if (!isActive()) return;
+    const changed = await runItem('occurrence', occurrence._id, () => withMongoTransaction(async (session) => {
       const task = await database.collection('tasks').findOne({
         _id: occurrence.taskId,
         userId: occurrence.userId,
@@ -372,6 +423,7 @@ async function createDueReminders(changedUserIds) {
       const updated = await occurrences.findOneAndUpdate(
         {
           _id: occurrence._id,
+          userId: occurrence.userId,
           status: { $in: ['pending', 'missed'] },
           supersededAt: { $exists: false },
           snoozedUntil: { $lte: now },
@@ -396,8 +448,8 @@ async function createDueReminders(changedUserIds) {
         { _id: occurrence.userId },
         { session },
       );
-      return insertReminder(updated, task, user, session);
-    });
+      return insertReminder(updated, task, user, session, { now });
+    }));
     if (changed) changedUserIds.add(occurrence.userId);
   }
 
@@ -411,16 +463,18 @@ async function createDueReminders(changedUserIds) {
     $or: [
       { lastReminderAt: { $lte: repeatBefore } },
       {
-        lastReminderAt: { $exists: false },
+        lastReminderAt: null,
         initialNotifiedAt: { $lte: repeatBefore },
       },
     ],
-  }, { lastReminderAt: 1, initialNotifiedAt: 1 });
+  }, { lastReminderAt: 1, initialNotifiedAt: 1 }, skipIds);
 
   for (const occurrence of repeatable) {
-    const changed = await withMongoTransaction(async (session) => {
+    if (!isActive()) return;
+    const changed = await runItem('occurrence', occurrence._id, () => withMongoTransaction(async (session) => {
       const current = await occurrences.findOne({
         _id: occurrence._id,
+        userId: occurrence.userId,
         status: 'missed',
         supersededAt: { $exists: false },
         snoozedUntil: null,
@@ -428,7 +482,7 @@ async function createDueReminders(changedUserIds) {
         $or: [
           { lastReminderAt: { $lte: repeatBefore } },
           {
-            lastReminderAt: { $exists: false },
+            lastReminderAt: null,
             initialNotifiedAt: { $lte: repeatBefore },
           },
         ],
@@ -446,7 +500,7 @@ async function createDueReminders(changedUserIds) {
         { session },
       );
       return insertReminder(current, task, user, session, { repeated: true });
-    });
+    }));
     if (changed) changedUserIds.add(occurrence.userId);
   }
 }
@@ -494,13 +548,20 @@ export async function expireMissedOccurrences(changedUserIds, {
   database = getDatabase(),
   transaction = withMongoTransaction,
   now = new Date(),
+  isActive = alwaysActive,
 } = {}) {
   const occurrences = database.collection('occurrences');
-  const batch = await loadOccurrencesForExpiry(occurrences, now, expiryRecheckCursor);
+  const batch = await loadOccurrencesForExpiry(
+    occurrences,
+    now,
+    expiryRecheckCursor,
+    backedOffIds('expiry', now),
+  );
   const staleOccurrences = batch.occurrences;
 
   for (const occurrence of staleOccurrences) {
-    await transaction(async (session) => {
+    if (!isActive()) break;
+    await runItem('expiry', occurrence._id, () => transaction(async (session) => {
       const task = await database.collection('tasks').findOne({
         _id: occurrence.taskId,
         userId: occurrence.userId,
@@ -513,6 +574,7 @@ export async function expireMissedOccurrences(changedUserIds, {
         : { missedExpiresAt: null };
       const filter = {
         _id: occurrence._id,
+        userId: occurrence.userId,
         status: occurrence.status,
         supersededAt: { $exists: false },
         ...storedExpiryFilter,
@@ -551,7 +613,7 @@ export async function expireMissedOccurrences(changedUserIds, {
         await advanceExpiredTask(database, task, occurrence, now, session);
       }
       changedUserIds.add(occurrence.userId);
-    });
+    }), now);
   }
   expiryRecheckCursor = batch.recheckCursor;
 }
@@ -564,6 +626,9 @@ function emailTransport() {
     auth: process.env.EMAIL_SMTP_USER
       ? { user: process.env.EMAIL_SMTP_USER, pass: process.env.EMAIL_SMTP_PASSWORD }
       : undefined,
+    connectionTimeout: sendTimeoutMs,
+    greetingTimeout: sendTimeoutMs,
+    socketTimeout: sendTimeoutMs,
   });
 }
 
@@ -590,19 +655,28 @@ export async function sendDelivery(delivery, database = getDatabase()) {
     ) return false;
   }
   const user = await database.collection('users').findOne({ _id: delivery.userId });
-  if (!user) throw new Error('Notification recipient no longer exists');
+  if (!user) throw new PermanentDeliveryError('Notification recipient no longer exists');
   const preferences = notificationPreferences(user);
   if (!preferences[delivery.channel === 'email' ? 'emailEnabled' : 'systemEnabled']) return false;
 
   if (delivery.channel === 'email') {
     if (!emailConfigured()) throw new Error('Email SMTP settings are incomplete');
+    if (delivery.priorSendStartedAt) {
+      // A previous worker started this send and then lost its claim; it may have gone out.
+      // Prefer a possibly missed email over a duplicate (missed reminders repeat anyway).
+      console.error(`Notification delivery ${delivery._id} was interrupted mid-send; not resending email`);
+      return false;
+    }
     if (!await markDeliverySendStarted(delivery, database)) return false;
-    await emailTransport().sendMail({
+    // At-least-once: if the process dies or the send times out after the SMTP server
+    // accepted the message, a retry can duplicate it. A stale claim that had already
+    // started sending is never resent (see the check above).
+    await withTimeout(emailTransport().sendMail({
       from: process.env.EMAIL_FROM,
       to: user.email,
       subject: delivery.title,
       text: delivery.body,
-    });
+    }), sendTimeoutMs, 'Email send');
     return;
   }
 
@@ -611,7 +685,7 @@ export async function sendDelivery(delivery, database = getDatabase()) {
     .find({ userId: delivery.userId }).toArray();
   const deliveredSubscriptionIds = delivery.deliveredSubscriptionIds ?? [];
   if (!subscriptions.length && !deliveredSubscriptionIds.length) {
-    throw new Error('No browser push subscription is registered');
+    throw new NoPushSubscriptionError();
   }
   webPush.setVapidDetails(
     process.env.VAPID_SUBJECT || 'mailto:admin@example.com',
@@ -630,11 +704,18 @@ export async function sendDelivery(delivery, database = getDatabase()) {
     deliveredSubscriptionIds,
     send: async (subscription) => {
       try {
-        await webPush.sendNotification(subscription.subscription, payload);
+        await withTimeout(
+          webPush.sendNotification(subscription.subscription, payload, { timeout: sendTimeoutMs }),
+          sendTimeoutMs + 5_000,
+          'Push send',
+        );
         return true;
       } catch (error) {
         if (error.statusCode === 404 || error.statusCode === 410) {
-          await database.collection('pushSubscriptions').deleteOne({ _id: subscription._id });
+          await database.collection('pushSubscriptions').deleteOne({
+            _id: subscription._id,
+            userId: delivery.userId,
+          });
           return false;
         }
         throw error;
@@ -673,6 +754,7 @@ async function markDeliverySendStarted(delivery, database) {
 function deliveryClaimFilter(delivery) {
   return {
     _id: delivery._id,
+    ...(delivery.userId ? { userId: delivery.userId } : {}),
     status: 'sending',
     ...(delivery.claimId ? { claimId: delivery.claimId } : {}),
   };
@@ -692,7 +774,7 @@ async function recordDeliveryFailure(claimed, collection, error, missingConfigur
     deliveryClaimFilter(claimed),
     {
       ...update,
-      $unset: { ...update.$unset, sendStartedAt: '' },
+      $unset: { ...update.$unset, sendStartedAt: '', priorSendStartedAt: '' },
     },
   );
 }
@@ -734,9 +816,16 @@ export async function processClaimedDelivery(
       },
     );
   } catch (error) {
-    const missingConfiguration = claimed.channel === 'email'
-      ? !emailConfigured()
-      : !pushConfigured();
+    if (error instanceof PermanentDeliveryError) {
+      await collection.updateOne(deliveryClaimFilter(claimed), {
+        $set: { status: 'cancelled', lastError: error.message.slice(0, 1000), updatedAt: new Date() },
+        $unset: { sendStartedAt: '', priorSendStartedAt: '' },
+      });
+      return;
+    }
+    // Missing configuration or a not-yet-registered browser waits without using attempts.
+    const missingConfiguration = error instanceof NoPushSubscriptionError
+      || (claimed.channel === 'email' ? !emailConfigured() : !pushConfigured());
     await recordDeliveryFailure(claimed, collection, error, missingConfiguration);
   }
 }
@@ -760,7 +849,7 @@ export async function processDeliveryOutbox({ database = getDatabase(), now = ne
         lastError: 'Delivery stopped after reaching the maximum number of attempts',
         updatedAt: now,
       },
-      $unset: { claimId: '', sendStartedAt: '' },
+      $unset: { claimId: '', sendStartedAt: '', priorSendStartedAt: '' },
     },
   );
   const deliveries = await collection.find({
@@ -799,11 +888,18 @@ export async function processDeliveryOutbox({ database = getDatabase(), now = ne
         attempts: { $lt: maxDeliveryAttempts },
         retryAfter: { $lte: now },
       };
+    // Remember that a stale claim had begun sending so the new claim does not blindly resend.
+    const priorSendStartedAt = stale ? delivery.sendStartedAt : undefined;
     const claimed = await collection.findOneAndUpdate(
       filter,
       {
-        $set: { status: 'sending', claimId: randomUUID(), updatedAt: new Date() },
-        $unset: { sendStartedAt: '' },
+        $set: {
+          status: 'sending',
+          claimId: randomUUID(),
+          updatedAt: new Date(),
+          ...(priorSendStartedAt ? { priorSendStartedAt } : {}),
+        },
+        $unset: { sendStartedAt: '', ...(priorSendStartedAt ? {} : { priorSendStartedAt: '' }) },
         $inc: { attempts: 1 },
       },
       { returnDocument: 'after' },
@@ -819,6 +915,8 @@ export async function processDeliveryOutbox({ database = getDatabase(), now = ne
     heartbeat.unref();
     try {
       await processClaimedDelivery(claimed, { database, collection });
+    } catch (error) {
+      console.error(`Notification delivery ${claimed._id} processing failed: ${error instanceof Error ? error.message : 'unknown error'}`);
     } finally {
       clearInterval(heartbeat);
     }
@@ -849,23 +947,35 @@ export async function runSchedulerTick() {
   const database = getDatabase();
   const owner = await acquireSchedulerLock();
   if (!owner) return false;
+  let leaseLost = false;
+  let leaseValidUntil = Date.now() + schedulerLeaseMs;
+  // Work stops once the lease is known lost or has run out without a renewal.
+  const isActive = () => !leaseLost && Date.now() < leaseValidUntil;
   const heartbeat = setInterval(() => {
     const now = new Date();
     void database.collection('schedulerLocks').updateOne(
       { _id: 'reminder-scheduler', owner },
       { $set: { leaseUntil: new Date(now.getTime() + schedulerLeaseMs) } },
-    ).catch((error) => console.error('Failed to renew reminder scheduler lease', error));
+    ).then((result) => {
+      if (!result.matchedCount) {
+        leaseLost = true;
+        console.error('Reminder scheduler lease was lost; stopping this tick');
+      } else {
+        leaseValidUntil = now.getTime() + schedulerLeaseMs;
+      }
+    }).catch((error) => console.error('Failed to renew reminder scheduler lease', error));
   }, schedulerLeaseMs / 3);
   heartbeat.unref();
+  const changedUserIds = new Set();
   try {
-    const changedUserIds = new Set();
-    await createUpcomingOccurrences(changedUserIds);
-    await expireMissedOccurrences(changedUserIds);
-    await createDueReminders(changedUserIds);
-    await Promise.all([...changedUserIds].map((userId) => invalidateUserReadCache(userId)));
+    await createUpcomingOccurrences(changedUserIds, { isActive });
+    await expireMissedOccurrences(changedUserIds, { isActive });
+    await createDueReminders(changedUserIds, { isActive });
     return true;
   } finally {
     clearInterval(heartbeat);
+    // Committed changes must invalidate caches even if a later phase threw.
+    await Promise.allSettled([...changedUserIds].map((userId) => invalidateUserReadCache(userId)));
     await database.collection('schedulerLocks').updateOne(
       { _id: 'reminder-scheduler', owner },
       { $set: { leaseUntil: new Date(0) }, $unset: { owner: '' } },
@@ -926,6 +1036,14 @@ export async function stopScheduler() {
   if (deliveryTimer) clearInterval(deliveryTimer);
   timer = undefined;
   deliveryTimer = undefined;
-  await Promise.all([activeTick, activeDeliveryTick]);
+  try {
+    await withTimeout(
+      Promise.all([activeTick, activeDeliveryTick]),
+      stopWaitTimeoutMs,
+      'Waiting for scheduler ticks',
+    );
+  } catch (error) {
+    console.error(error.message);
+  }
   expiryRecheckCursor = undefined;
 }

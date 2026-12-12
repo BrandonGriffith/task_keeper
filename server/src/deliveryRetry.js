@@ -4,6 +4,14 @@ const maximumRetryDelayMs = 60 * minuteMs;
 
 export const maxDeliveryAttempts = 5;
 
+// Retrying cannot help (for example, the recipient was deleted): cancel the delivery.
+export class PermanentDeliveryError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'PermanentDeliveryError';
+  }
+}
+
 export function buildDeliveryFailureUpdate({
   attempts,
   errorMessage,

@@ -425,7 +425,7 @@ test('expiry does not recreate a completed or previously generated next occurren
   assert.equal(calls.find(([kind]) => kind === 'update')[2].$max.nextDueAt.toISOString(), afterNext.toISOString());
 });
 
-test('a failed expiry batch retries before advancing its recheck cursor', async () => {
+test('a failing expiry item is logged and skipped while the recheck cursor still advances', async () => {
   await stopScheduler();
   const now = new Date('2026-12-01T11:00:00.000Z');
   const validExpiry = new Date('2026-12-01T12:00:00.000Z');
@@ -477,10 +477,20 @@ test('a failed expiry batch retries before advancing its recheck cursor', async 
   };
   const options = { database, now, transaction: async (callback) => callback({}) };
   try {
-    await assert.rejects(expireMissedOccurrences(new Set(), options), /transaction failed/);
+    const logged = [];
+    const originalConsoleError = console.error;
+    console.error = (message) => logged.push(String(message));
+    const changed = new Set();
+    try {
+      await expireMissedOccurrences(changed, options);
+    } finally {
+      console.error = originalConsoleError;
+    }
+    assert.match(logged[0], /expiry 001 failed: transaction failed/);
     await expireMissedOccurrences(new Set(), options);
     assert.equal(recheckFilters.length, 2);
-    assert.equal(recheckFilters[1].$and, undefined);
+    assert.ok(recheckFilters[1].$and, 'cursor advanced past the full batch');
+    assert.deepEqual(recheckFilters[1]._id, { $nin: ['001'] }, 'the failed item is backed off');
   } finally {
     await stopScheduler();
   }
@@ -518,7 +528,7 @@ test('a claimed delivery is removed when its notification no longer exists', asy
   }
 
   assert.deepEqual(lookups, [[{ _id: 'notification-1', userId: 'user-1' }]]);
-  assert.deepEqual(deletes, [[{ _id: 'delivery-1', status: 'sending' }]]);
+  assert.deepEqual(deletes, [[{ _id: 'delivery-1', userId: 'user-1', status: 'sending' }]]);
 });
 
 test('notification lookup failures schedule a delivery retry', async () => {
@@ -774,7 +784,7 @@ test('stale deliveries at the attempt limit fail without another send', async ()
     updatedAt: { $lt: new Date(now.getTime() - 5 * 60_000) },
   });
   assert.equal(updates[0][1].$set.status, 'failed');
-  assert.deepEqual(updates[0][1].$unset, { claimId: '', sendStartedAt: '' });
+  assert.deepEqual(updates[0][1].$unset, { claimId: '', sendStartedAt: '', priorSendStartedAt: '' });
 });
 
 test('slow delivery does not block scheduling and shutdown waits for delivery', async () => {

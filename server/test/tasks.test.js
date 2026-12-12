@@ -130,7 +130,7 @@ test('saving a one-time task stores its selected date and creates only that occu
   const database = {
     collection(name) {
       assert.equal(name, 'tasks');
-      return { insertOne: async (task) => savedTasks.push(task) };
+      return { insertOne: async (task) => savedTasks.push(task), countDocuments: async () => 0 };
     },
   };
   const session = {};
@@ -889,9 +889,9 @@ test('snoozing a history-deleted occurrence restores its history and records the
 
   assert.equal(update[0].$set.historyDeletedAt, '$$REMOVE');
   assert.deepEqual(update[0].$set.snoozeHistory, {
-    $concatArrays: [
-      { $ifNull: ['$snoozeHistory', []] },
-      [snoozedAt],
+    $slice: [
+      { $concatArrays: [{ $ifNull: ['$snoozeHistory', []] }, [snoozedAt]] },
+      -50,
     ],
   });
 });
@@ -1084,4 +1084,22 @@ test('agenda includes upcoming slots and actionable same-day occurrences for act
   assert.equal(result[0].timezone, task.timezone);
   assert.equal(result[0].task_id, task._id);
   assert.equal(result[1].title, task.title);
+});
+
+test('creating a task is refused once the per-user task limit is reached', async () => {
+  const database = {
+    collection: () => ({
+      countDocuments: async () => 500,
+      insertOne: async () => assert.fail('must not insert'),
+    }),
+  };
+  await assert.rejects(saveTask('user', null, {
+    title: 'One too many',
+    description: '',
+    frequency: 'once',
+    dueDate: '2026-11-30',
+    dueTime: '09:00',
+    timezone: 'America/New_York',
+  }, { database, transaction: (callback) => callback({}) }), (error) => error.statusCode === 409
+    && /up to 500 tasks/.test(error.message));
 });
