@@ -5,14 +5,46 @@ export function applicationServerKeyFromBase64Url(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+export class BrowserPushUnsubscribeError extends Error {
+  constructor(cause) {
+    super('Could not unsubscribe this browser.');
+    this.name = 'BrowserPushUnsubscribeError';
+    this.cause = cause;
+  }
+}
+
 export async function removeCurrentPushSubscription(serviceWorkerContainer, removeSubscription) {
   const registration = await serviceWorkerContainer.getRegistration();
   const subscription = await registration?.pushManager?.getSubscription();
   if (!subscription) return false;
 
   await removeSubscription(subscription.endpoint);
-  if (!await subscription.unsubscribe()) throw new Error('Could not unsubscribe this browser.');
+  try {
+    if (!await subscription.unsubscribe()) throw new Error('Could not unsubscribe this browser.');
+  } catch (error) {
+    throw new BrowserPushUnsubscribeError(error);
+  }
   return true;
+}
+
+export async function signOutWithPushCleanup(
+  serviceWorkerContainer,
+  removeSubscription,
+  logout,
+  logError = console.error,
+) {
+  if (serviceWorkerContainer) {
+    try {
+      await removeCurrentPushSubscription(serviceWorkerContainer, removeSubscription);
+    } catch (error) {
+      if (!(error instanceof BrowserPushUnsubscribeError)) throw error;
+      logError(
+        'Could not unsubscribe from push reminders after removing the server subscription; continuing sign-out.',
+        error,
+      );
+    }
+  }
+  await logout();
 }
 
 export async function unsubscribeCurrentPushSubscription(serviceWorkerContainer) {
