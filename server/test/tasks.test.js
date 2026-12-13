@@ -15,15 +15,17 @@ import {
   buildSupersedeOccurrenceUpdate,
   cancelOccurrenceNotificationDeliveries,
   cancelTaskNotificationDeliveries,
+  completeOccurrence,
   firstOccurrenceForTaskEdit,
   loadAgendaOccurrences,
   loadCalendarOccurrences,
   occurrenceCanBeActedOn,
   restoreArchivedTask,
   saveTask,
+  snoozeOccurrence,
   sortTasksByDue,
-  toApiTask,
   toApiOccurrence,
+  toApiTask,
 } from '../src/tasks.js';
 
 test('calendar schedule projection includes only active tasks owned by the user', async () => {
@@ -1114,3 +1116,172 @@ test('creating a task is refused once the per-user task limit is reached', async
   }, { database, transaction: (callback) => callback({}) }), (error) => error.statusCode === 409
     && /up to 500 tasks/.test(error.message));
 });
+
+// A mock database for completeOccurrence/snoozeOccurrence. Records the filter the
+// occurrence update used and any task-level update.
+function occurrenceActionDatabase(occurrence, task, { updateResult } = {}) {
+  const calls = { occurrenceFilter: null, taskUpdate: null, taskLookups: 0 };
+  const database = {
+    collection(name) {
+      if (name === 'occurrences') {
+        return {
+          findOne: async () => occurrence,
+          findOneAndUpdate: async (filter) => {
+            calls.occurrenceFilter = filter;
+            return updateResult === undefined ? { ...occurrence, status: 'completed' } : updateResult;
+          },
+        };
+      }
+      if (name === 'tasks') {
+        return {
+          findOneAndUpdate: async () => {
+            calls.taskLookups += 1;
+            return task;
+          },
+          updateOne: async (filter, update) => {
+            calls.taskUpdate = [filter, update];
+          },
+        };
+      }
+      return assert.fail(`Unexpected collection: ${name}`);
+    },
+  };
+  return { database, calls };
+}
+
+const actionDueAt = new Date('2026-11-12T16:59:00.000Z'); // 11:59 in New York
+function actionOccurrence(overrides = {}) {
+  return {
+    _id: 'occ',
+    taskId: 'task',
+    userId: 'user',
+    timezone: 'America/New_York',
+    dueAt: actionDueAt,
+    status: 'pending',
+    ...overrides,
+  };
+}
+const runInline = (work) => work({});
+
+test('completing a missed occurrence pins missedExpiresAt and marks a one-time task completed', async () => {
+  const missedExpiresAt = new Date('2026-11-13T05:00:00.000Z');
+  const now = new Date('2026-11-13T03:00:00.000Z');
+  const { database, calls } = occurrenceActionDatabase(
+    actionOccurrence({ status: 'missed', missedExpiresAt }),
+    { _id: 'task', frequency: 'once' },
+  );
+  await completeOccurrence('user', 'occ', { database, transaction: runInline, now });
+  assert.deepEqual(calls.occurrenceFilter, {
+    _id: 'occ',
+    userId: 'user',
+    status: { $in: ['pending', 'missed'] },
+    supersededAt: { $exists: false },
+    missedExpiresAt,
+  });
+  assert.deepEqual(calls.taskUpdate, [
+    { _id: 'task', userId: 'user' },
+    { $set: { nextDueAt: null, oneTimeCompletedAt: now, updatedAt: now } },
+  ]);
+
+  const legacy = occurrenceActionDatabase(
+    actionOccurrence({ status: 'missed' }),
+    { _id: 'task', frequency: 'once' },
+  );
+  await completeOccurrence('user', 'occ', { database: legacy.database, transaction: runInline, now });
+  assert.deepEqual(legacy.calls.occurrenceFilter.missedExpiresAt, { $exists: false });
+
+  const pending = occurrenceActionDatabase(actionOccurrence(), { _id: 'task', frequency: 'once' });
+  await completeOccurrence('user', 'occ', { database: pending.database, transaction: runInline, now });
+  assert.equal(Object.hasOwn(pending.calls.occurrenceFilter, 'missedExpiresAt'), false);
+});
+
+test('completing a repeating task schedules its next occurrence instead of a completion marker', async () => {
+  const now = new Date('2026-11-12T18:00:00.000Z');
+  const task = { _id: 'task', frequency: 'daily' };
+  const { database, calls } = occurrenceActionDatabase(actionOccurrence(), task);
+  const ensured = [];
+  await completeOccurrence('user', 'occ', {
+    database,
+    transaction: runInline,
+    now,
+    ensureNext: async (nextTask, _session, options) => ensured.push([nextTask, options.database]),
+  });
+  assert.deepEqual(ensured, [[task, database]]);
+  assert.equal(calls.taskUpdate, null);
+});
+
+test('complete refuses before the due day, after expiry, and when the update loses the race', async () => {
+  const task = { _id: 'task', frequency: 'once' };
+  const early = occurrenceActionDatabase(actionOccurrence(), task);
+  await assert.rejects(
+    completeOccurrence('user', 'occ', {
+      database: early.database, transaction: runInline, now: new Date('2026-11-11T20:00:00.000Z'),
+    }),
+    { statusCode: 409, message: 'Task occurrence cannot be completed before its due day' },
+  );
+  assert.equal(early.calls.occurrenceFilter, null);
+
+  const expired = occurrenceActionDatabase(actionOccurrence({ status: 'missed' }), task);
+  await assert.rejects(
+    completeOccurrence('user', 'occ', {
+      database: expired.database, transaction: runInline, now: new Date('2026-11-13T05:00:00.000Z'),
+    }),
+    { statusCode: 409, message: 'This missed task is no longer actionable' },
+  );
+
+  const lostRace = occurrenceActionDatabase(actionOccurrence(), task, { updateResult: null });
+  await assert.rejects(
+    completeOccurrence('user', 'occ', {
+      database: lostRace.database, transaction: runInline, now: new Date('2026-11-12T18:00:00.000Z'),
+    }),
+    { statusCode: 404 },
+  );
+  assert.equal(lostRace.calls.taskUpdate, null);
+
+  // Earlier on the due day, before the due time, completion is allowed.
+  const sameDay = occurrenceActionDatabase(actionOccurrence(), task);
+  const result = await completeOccurrence('user', 'occ', {
+    database: sameDay.database, transaction: runInline, now: new Date('2026-11-12T14:00:00.000Z'),
+  });
+  assert.equal(result.timezone, 'America/New_York');
+});
+
+test('snooze refuses a not-yet-due pending occurrence before locking the task', async () => {
+  const task = { _id: 'task', frequency: 'daily' };
+  const early = occurrenceActionDatabase(actionOccurrence(), task);
+  await assert.rejects(
+    snoozeOccurrence('user', 'occ', {
+      database: early.database, transaction: runInline, now: new Date('2026-11-12T16:00:00.000Z'),
+    }),
+    { statusCode: 409, message: 'Task occurrence cannot be snoozed before it is due' },
+  );
+  assert.equal(early.calls.taskLookups, 0);
+
+  const expired = occurrenceActionDatabase(actionOccurrence({ status: 'missed' }), task);
+  await assert.rejects(
+    snoozeOccurrence('user', 'occ', {
+      database: expired.database, transaction: runInline, now: new Date('2026-11-13T05:30:00.000Z'),
+    }),
+    { statusCode: 409, message: 'This missed task is no longer actionable' },
+  );
+
+  const missedExpiresAt = new Date('2026-11-13T05:00:00.000Z');
+  const inTime = occurrenceActionDatabase(
+    actionOccurrence({ status: 'missed', missedExpiresAt }),
+    task,
+    { updateResult: { snoozedUntil: new Date('2026-11-12T19:30:00.000Z') } },
+  );
+  await snoozeOccurrence('user', 'occ', {
+    database: inTime.database, transaction: runInline, now: new Date('2026-11-12T19:00:00.000Z'),
+  });
+  assert.deepEqual(inTime.calls.occurrenceFilter.missedExpiresAt, missedExpiresAt);
+
+  const lostRace = occurrenceActionDatabase(actionOccurrence(), task, { updateResult: null });
+  await assert.rejects(
+    snoozeOccurrence('user', 'occ', {
+      database: lostRace.database, transaction: runInline, now: new Date('2026-11-12T19:00:00.000Z'),
+    }),
+    { statusCode: 404 },
+  );
+});
+
