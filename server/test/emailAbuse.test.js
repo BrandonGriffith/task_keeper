@@ -100,3 +100,25 @@ test('sign-in failure keys separate IPs for one email and hash the address', asy
   );
   assert.match(loginEmailKey({ body: {}, ip: '203.0.113.1' }), /^ip:/);
 });
+
+test('logout revokes only the version the token carries', async () => {
+  const { sessionStore } = await import('../src/auth.js');
+  const jwt = (await import('jsonwebtoken')).default;
+  const layer = authRouter.stack.find((item) => item.route?.path === '/logout');
+  const secret = randomBytes(32).toString('hex');
+  const saved = { secret: process.env.JWT_SECRET, revoke: sessionStore.revoke };
+  process.env.JWT_SECRET = secret;
+  const calls = [];
+  sessionStore.revoke = async (...args) => { calls.push(args); };
+  try {
+    const token = jwt.sign({ sub: 'u1', tv: 2 }, secret);
+    let cleared = false;
+    const response = { clearCookie() { cleared = true; }, status() { return this; }, end() { return this; } };
+    await layer.route.stack.at(-1).handle({ cookies: { task_keeper_session: token } }, response);
+    assert.deepEqual(calls, [['u1', 2]]);
+    assert.equal(cleared, true);
+  } finally {
+    process.env.JWT_SECRET = saved.secret;
+    sessionStore.revoke = saved.revoke;
+  }
+});

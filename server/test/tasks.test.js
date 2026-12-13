@@ -1311,3 +1311,11 @@ test('agenda occurrences use their own timezone and fall back to the task timezo
   });
   assert.equal(toApiAgendaOccurrence(base, task).timezone, 'Europe/Paris');
 });
+
+test('history offsets above 10000 are rejected', () => {
+  assert.deepEqual(parseHistoryPagination({ offset: '10000' }), { limit: 100, offset: 10000 });
+  assert.throws(
+    () => parseHistoryPagination({ offset: '10001' }),
+    (error) => error.statusCode === 400 && error.message === 'History offset is too large',
+  );
+});

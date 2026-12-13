@@ -23,8 +23,13 @@ export const sessionStore = {
     );
     return user ? (user.tokenVersion ?? 0) : undefined;
   },
-  async revoke(userId) {
-    await getDatabase().collection('users').updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
+  // Only bumps the version when it still equals the token's, so a stale token cannot sign out
+  // the user's current session.
+  async revoke(userId, expectedVersion = 0) {
+    await getDatabase().collection('users').updateOne(
+      { _id: userId, tokenVersion: { $in: expectedVersion === 0 ? [0, null] : [expectedVersion] } },
+      { $inc: { tokenVersion: 1 } },
+    );
   },
 };
 
@@ -151,7 +156,7 @@ router.post('/logout', async (request, response) => {
   if (token) {
     try {
       const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-      await sessionStore.revoke(claims.sub);
+      await sessionStore.revoke(claims.sub, claims.tv ?? 0);
     } catch (error) {
       // Invalid or expired tokens need no revocation; still clear the cookie.
       if (!(error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError)) {
