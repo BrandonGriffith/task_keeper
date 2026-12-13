@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import nodemailer from 'nodemailer';
+import { missedOccurrenceExpiresAt } from '../src/recurrence.js';
 import { PermanentDeliveryError } from '../src/deliveryRetry.js';
 import { cancelOccurrenceNotificationDeliveries } from '../src/tasks.js';
 import {
@@ -1114,4 +1115,42 @@ test('reminder rules handle a missing task or user and copy only schedule fields
     yearlyDay: 14,
   };
   assert.deepEqual(taskSchedule({ ...schedule, _id: 'task', title: 'Taxes', userId: 'user' }), schedule);
+});
+
+test('expiry rechecks only open a transaction when the occurrence has really expired', async () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const dueAt = new Date('2026-11-29T09:00:00Z');
+  const schedule = { _id: 'task', userId: 'user', frequency: 'daily', dueTime: '09:00', timezone: 'UTC' };
+  const futureExpiry = missedOccurrenceExpiresAt(taskSchedule(schedule), dueAt);
+  const updates = [];
+  let transactions = 0;
+  const run = async (row) => {
+    const database = {
+      collection: (name) => (name === 'tasks'
+        ? { findOne: async () => schedule }
+        : {
+          find: (filter) => ({
+            sort() { return this; },
+            limit() { return this; },
+            toArray: async () => (filter.missedExpiresAt?.$lte ? [] : [row]),
+          }),
+          updateOne: async (filter, update) => { updates.push({ filter, update }); return { modifiedCount: 1 }; },
+        }),
+    };
+    await expireMissedOccurrences(new Set(), {
+      database, now, transaction: async (callback) => { transactions += 1; return callback({}); },
+    });
+  };
+  try {
+    await stopScheduler();
+    await run({ _id: 'a', taskId: 'task', userId: 'user', status: 'missed', dueAt, missedExpiresAt: futureExpiry });
+    assert.equal(transactions, 0);
+    assert.equal(updates.length, 0);
+    await run({ _id: 'b', taskId: 'task', userId: 'user', status: 'missed', dueAt, missedExpiresAt: null });
+    assert.equal(transactions, 0);
+    assert.equal(updates[0].filter.missedExpiresAt, null);
+    assert.deepEqual(updates[0].update, { $set: { missedExpiresAt: futureExpiry } });
+  } finally {
+    await stopScheduler();
+  }
 });

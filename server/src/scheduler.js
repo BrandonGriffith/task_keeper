@@ -585,59 +585,75 @@ export async function expireMissedOccurrences(changedUserIds, {
 
   for (const occurrence of staleOccurrences) {
     if (!isActive()) break;
-    await runItem('expiry', occurrence._id, () => transaction(async (session) => {
-      const task = await database.collection('tasks').findOne({
-        _id: occurrence.taskId,
-        userId: occurrence.userId,
-      }, { session });
-      const expectedExpiry = task
-        ? missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt)
-        : now;
-      const storedExpiryFilter = occurrence.missedExpiresAt
-        ? { missedExpiresAt: occurrence.missedExpiresAt }
-        : { missedExpiresAt: null };
-      const filter = {
+    await runItem('expiry', occurrence._id, async () => {
+      const expiryFilter = (storedExpiry) => ({
         _id: occurrence._id,
         userId: occurrence.userId,
         status: occurrence.status,
         supersededAt: { $exists: false },
-        ...storedExpiryFilter,
-      };
-
-      if (expectedExpiry > now) {
-        if (occurrence.missedExpiresAt?.getTime() !== expectedExpiry.getTime()) {
+        missedExpiresAt: storedExpiry ?? null,
+      });
+      const expectedFor = (task) => (task
+        ? missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt)
+        : now);
+      // Decide outside a transaction; most rechecks change nothing or only refresh the stored expiry.
+      const preview = expectedFor(await database.collection('tasks').findOne({
+        _id: occurrence.taskId,
+        userId: occurrence.userId,
+      }));
+      if (preview > now) {
+        if (occurrence.missedExpiresAt?.getTime() !== preview.getTime()) {
           await occurrences.updateOne(
-            filter,
-            { $set: { missedExpiresAt: expectedExpiry } },
-            { session },
+            expiryFilter(occurrence.missedExpiresAt),
+            { $set: { missedExpiresAt: preview } },
           );
         }
         return;
       }
+      await transaction(async (session) => {
+        // Re-verify inside the transaction; the conditional filter below guards against races.
+        const task = await database.collection('tasks').findOne({
+          _id: occurrence.taskId,
+          userId: occurrence.userId,
+        }, { session });
+        const expectedExpiry = expectedFor(task);
+        const filter = expiryFilter(occurrence.missedExpiresAt);
 
-      const expired = await occurrences.updateOne(filter, {
-        $set: {
-          ...(!task?.archived || occurrence.status === 'missed'
-            ? {
-              status: 'missed',
-              missedAt: occurrence.status === 'missed'
-                ? (occurrence.missedAt ?? now)
-                : now,
-            }
-            : {}),
-          missedExpiresAt: expectedExpiry,
-          supersededAt: now,
-          activeSlot: randomUUID(),
-          snoozedUntil: null,
-        },
-      }, { session });
-      if (!expired.modifiedCount) return;
+        if (expectedExpiry > now) {
+          if (occurrence.missedExpiresAt?.getTime() !== expectedExpiry.getTime()) {
+            await occurrences.updateOne(
+              filter,
+              { $set: { missedExpiresAt: expectedExpiry } },
+              { session },
+            );
+          }
+          return;
+        }
 
-      if (task && !task.archived) {
-        await advanceExpiredTask(database, task, occurrence, now, session);
-      }
-      changedUserIds.add(occurrence.userId);
-    }), now);
+        const expired = await occurrences.updateOne(filter, {
+          $set: {
+            ...(!task?.archived || occurrence.status === 'missed'
+              ? {
+                status: 'missed',
+                missedAt: occurrence.status === 'missed'
+                  ? (occurrence.missedAt ?? now)
+                  : now,
+              }
+              : {}),
+            missedExpiresAt: expectedExpiry,
+            supersededAt: now,
+            activeSlot: randomUUID(),
+            snoozedUntil: null,
+          },
+        }, { session });
+        if (!expired.modifiedCount) return;
+
+        if (task && !task.archived) {
+          await advanceExpiredTask(database, task, occurrence, now, session);
+        }
+        changedUserIds.add(occurrence.userId);
+      });
+    }, now);
   }
   expiryRecheckCursor = batch.recheckCursor;
 }
