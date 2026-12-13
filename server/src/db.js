@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { DatabaseUnavailableError } from './errors.js';
 import { maxDeliveryAttempts } from './deliveryRetry.js';
 
 let client;
@@ -187,12 +188,12 @@ export async function connectToDatabase() {
 }
 
 export function getDatabase() {
-  if (!database) throw new Error('MongoDB is not connected');
+  if (!database) throw new DatabaseUnavailableError();
   return database;
 }
 
 export function getMongoClient() {
-  if (!client) throw new Error('MongoDB is not connected');
+  if (!client) throw new DatabaseUnavailableError();
   return client;
 }
 
