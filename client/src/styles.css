@@ -2217,3 +2217,19 @@ h3,
     font-size: 1.35rem;
   }
 }
+
+/* iOS Safari zooms the page when a focused field has a font size under 16px. */
+@media (max-width: 740px) {
+  input,
+  select,
+  textarea,
+  .stack-form input,
+  .stack-form select,
+  .stack-form textarea,
+  .form-row input,
+  .form-row select,
+  .task-search-control input,
+  .mobile-page-picker select {
+    font-size: 16px;
+  }
+}
