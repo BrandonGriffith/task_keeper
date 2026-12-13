@@ -721,11 +721,10 @@ function noLongerActionableError(occurrence) {
 // the filter the caller's update must use. For a missed occurrence the filter
 // also pins missedExpiresAt, so a concurrent expiry recalculation makes the
 // update miss instead of acting on stale state.
-async function loadOpenOccurrenceForAction(userId, occurrenceId, now, session, {
+async function loadOpenOccurrenceForAction(database, userId, occurrenceId, now, session, {
   beforeTaskLookup = () => {},
   ensureActionable,
 }) {
-  const database = getDatabase();
   const filter = {
     _id: occurrenceId,
     userId,
@@ -745,13 +744,20 @@ async function loadOpenOccurrenceForAction(userId, occurrenceId, now, session, {
   return { occurrence, task, timezone, filter };
 }
 
-router.post('/occurrences/:id/complete', async (request, response) => {
-  const database = getDatabase();
-  const now = new Date();
-  const { completed, timezone } = await withMongoTransaction(async (session) => {
-    const { task, timezone: occurrenceTimezone, filter } = await loadOpenOccurrenceForAction(
-      request.user.id,
-      request.params.id,
+// Completes an open occurrence on or after its local due day and before it
+// expires. A one-time task records its completion; a repeat gets its next
+// occurrence. Returns the completed occurrence and its timezone.
+export async function completeOccurrence(userId, occurrenceId, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  ensureNext = ensureNextOpenOccurrence,
+  now = new Date(),
+} = {}) {
+  return transaction(async (session) => {
+    const { task, timezone, filter } = await loadOpenOccurrenceForAction(
+      database,
+      userId,
+      occurrenceId,
       now,
       session,
       {
@@ -763,33 +769,37 @@ router.post('/occurrences/:id/complete', async (request, response) => {
         },
       },
     );
-    const updated = await database.collection('occurrences').findOneAndUpdate(
+    const completed = await database.collection('occurrences').findOneAndUpdate(
       filter,
       buildCompletionUpdate(now),
       { returnDocument: 'after', session },
     );
-    if (!updated) throw new HttpError(404, 'Open task occurrence not found');
+    if (!completed) throw new HttpError(404, 'Open task occurrence not found');
     if (task.frequency === 'once') {
       await database.collection('tasks').updateOne(
-        { _id: task._id, userId: request.user.id },
+        { _id: task._id, userId },
         { $set: { nextDueAt: null, oneTimeCompletedAt: now, updatedAt: now } },
         { session },
       );
     } else {
-      await ensureNextOpenOccurrence(task, session);
+      await ensureNext(task, session, { database });
     }
-    return { completed: updated, timezone: occurrenceTimezone };
+    return { completed, timezone };
   });
-  await invalidateUserReadCache(request.user.id);
-  return response.json({ occurrence: toApiOccurrence(completed, timezone) });
-});
+}
 
-router.post('/occurrences/:id/snooze', async (request, response) => {
-  const now = new Date();
-  const updated = await withMongoTransaction(async (session) => {
+// Snoozes a due (or missed, still actionable) occurrence for 30 minutes.
+// Returns the updated occurrence.
+export async function snoozeOccurrence(userId, occurrenceId, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  now = new Date(),
+} = {}) {
+  const updated = await transaction(async (session) => {
     const { filter } = await loadOpenOccurrenceForAction(
-      request.user.id,
-      request.params.id,
+      database,
+      userId,
+      occurrenceId,
       now,
       session,
       {
@@ -803,13 +813,24 @@ router.post('/occurrences/:id/snooze', async (request, response) => {
         },
       },
     );
-    return getDatabase().collection('occurrences').findOneAndUpdate(
+    return database.collection('occurrences').findOneAndUpdate(
       filter,
       buildSnoozeUpdate(now),
       { returnDocument: 'after', session },
     );
   });
   if (!updated) throw new HttpError(404, 'Open task occurrence not found');
+  return updated;
+}
+
+router.post('/occurrences/:id/complete', async (request, response) => {
+  const { completed, timezone } = await completeOccurrence(request.user.id, request.params.id);
+  await invalidateUserReadCache(request.user.id);
+  return response.json({ occurrence: toApiOccurrence(completed, timezone) });
+});
+
+router.post('/occurrences/:id/snooze', async (request, response) => {
+  const updated = await snoozeOccurrence(request.user.id, request.params.id);
   await invalidateUserReadCache(request.user.id);
   return response.json({
     occurrence: { id: request.params.id, snoozed_until: updated.snoozedUntil },
