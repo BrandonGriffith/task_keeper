@@ -1,4 +1,4 @@
-import { captureFocusTarget, restoreFocus } from './lib/focus.js';
+import { captureFocusTarget, focusHeadingIfLost, restoreFocus } from './lib/focus.js';
 import {
   useCallback,
   useEffect,
@@ -393,9 +393,19 @@ export default function App() {
     });
   }, [user, tab, agendaSection, calendarMonth, calendarSelectedDate, showArchived]);
 
+  // Where focus should go if the control that opened the task form is gone once the
+  // saved data reloads (for example an edited task that moved off the open Calendar day).
+  const taskModalOpener = useRef(null);
+
   function openNewTask(defaults = null) {
+    taskModalOpener.current = captureFocusTarget(document.activeElement);
     setNewTaskDefaults(defaults);
     setModalTask(null);
+  }
+
+  function openEditTask(task) {
+    taskModalOpener.current = captureFocusTarget(document.activeElement);
+    setModalTask(task);
   }
 
   // Reloads data after a successful change. Resolves true when everything reloaded; on
@@ -421,14 +431,25 @@ export default function App() {
     return refreshed;
   }
 
+  // Rejects only when the save itself fails, so the form stays open with its error. Once
+  // the save succeeds the form closes right away; the reload and confirmation follow in
+  // the background (a failed reload shows the "saved, but not loaded" warning).
   async function saveTask(payload) {
     clearActionError();
-    const path = modalTask?.id ? `/tasks/${modalTask.id}` : '/tasks';
-    await api(path, {
-      method: modalTask?.id ? 'PATCH' : 'POST',
+    const editing = Boolean(modalTask?.id);
+    const requestUserId = activeUserId.current;
+    const opener = taskModalOpener.current;
+    await api(editing ? `/tasks/${modalTask.id}` : '/tasks', {
+      method: editing ? 'PATCH' : 'POST',
       body: JSON.stringify(payload),
     });
-    if (await refreshSavedData()) notify(modalTask?.id ? 'Task updated.' : 'Task added.');
+    void refreshSavedData().then((refreshed) => {
+      if (activeUserId.current !== requestUserId) return;
+      if (refreshed) notify(editing ? 'Task updated.' : 'Task added.');
+      // The form returns focus to its opener; if that left the page, use a neighbour or the heading.
+      if (opener) restoreFocus(opener);
+      else focusHeadingIfLost();
+    });
   }
 
   // Runs a task action for the signed-in user: call the API, refresh, then
@@ -764,7 +785,7 @@ export default function App() {
                       <TaskCard
                         key={task.id}
                         task={task}
-                        onEdit={(value) => setModalTask(value)}
+                        onEdit={openEditTask}
                         onComplete={completeOccurrence}
                         onSnooze={snoozeOccurrence}
                         onArchive={archiveTask}
@@ -913,7 +934,7 @@ export default function App() {
                 month={calendarMonth}
                 occurrences={calendarOccurrences}
                 tasks={tasks}
-                onEdit={(task) => setModalTask(task)}
+                onEdit={openEditTask}
                 onComplete={completeOccurrence}
                 onSnooze={snoozeOccurrence}
                 onArchive={archiveTask}
