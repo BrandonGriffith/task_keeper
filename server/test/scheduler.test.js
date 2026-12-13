@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import nodemailer from 'nodemailer';
+import { PermanentDeliveryError } from '../src/deliveryRetry.js';
 import { cancelOccurrenceNotificationDeliveries } from '../src/tasks.js';
 import {
   emailTransport,
@@ -1017,3 +1018,79 @@ test('slow delivery does not block scheduling and shutdown waits for delivery', 
     await stopScheduler();
   }
 });
+
+function outboxDatabase(deliveries) {
+  const claims = [];
+  let cleanups = 0;
+  const collection = {
+    updateMany: async () => { cleanups += 1; },
+    find: () => ({ sort: () => ({ limit: () => ({ toArray: async () => deliveries }) }) }),
+    // Returning null means another worker won the claim, so nothing is sent.
+    findOneAndUpdate: async (filter) => {
+      claims.push(filter._id);
+      return null;
+    },
+  };
+  return {
+    database: { collection: () => collection },
+    claims,
+    cleanups: () => cleanups,
+  };
+}
+
+test('processDeliveryOutbox stops claiming once isActive turns false', async () => {
+  const pending = [{ _id: 'd1', status: 'pending' }, { _id: 'd2', status: 'pending' }];
+  const stopping = outboxDatabase(pending);
+  let checks = 0;
+  await processDeliveryOutbox({
+    database: stopping.database,
+    isActive: () => {
+      checks += 1;
+      return checks === 1;
+    },
+  });
+  assert.deepEqual(stopping.claims, ['d1']);
+
+  const stopped = outboxDatabase(pending);
+  await processDeliveryOutbox({ database: stopped.database, isActive: () => false });
+  assert.deepEqual(stopped.claims, []);
+  assert.equal(stopped.cleanups(), 1);
+});
+
+test('sendDelivery cancels missed reminders made stale by snooze, edit, completion or archive', async () => {
+  const delivery = {
+    _id: 'delivery-1',
+    userId: 'user-1',
+    channel: 'email',
+    notification: { sourceOccurrenceId: 'occ' },
+  };
+  const dailyTask = { _id: 'task', frequency: 'daily', dueTime: '00:00', timezone: 'UTC' };
+  const missed = () => ({ _id: 'occ', taskId: 'task', status: 'missed', dueAt: new Date() });
+  const databaseFor = (occurrence, task, users = { findOne: async () => assert.fail('must not reach the user check') }) => ({
+    collection(name) {
+      if (name === 'occurrences') return { findOne: async () => occurrence };
+      if (name === 'tasks') return { findOne: async () => task };
+      if (name === 'users') return users;
+      return assert.fail(`Unexpected collection: ${name}`);
+    },
+  });
+
+  const stale = [
+    ['snoozed', { ...missed(), snoozedUntil: new Date() }, dailyTask],
+    ['superseded by an edit', { ...missed(), supersededAt: new Date() }, dailyTask],
+    ['completed', { ...missed(), status: 'completed' }, dailyTask],
+    ['task archived', missed(), { ...dailyTask, archived: true }],
+    ['task gone', missed(), null],
+    ['occurrence gone', null, dailyTask],
+  ];
+  for (const [label, occurrence, task] of stale) {
+    assert.equal(await sendDelivery(delivery, databaseFor(occurrence, task)), false, label);
+  }
+
+  // Control: a still-actionable missed reminder passes the gate and reaches the user check.
+  await assert.rejects(
+    sendDelivery(delivery, databaseFor(missed(), dailyTask, { findOne: async () => null })),
+    PermanentDeliveryError,
+  );
+});
+
