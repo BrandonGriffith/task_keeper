@@ -53,9 +53,14 @@ test('retention indexes expire only finished data and never in-progress deliveri
   const failed = deliveryTtl.find(({ options }) => options.partialFilterExpression.status === 'failed');
   assert.deepEqual(failed.options.partialFilterExpression.attempts, { $gte: 5 });
 
+  const sendLogTtl = ttl.find(({ collection }) => collection === 'emailSendLog');
+  assert.deepEqual(sendLogTtl.key, { sentAt: 1 });
+  assert.ok(sendLogTtl.options.expireAfterSeconds > day);
+
   const keys = retentionIndexes.map(({ collection, key }) => `${collection}:${Object.keys(key)}`);
   assert.ok(keys.includes('notifications:userId,sourceOccurrenceId'));
   assert.ok(keys.includes('notificationDeliveries:userId,notificationId'));
+  assert.ok(keys.includes('emailSendLog:userId,sentAt'));
 });
 
 test('startup check accepts replica sets and mongos but rejects standalone servers', () => {

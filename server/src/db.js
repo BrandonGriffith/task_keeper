@@ -26,6 +26,13 @@ export const retentionIndexes = [
     key: { createdAt: 1 },
     options: { name: 'createdAt_ttl_90d', expireAfterSeconds: 90 * day },
   },
+  // The email send log backs EMAIL_DAILY_LIMIT (a rolling 24 hours); keep rows a little longer.
+  { collection: 'emailSendLog', key: { userId: 1, sentAt: 1 }, options: { name: 'userId_sentAt' } },
+  {
+    collection: 'emailSendLog',
+    key: { sentAt: 1 },
+    options: { name: 'sentAt_ttl_25h', expireAfterSeconds: day + 60 * 60 },
+  },
   ...[
     ['sent', { status: 'sent' }],
     ['cancelled', { status: 'cancelled' }],

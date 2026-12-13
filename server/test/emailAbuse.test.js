@@ -30,26 +30,65 @@ test('registration is refused with a friendly message when sign-ups are closed',
   }
 });
 
-test('the daily email limit counts this user\'s recent sent deliveries', async () => {
+test('the daily email limit counts this user\'s logged send attempts from the last 24 hours', async () => {
   const saved = process.env.EMAIL_DAILY_LIMIT;
   process.env.EMAIL_DAILY_LIMIT = '3';
   const now = new Date('2026-01-02T00:00:00Z');
   let seen;
   const databaseWith = (count) => ({
     collection: (name) => {
-      assert.equal(name, 'notificationDeliveries');
+      assert.equal(name, 'emailSendLog');
       return { countDocuments: async (filter) => { seen = filter; return count; } };
     },
   });
   try {
     assert.equal(await emailLimitReached('u1', databaseWith(2), now), false);
     assert.equal(await emailLimitReached('u1', databaseWith(3), now), true);
-    assert.equal(seen.userId, 'u1');
-    assert.equal(seen.channel, 'email');
-    assert.equal(seen.updatedAt.$gte.toISOString(), '2026-01-01T00:00:00.000Z');
+    assert.deepEqual(seen, { userId: 'u1', sentAt: { $gte: new Date('2026-01-01T00:00:00.000Z') } });
   } finally {
     if (saved === undefined) delete process.env.EMAIL_DAILY_LIMIT;
     else process.env.EMAIL_DAILY_LIMIT = saved;
+  }
+});
+
+test('a send attempt is logged after the claim is marked and before the email is sent', async () => {
+  const saved = { ...process.env };
+  Object.assign(process.env, {
+    EMAIL_SMTP_HOST: 'smtp.example.test',
+    EMAIL_SMTP_PORT: '587',
+    EMAIL_FROM: 'a@example.test',
+    EMAIL_DAILY_LIMIT: '5',
+  });
+  const nodemailer = (await import('nodemailer')).default;
+  const oldCreateTransport = nodemailer.createTransport;
+  const events = [];
+  nodemailer.createTransport = () => ({ sendMail: async () => events.push('send') });
+  const database = {
+    collection: (name) => {
+      if (name === 'users') {
+        return { findOne: async () => ({ _id: 'u1', email: 'u@example.test', notificationPreferences: { emailEnabled: true } }) };
+      }
+      if (name === 'notificationDeliveries') {
+        return { updateOne: async () => { events.push('mark send started'); return { matchedCount: 1 }; } };
+      }
+      assert.equal(name, 'emailSendLog');
+      return {
+        countDocuments: async () => 0,
+        insertOne: async (row) => {
+          assert.equal(row.userId, 'u1');
+          assert.equal(row.deliveryId, 'd1');
+          assert.ok(row.sentAt instanceof Date);
+          events.push('log attempt');
+        },
+      };
+    },
+  };
+  try {
+    await sendDelivery({ _id: 'd1', userId: 'u1', channel: 'email', notification: {} }, database);
+    assert.deepEqual(events, ['mark send started', 'log attempt', 'send']);
+  } finally {
+    nodemailer.createTransport = oldCreateTransport;
+    process.env = saved;
   }
 });
 

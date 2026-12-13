@@ -104,6 +104,9 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       throw new PermanentDeliveryError('Daily email limit reached');
     }
     if (!await markDeliverySendStarted(delivery, database)) return false;
+    // Counted before sending: an attempt counts once it may have gone out, whatever later
+    // happens to the delivery row. A failed write throws before anything is sent.
+    const attemptId = await recordEmailSendAttempt(delivery, database);
     try {
       await withTimeout(emailTransport().sendMail({
         from: process.env.EMAIL_FROM,
@@ -113,7 +116,10 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       }), sendTimeoutMs, 'Email send');
     } catch (error) {
       // Nothing reached the server: fail normally so the retry path clears sendStartedAt.
-      if (isUnsentEmailError(error)) throw error;
+      if (isUnsentEmailError(error)) {
+        await forgetEmailSendAttempt(attemptId, delivery.userId, database);
+        throw error;
+      }
       const message = error instanceof Error ? error.message : 'SMTP send failed';
       console.error(
         `Email delivery ${delivery._id} has an uncertain send outcome; not retrying to avoid a duplicate: ${message}`,
@@ -181,14 +187,36 @@ export async function sendDelivery(delivery, database = getDatabase()) {
   });
 }
 
-// Counts emails already sent (or started) for this user in the last 24 hours.
+// Every email send attempt that may have reached the SMTP server is logged in emailSendLog, which
+// no user action deletes (deliveries and notifications can be deleted or replaced, so counting
+// them would let a user reset the limit). Rows expire through a TTL index after a day plus margin.
+export async function recordEmailSendAttempt(delivery, database, now = new Date()) {
+  const _id = randomUUID();
+  await database.collection('emailSendLog').insertOne({
+    _id,
+    userId: delivery.userId,
+    deliveryId: delivery._id,
+    sentAt: now,
+  });
+  return _id;
+}
+
+// Only for errors that prove nothing was handed to the SMTP server.
+async function forgetEmailSendAttempt(attemptId, userId, database) {
+  try {
+    await database.collection('emailSendLog').deleteOne({ _id: attemptId, userId });
+  } catch (error) {
+    console.error(`Failed to remove an unsent email attempt from the send log: ${error instanceof Error ? error.message : 'unknown error'}`);
+  }
+}
+
+// Counts emails sent (or possibly sent) to this user in the last 24 hours. One user's deliveries
+// are processed sequentially, so this check never races that user's own sends.
 export async function emailLimitReached(userId, database, now = new Date()) {
   const since = new Date(now.getTime() - 24 * 60 * 60_000);
-  const count = await database.collection('notificationDeliveries').countDocuments({
+  const count = await database.collection('emailSendLog').countDocuments({
     userId,
-    channel: 'email',
-    updatedAt: { $gte: since },
-    $or: [{ status: 'sent' }, { sendStartedAt: { $exists: true } }],
+    sentAt: { $gte: since },
   });
   return count >= emailDailyLimit();
 }

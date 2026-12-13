@@ -801,6 +801,7 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
 
   let sendAttempts = 0;
   const deliveryUpdates = [];
+  const sendLog = [];
   nodemailer.createTransport = () => ({
     sendMail: async () => {
       sendAttempts += 1;
@@ -827,8 +828,14 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
       }
       if (name === 'notificationDeliveries') {
         return {
-          countDocuments: async () => 0,
           updateOne: async () => ({ matchedCount: 1 }),
+        };
+      }
+      if (name === 'emailSendLog') {
+        return {
+          countDocuments: async () => 0,
+          insertOne: async (row) => sendLog.push(row),
+          deleteOne: async () => assert.fail('an uncertain send must stay counted'),
         };
       }
       assert.fail(`Unexpected collection: ${name}`);
@@ -857,6 +864,9 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
     assert.equal(deliveryUpdates.length, 1);
     assert.equal(deliveryUpdates[0][1].$set.status, 'cancelled');
     assert.match(deliveryUpdates[0][1].$set.lastError, /outcome is uncertain/);
+    assert.equal(sendLog.length, 1);
+    assert.equal(sendLog[0].userId, 'user-1');
+    assert.ok(sendLog[0].sentAt instanceof Date);
   } finally {
     nodemailer.createTransport = oldCreateTransport;
     console.error = originalError;
@@ -880,11 +890,22 @@ test('an SMTP failure before the message reached the server is retried with back
     EMAIL_FROM: 'tasks@example.test',
   })) process.env[name] = value;
   console.error = () => {};
+  const sendLog = new Map();
   const database = {
     collection(name) {
       if (name === 'notifications') return { findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }) };
       if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
-      if (name === 'notificationDeliveries') return { countDocuments: async () => 0, updateOne: async () => ({ matchedCount: 1 }) };
+      if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
+      if (name === 'emailSendLog') {
+        return {
+          countDocuments: async () => 0,
+          insertOne: async (row) => sendLog.set(row._id, row),
+          deleteOne: async (filter) => {
+            assert.equal(filter.userId, 'user-1');
+            sendLog.delete(filter._id);
+          },
+        };
+      }
       return assert.fail(`Unexpected collection: ${name}`);
     },
   };
@@ -919,6 +940,7 @@ test('an SMTP failure before the message reached the server is retried with back
       assert.equal(updates[0][1].$set.status, 'failed');
       assert.ok(updates[0][1].$set.retryAfter instanceof Date);
       assert.deepEqual(updates[0][1].$unset, { sendStartedAt: '', priorSendStartedAt: '' });
+      assert.equal(sendLog.size, 0, 'a send that never reached the server is not counted');
     }
 
     for (const error of [
@@ -926,8 +948,10 @@ test('an SMTP failure before the message reached the server is retried with back
       Object.assign(new Error('Connection closed unexpectedly'), { code: 'ECONNECTION' }),
       Object.assign(new Error('Message failed'), { code: 'ESOCKET', response: '451 try later' }),
     ]) {
+      const before = sendLog.size;
       const updates = await run(error);
       assert.equal(updates[0][1].$set.status, 'cancelled');
+      assert.equal(sendLog.size, before + 1, 'a possibly sent email stays counted');
     }
   } finally {
     nodemailer.createTransport = oldCreateTransport;
