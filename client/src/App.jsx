@@ -756,7 +756,7 @@ export default function App() {
                         {item.missed_at ? '!' : '✓'}
                       </span>
                       <div className="history-main">
-                        <h3>{item.title}</h3>
+                        <h3 title={item.title}>{item.title}</h3>
                         <p>Due {formatDue(item.due_at, item.timezone)}</p>
                         {item.snooze_history.map((snoozedAt, index) => (
                           <p key={`${snoozedAt}-${index}`}>
