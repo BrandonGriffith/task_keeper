@@ -155,7 +155,7 @@ async function linkedOccurrenceNotificationIds(database, userId, occurrenceIds, 
   return linked.map((notification) => notification._id);
 }
 
-async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
+export async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
   const notificationIds = await linkedOccurrenceNotificationIds(
     database,
     userId,
@@ -197,63 +197,6 @@ export async function cancelOccurrenceNotificationDeliveries(
     { $set: { status: 'cancelled', updatedAt: new Date() } },
     session ? { session } : {},
   );
-}
-
-export function historyClearFilter(userId) {
-  return {
-    userId,
-    status: { $in: ['completed', 'missed'] },
-    historyDeletedAt: { $exists: false },
-  };
-}
-
-export function historyCursorFilter(userId, dueAt, occurrenceId) {
-  return {
-    ...historyClearFilter(userId),
-    $or: [
-      { dueAt: { $lt: dueAt } },
-      { dueAt, _id: { $lt: occurrenceId } },
-    ],
-  };
-}
-
-export function parseHistoryPagination(query) {
-  const limit = Number(query.limit ?? 100);
-  const offset = Number(query.offset ?? 0);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-    throw new HttpError(400, 'History page size must be between 1 and 200');
-  }
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new HttpError(400, 'History offset must be a non-negative integer');
-  }
-  return { limit, offset };
-}
-
-export async function loadHistoryPage(query, limit, offset) {
-  const rows = await query.limit(limit + 1).toArray();
-  const occurrences = rows.slice(0, limit);
-  const hasMore = rows.length > limit;
-  const last = occurrences.at(-1);
-  return {
-    occurrences,
-    nextOffset: hasMore ? offset + occurrences.length : null,
-    next_cursor: hasMore ? { due_at: last.dueAt, id: last._id } : null,
-  };
-}
-
-export function historyDeletionPlan(occurrences) {
-  const retainedOccurrenceIds = occurrences
-    .filter((occurrence) => (
-      occurrence.status === 'missed' && !Object.hasOwn(occurrence, 'supersededAt')
-    ))
-    .map((occurrence) => occurrence._id);
-  const retainedIds = new Set(retainedOccurrenceIds);
-  return {
-    retainedOccurrenceIds,
-    deletedOccurrenceIds: occurrences
-      .filter((occurrence) => !retainedIds.has(occurrence._id))
-      .map((occurrence) => occurrence._id),
-  };
 }
 
 export async function cancelTaskNotificationDeliveries(database, userId, taskId, session) {
@@ -703,121 +646,6 @@ router.patch('/:id', async (request, response) => {
   const task = await saveTask(request.user.id, request.params.id, input);
   await invalidateUserReadCache(request.user.id);
   return response.json({ task: toApiTask(task) });
-});
-
-router.delete('/history', async (request, response) => {
-  const database = getDatabase();
-  const historyFilter = historyClearFilter(request.user.id);
-  await withMongoTransaction(async (session) => {
-    const history = await database.collection('occurrences').find(
-      historyFilter,
-      { projection: { _id: 1, status: 1, supersededAt: 1 }, session },
-    ).toArray();
-    const occurrenceIds = history.map((occurrence) => occurrence._id);
-    const { retainedOccurrenceIds, deletedOccurrenceIds } = historyDeletionPlan(history);
-    await deleteOccurrenceNotifications(
-      database,
-      request.user.id,
-      occurrenceIds,
-      session,
-    );
-    const occurrences = database.collection('occurrences');
-    if (retainedOccurrenceIds.length) {
-      await occurrences.updateMany(
-        { _id: { $in: retainedOccurrenceIds }, userId: request.user.id },
-        { $set: { historyDeletedAt: new Date() } },
-        { session },
-      );
-    }
-    if (deletedOccurrenceIds.length) {
-      await occurrences.deleteMany(
-        { _id: { $in: deletedOccurrenceIds }, userId: request.user.id },
-        { session },
-      );
-    }
-  });
-  await invalidateUserReadCache(request.user.id);
-  return response.status(204).end();
-});
-
-router.get('/history', async (request, response) => {
-  const { limit: parsedLimit, offset: parsedOffset } = parseHistoryPagination(request.query);
-  const beforeDueAt = request.query.before_due_at;
-  const beforeId = request.query.before_id;
-  const hasCursor = beforeDueAt !== undefined || beforeId !== undefined;
-  if (hasCursor && (
-    typeof beforeDueAt !== 'string'
-    || Number.isNaN(new Date(beforeDueAt).getTime())
-    || typeof beforeId !== 'string'
-    || !beforeId
-    || beforeId.length > 128
-  )) {
-    throw new HttpError(400, 'History cursor is invalid');
-  }
-  const cursorDueAt = hasCursor ? new Date(beforeDueAt) : null;
-  const responseKey = hasCursor
-    ? `history:${parsedLimit}:before:${cursorDueAt.toISOString()}:${beforeId}`
-    : `history:${parsedLimit}:offset:${parsedOffset}`;
-
-  const result = await getCachedJsonResponse(
-    request.user.id,
-    responseKey,
-    async () => {
-      const database = getDatabase();
-      let query = database.collection('occurrences')
-        .find(hasCursor
-          ? historyCursorFilter(request.user.id, cursorDueAt, beforeId)
-          : historyClearFilter(request.user.id))
-        .sort({ dueAt: -1, _id: -1 });
-      if (!hasCursor) query = query.skip(parsedOffset);
-      const historyPage = await loadHistoryPage(query, parsedLimit, parsedOffset);
-      const { occurrences } = historyPage;
-      const taskIds = [...new Set(occurrences.map((occurrence) => occurrence.taskId))];
-      const tasks = await database.collection('tasks')
-        .find({ _id: { $in: taskIds }, userId: request.user.id }, { projection: { _id: 1, timezone: 1 } })
-        .toArray();
-      const timezones = new Map(tasks.map((task) => [task._id, task.timezone]));
-      return {
-        occurrences: occurrences.map((occurrence) => (
-          toApiOccurrence(occurrence, occurrence.timezone ?? timezones.get(occurrence.taskId))
-        )),
-        nextOffset: historyPage.nextOffset,
-        next_cursor: historyPage.next_cursor,
-      };
-    },
-  );
-  return response.json(result);
-});
-
-router.delete('/history/:id', async (request, response) => {
-  const database = getDatabase();
-  await withMongoTransaction(async (session) => {
-    const occurrences = database.collection('occurrences');
-    const occurrence = await occurrences.findOne(
-      {
-        ...historyClearFilter(request.user.id),
-        _id: request.params.id,
-      },
-      { session },
-    );
-    if (!occurrence) throw new HttpError(404, 'History entry not found');
-    await deleteOccurrenceNotifications(database, request.user.id, [occurrence._id], session);
-    const { retainedOccurrenceIds } = historyDeletionPlan([occurrence]);
-    if (retainedOccurrenceIds.length) {
-      await occurrences.updateOne(
-        { _id: occurrence._id, userId: request.user.id },
-        { $set: { historyDeletedAt: new Date() } },
-        { session },
-      );
-    } else {
-      await occurrences.deleteOne(
-        { _id: occurrence._id, userId: request.user.id },
-        { session },
-      );
-    }
-  });
-  await invalidateUserReadCache(request.user.id);
-  return response.status(204).end();
 });
 
 router.delete('/:id', async (request, response) => {

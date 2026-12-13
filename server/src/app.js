@@ -11,6 +11,7 @@ import { errorHandler, HttpError } from './errors.js';
 import { createRateLimitStore } from './redis.js';
 import notificationsRouter from './notifications.js';
 import { hasTrustedMutationOrigin, trustedForwardedHost } from './requestSecurity.js';
+import historyRouter from './history.js';
 import tasksRouter from './tasks.js';
 
 const app = express();
@@ -85,7 +86,7 @@ app.get('/api/health', healthLimiter, async (_request, response) => {
 });
 
 app.use('/api/auth', authRouter);
-app.use('/api/tasks', requireAuth, apiLimiter, tasksRouter);
+app.use('/api/tasks', requireAuth, apiLimiter, historyRouter, tasksRouter);
 app.use('/api', requireAuth, apiLimiter, notificationsRouter);
 
 if (existsSync(clientDist)) {

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  historyClearFilter,
+  historyCursorFilter,
+  historyDeletionPlan,
+  loadHistoryPage,
+  parseHistoryPagination,
+} from '../src/history.js';
+import {
   activeTaskForOccurrence,
   buildCompletionUpdate,
   buildHistoryRestoreUpdate,
@@ -8,15 +15,10 @@ import {
   buildSupersedeOccurrenceUpdate,
   cancelOccurrenceNotificationDeliveries,
   cancelTaskNotificationDeliveries,
-  historyClearFilter,
-  historyCursorFilter,
-  historyDeletionPlan,
   firstOccurrenceForTaskEdit,
   loadAgendaOccurrences,
   loadCalendarOccurrences,
-  loadHistoryPage,
   occurrenceCanBeActedOn,
-  parseHistoryPagination,
   restoreArchivedTask,
   saveTask,
   sortTasksByDue,

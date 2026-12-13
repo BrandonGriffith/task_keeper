@@ -159,6 +159,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── delivery.js
 │   │   ├── deliveryRetry.js
 │   │   ├── errors.js
+│   │   ├── history.js
 │   │   ├── index.js
 │   │   ├── notifications.js
 │   │   ├── occurrences.js
@@ -253,6 +254,7 @@ The root package uses npm workspaces to coordinate the client and server:
 - `server/src/db.js` owns the MongoDB client lifecycle, selected database, and startup index creation.
 - `server/src/redis.js` owns the optional Redis client lifecycle, the shared rate-limit store used by all limiters, and the short-lived per-user read cache. Limiters fall back to process-local memory; cache failures bypass Redis and use MongoDB.
 - `server/src/tasks.js` implements task/occurrence APIs, including the user-scoped Calendar range endpoint, response mapping, ownership checks, and lifecycle updates.
+- `server/src/history.js` implements the History list (offset or cursor pages), clear-all, and single-entry delete routes; it is mounted on `/api/tasks` ahead of the task router so `/history` is never read as a task id.
 - `server/src/requestSecurity.js` validates the `Origin` of unsafe requests against the request host or a trusted `X-Forwarded-Host`.
 - `server/src/occurrences.js` inserts occurrences idempotently (upsert keyed by task and due instant) and creates schedule-adjustment notifications.
 - `server/src/recurrence.js` calculates timezone-aware first and subsequent occurrences and projects schedules into date ranges.
