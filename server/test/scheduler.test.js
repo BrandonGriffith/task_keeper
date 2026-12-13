@@ -801,6 +801,7 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
 
   let sendAttempts = 0;
   const deliveryUpdates = [];
+  const sendLog = [];
   nodemailer.createTransport = () => ({
     sendMail: async () => {
       sendAttempts += 1;
@@ -827,8 +828,14 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
       }
       if (name === 'notificationDeliveries') {
         return {
-          countDocuments: async () => 0,
           updateOne: async () => ({ matchedCount: 1 }),
+        };
+      }
+      if (name === 'emailSendLog') {
+        return {
+          countDocuments: async () => 0,
+          insertOne: async (row) => sendLog.push(row),
+          deleteOne: async () => assert.fail('an uncertain send must stay counted'),
         };
       }
       assert.fail(`Unexpected collection: ${name}`);
@@ -857,6 +864,9 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
     assert.equal(deliveryUpdates.length, 1);
     assert.equal(deliveryUpdates[0][1].$set.status, 'cancelled');
     assert.match(deliveryUpdates[0][1].$set.lastError, /outcome is uncertain/);
+    assert.equal(sendLog.length, 1);
+    assert.equal(sendLog[0].userId, 'user-1');
+    assert.ok(sendLog[0].sentAt instanceof Date);
   } finally {
     nodemailer.createTransport = oldCreateTransport;
     console.error = originalError;
@@ -880,11 +890,22 @@ test('an SMTP failure before the message reached the server is retried with back
     EMAIL_FROM: 'tasks@example.test',
   })) process.env[name] = value;
   console.error = () => {};
+  const sendLog = new Map();
   const database = {
     collection(name) {
       if (name === 'notifications') return { findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }) };
       if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
-      if (name === 'notificationDeliveries') return { countDocuments: async () => 0, updateOne: async () => ({ matchedCount: 1 }) };
+      if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
+      if (name === 'emailSendLog') {
+        return {
+          countDocuments: async () => 0,
+          insertOne: async (row) => sendLog.set(row._id, row),
+          deleteOne: async (filter) => {
+            assert.equal(filter.userId, 'user-1');
+            sendLog.delete(filter._id);
+          },
+        };
+      }
       return assert.fail(`Unexpected collection: ${name}`);
     },
   };
@@ -919,6 +940,7 @@ test('an SMTP failure before the message reached the server is retried with back
       assert.equal(updates[0][1].$set.status, 'failed');
       assert.ok(updates[0][1].$set.retryAfter instanceof Date);
       assert.deepEqual(updates[0][1].$unset, { sendStartedAt: '', priorSendStartedAt: '' });
+      assert.equal(sendLog.size, 0, 'a send that never reached the server is not counted');
     }
 
     for (const error of [
@@ -926,8 +948,10 @@ test('an SMTP failure before the message reached the server is retried with back
       Object.assign(new Error('Connection closed unexpectedly'), { code: 'ECONNECTION' }),
       Object.assign(new Error('Message failed'), { code: 'ESOCKET', response: '451 try later' }),
     ]) {
+      const before = sendLog.size;
       const updates = await run(error);
       assert.equal(updates[0][1].$set.status, 'cancelled');
+      assert.equal(sendLog.size, before + 1, 'a possibly sent email stays counted');
     }
   } finally {
     nodemailer.createTransport = oldCreateTransport;
@@ -990,6 +1014,24 @@ test('stale deliveries at the attempt limit fail without another send', async ()
   assert.deepEqual(updates[0][1].$unset, { claimId: '', sendStartedAt: '', priorSendStartedAt: '' });
 });
 
+test('a delivery refreshed mid-send is queued again once that send has finished', async () => {
+  const now = new Date('2026-11-12T05:00:00.000Z');
+  const updates = [];
+  const collection = {
+    updateMany: async (...args) => updates.push(args),
+    find: () => ({ sort() { return this; }, limit() { return this; }, toArray: async () => [] }),
+  };
+  await processDeliveryOutbox({ database: { collection: () => collection }, now });
+  const resend = updates.find(([filter]) => filter.resendRequested === true);
+  assert.deepEqual(resend[0], { resendRequested: true, status: { $ne: 'sending' } });
+  assert.equal(resend[1].$set.status, 'pending');
+  assert.equal(resend[1].$set.attempts, 0);
+  assert.equal(resend[1].$set.retryAfter, now);
+  for (const field of ['resendRequested', 'claimId', 'sendStartedAt', 'priorSendStartedAt', 'deliveredSubscriptionIds']) {
+    assert.ok(Object.hasOwn(resend[1].$unset, field), field);
+  }
+});
+
 test('slow delivery does not block scheduling and shutdown waits for delivery', async () => {
   let releaseDelivery;
   const delivery = new Promise((resolve) => { releaseDelivery = resolve; });
@@ -1043,6 +1085,33 @@ function outboxDatabase(deliveries) {
   };
 }
 
+test('a claim error for one delivery is logged and the user\'s next delivery still runs', async () => {
+  const pending = [
+    { _id: 'd1', userId: 'u1', status: 'pending' },
+    { _id: 'd2', userId: 'u1', status: 'pending' },
+  ];
+  const outbox = outboxDatabase(pending);
+  const collection = outbox.database.collection();
+  const claim = collection.findOneAndUpdate;
+  collection.findOneAndUpdate = async (filter) => {
+    if (filter._id === 'd1') {
+      outbox.claims.push('d1');
+      throw new Error('connection reset');
+    }
+    return claim(filter);
+  };
+  const originalError = console.error;
+  const logged = [];
+  console.error = (message) => logged.push(String(message));
+  try {
+    await processDeliveryOutbox({ database: outbox.database });
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(outbox.claims, ['d1', 'd2']);
+  assert.ok(logged.some((line) => line.includes('d1') && line.includes('connection reset')));
+});
+
 test('processDeliveryOutbox stops claiming once isActive turns false', async () => {
   const pending = [{ _id: 'd1', status: 'pending' }, { _id: 'd2', status: 'pending' }];
   const stopping = outboxDatabase(pending);
@@ -1059,7 +1128,7 @@ test('processDeliveryOutbox stops claiming once isActive turns false', async () 
   const stopped = outboxDatabase(pending);
   await processDeliveryOutbox({ database: stopped.database, isActive: () => false });
   assert.deepEqual(stopped.claims, []);
-  assert.equal(stopped.cleanups(), 1);
+  assert.equal(stopped.cleanups(), 2);
 });
 
 test('sendDelivery cancels missed reminders made stale by snooze, edit, completion or archive', async () => {

@@ -34,6 +34,7 @@ export function CalendarView({
   onSelectedDateChange,
   now = new Date(),
   busy = false,
+  loading = false,
   pendingActions,
 }) {
   const days = calendarDaysForMonth(month);
@@ -101,6 +102,7 @@ export function CalendarView({
         onDelete={onDelete}
         onCreateTask={onCreateTask}
         pendingActions={pendingActions}
+        loading={loading}
         now={now}
       />
     );
@@ -210,9 +212,13 @@ export function CalendarDayView({
   onDelete,
   onCreateTask,
   pendingActions,
+  // True while the selected day's month range is still loading (for example right after
+  // Today from another month); the day then shows a loading status, not "No tasks".
+  loading = false,
   now = new Date(),
 }) {
   const timezone = localTimezone();
+  const showLoading = loading && occurrences.length === 0;
   const isPastDay = localDateString(date) < localDateString(now);
   const label = formatAgendaDate(date, timezone);
   return (
@@ -229,7 +235,9 @@ export function CalendarDayView({
           <p className="eyebrow">Tasks for this day</p>
           <h2 ref={focusOnMount} tabIndex={-1}>{label}</h2>
           <p className="muted">
-            {occurrences.length} {occurrences.length === 1 ? 'task' : 'tasks'} scheduled
+            {showLoading
+              ? 'Loading tasks…'
+              : `${occurrences.length} ${occurrences.length === 1 ? 'task' : 'tasks'} scheduled`}
           </p>
         </div>
         {!isPastDay && (
@@ -287,6 +295,10 @@ export function CalendarDayView({
               </article>
             );
           })}
+        </div>
+      ) : showLoading ? (
+        <div className="empty-state calendar-day-empty" role="status">
+          <h2>Loading…</h2>
         </div>
       ) : (
         <div className="empty-state calendar-day-empty">

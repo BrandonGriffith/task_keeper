@@ -116,3 +116,63 @@ test('database outages become a 503 with Retry-After and a one-line log', () => 
     console.error = original;
   }
 });
+
+test('MongoDB outage and failover errors map to a retryable 503', async () => {
+  const mongodb = await import('mongodb');
+  const { isDatabaseUnavailableError } = await import('../src/errors.js');
+  const serverError = (code, extra = {}) => new mongodb.MongoServerError({ code, errmsg: 'server said no', ...extra });
+  const pooled = new mongodb.MongoServerError({ code: 1, errmsg: 'pool reset' });
+  pooled.addErrorLabel('ResetPool');
+  const outages = [
+    new mongodb.MongoNetworkError('socket closed'),
+    new mongodb.MongoNetworkTimeoutError('socket timed out'),
+    new mongodb.MongoServerSelectionError('no primary', {}),
+    new mongodb.MongoTopologyClosedError(),
+    new mongodb.MongoNotConnectedError('not connected'),
+    new mongodb.MongoClientClosedError(),
+    new mongodb.MongoOperationTimeoutError('timed out'),
+    serverError(10107),
+    serverError(13435),
+    serverError(11602),
+    serverError(189),
+    serverError(91),
+    serverError(11600),
+    pooled,
+    new DatabaseUnavailableError(),
+  ];
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    for (const error of outages) {
+      assert.equal(isDatabaseUnavailableError(error), true, error.constructor.name);
+      const response = handle(error);
+      assert.equal(response.statusCode, 503, error.constructor.name);
+      assert.equal(response.headers['Retry-After'], '5');
+    }
+    for (const error of [
+      serverError(11000),
+      serverError(112, { errorLabels: ['TransientTransactionError'] }),
+      new Error('MongoNetworkError lookalike message'),
+      null,
+    ]) {
+      assert.equal(isDatabaseUnavailableError(error), false, String(error?.code));
+    }
+    assert.equal(handle(serverError(11000)).statusCode, 500);
+  } finally {
+    console.error = originalConsoleError;
+  }
+});
+
+test('the driver pool-cleared error is a network error and maps to 503', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { isDatabaseUnavailableError } = await import('../src/errors.js');
+  let PoolClearedError;
+  try {
+    ({ PoolClearedError } = require(require.resolve('mongodb/lib/cmap/errors.js')));
+  } catch {
+    return; // Internal path not reachable in this driver version.
+  }
+  const error = new PoolClearedError({ address: 'db.example.test:27017', serviceId: undefined });
+  assert.equal(isDatabaseUnavailableError(error), true);
+});

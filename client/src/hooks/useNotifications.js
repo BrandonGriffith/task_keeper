@@ -5,7 +5,7 @@ import {
   loadNewUnreadNotifications,
   loadNotificationPages,
 } from '../feeds.js';
-import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
+import { captureFocusTarget, focusHeadingIfLost, restoreFocus } from '../lib/focus.js';
 import { keepIfSame } from '../lib/equality.js';
 import { useNotificationSettings } from './useNotificationSettings.js';
 
@@ -37,15 +37,20 @@ export function useNotifications({
   activeUserId,
   sessionGeneration,
   refreshGeneration,
+  dataRefreshInFlight = { current: 0 },
   setPageError,
   tab,
   agendaSection,
   pageLabel = '',
   refreshTasks,
+  showArchived = false,
+  archivedLoaded = false,
+  refreshArchivedTasks = () => Promise.resolve(),
   pollHistory,
   refreshAgenda,
   refreshCalendar,
   refreshSavedData,
+  onViewLoaded = () => {},
 }) {
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
@@ -122,6 +127,9 @@ export function useNotifications({
   // while the interval below depends only on the signed-in user and never resets.
   pollNotificationsRef.current = async (isActive, { notificationsOnly = false } = {}) => {
     if (notificationPollInFlight.current) return;
+    // The combined refresh already reloads tasks, history, notifications and settings;
+    // polling alongside it would discard its results (newer generations) for nothing.
+    if (dataRefreshInFlight.current > 0) return;
     const token = {};
     notificationPollInFlight.current = token;
     const requestUserId = activeUserId.current;
@@ -130,21 +138,32 @@ export function useNotifications({
       return;
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
+    // A successful reload of the open view clears an earlier load-failure alert.
+    const loaded = () => {
+      if (active()) onViewLoaded();
+    };
     function refreshViews() {
       // Only the data behind the current view is reloaded; other views reload when opened.
       if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) {
-        void refreshTasks().catch((error) => {
+        void refreshTasks().then(loaded, (error) => {
           if (active()) console.error('Task refresh failed; it will retry automatically.', error);
         });
       }
+      // An archived list that has loaded is refreshed quietly; an unloaded one is still
+      // being opened (with its own loading panel) by useTasks.
+      if (tab === 'tasks' && showArchived && archivedLoaded) {
+        void refreshArchivedTasks().then(loaded, (error) => {
+          if (active()) console.error('Archived task refresh failed; it will retry automatically.', error);
+        });
+      }
       if (tab === 'history') {
-        void pollHistory().catch((error) => {
+        void pollHistory().then(loaded, (error) => {
           if (active()) console.error('History refresh failed; it will retry automatically.', error);
         });
       }
       if (tab === 'agenda') {
         const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
-        void refresh().catch((error) => {
+        void refresh().then(loaded, (error) => {
           if (active()) console.error('Agenda refresh failed; it will retry automatically.', error);
         });
       }
@@ -175,6 +194,7 @@ export function useNotifications({
       setNotificationNextCursor(keepIfSame(result.next_cursor));
       setUnreadCount(result.unread_count);
       setNotificationsLoaded(true);
+      if (tab === 'notifications') onViewLoaded();
       // Advance the cursor before delivering so a failed delivery is attempted once,
       // not re-fetched and re-alerted on every poll.
       if (notificationCursor.current === null) {
@@ -236,13 +256,13 @@ export function useNotifications({
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') run();
     };
-    const initial = window.setTimeout(run, 0);
+    // No immediate run: signing in starts the combined refresh, which loads the same
+    // data. The first poll happens on the interval (or when the tab or network returns).
     const interval = window.setInterval(runIfVisible, 15_000);
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', run);
     return () => {
       active = false;
-      window.clearTimeout(initial);
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', run);
@@ -252,9 +272,16 @@ export function useNotifications({
   // Data for a view is not polled while it is hidden, so reload it when the view opens.
   // The ref is rebuilt every render; the effect depends only on what identifies the view.
   const refreshOpenViewRef = useRef(null);
+  const onViewLoadedRef = useRef(onViewLoaded);
+  onViewLoadedRef.current = onViewLoaded;
   refreshOpenViewRef.current = () => {
+    if (tab === 'tasks' && showArchived && archivedLoaded) {
+      return Promise.all([refreshTasks(), refreshArchivedTasks()]);
+    }
     if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) return refreshTasks();
     if (tab === 'history') return pollHistory();
+    // Notifications are otherwise loaded only by the poll; load them now if still missing.
+    if (tab === 'notifications' && !notificationsLoaded) return refreshNotificationsOnly();
     return Promise.resolve();
   };
   const openViewKey = useRef(`${tab}|${agendaSection}`);
@@ -262,11 +289,15 @@ export function useNotifications({
     const key = `${tab}|${agendaSection}`;
     if (openViewKey.current === key) return;
     openViewKey.current = key;
-    if (!user) return;
-    refreshOpenViewRef.current().catch((error) => {
+    // A running combined refresh is already loading this data.
+    if (!user || dataRefreshInFlight.current > 0) return;
+    const requestUserId = activeUserId.current;
+    refreshOpenViewRef.current().then(() => {
+      if (activeUserId.current === requestUserId) onViewLoadedRef.current();
+    }, (error) => {
       console.error('View refresh failed; it will retry automatically.', error);
     });
-  }, [user, tab, agendaSection]);
+  }, [user, tab, agendaSection, activeUserId, dataRefreshInFlight]);
 
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
@@ -319,7 +350,8 @@ export function useNotifications({
     if (!beginNotificationRequest(notification.id)) return;
     const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
+    // Only the notification slice is superseded; an in-flight combined refresh keeps the
+    // rest of its results (its stale notification page is dropped by this generation).
     notificationGeneration.current += 1;
     try {
       await api(`/notifications/${notification.id}`, { method: 'DELETE' });
@@ -349,6 +381,7 @@ export function useNotifications({
       if (activeUserId.current !== requestUserId) return;
       notificationPageCount.current = 1;
       if (await refreshSavedData()) notify('Notifications cleared.');
+      focusHeadingIfLost();
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
@@ -358,12 +391,15 @@ export function useNotifications({
 
   async function markRead(notification) {
     if (notification.read_at || !beginNotificationRequest(notification.id)) return;
+    // The row stays but its Mark as read button is disabled; move focus to its Delete button.
+    const focusTarget = captureFocusTarget(document.activeElement, { preferSelector: '.notification-delete' });
     const requestUserId = activeUserId.current;
     notificationGeneration.current += 1;
     try {
       await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
       if (activeUserId.current !== requestUserId) return;
       await refreshNotificationsOnly();
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {

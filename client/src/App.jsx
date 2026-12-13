@@ -32,14 +32,14 @@ import {
 import { AgendaView } from './components/AgendaView.jsx';
 import { CalendarView, CalendarDayView } from './components/CalendarView.jsx';
 import { TaskCard } from './components/TaskCard.jsx';
-import { TaskForm, hasUnsavedChanges, clampNewDueDate } from './components/TaskForm.jsx';
+import { TaskForm, hasUnsavedChanges, clampNewDueDate, newTaskDueDateTime } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandMark.jsx';
 import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
-export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate };
+export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate, newTaskDueDateTime };
 export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
 
 function currentPageDetails(tab, agendaSection, showArchived) {
@@ -136,6 +136,10 @@ export default function App() {
     saveThemePreference(darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
+  // Counts running combined refreshes. The notification poll and the open-view refresh
+  // stand aside while one runs, so they neither discard its results by claiming newer
+  // generations nor fetch the same data (settings included) a second time.
+  const dataRefreshInFlight = useRef(0);
   const refreshData = useCallback(async () => {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
@@ -143,20 +147,25 @@ export default function App() {
     const historyRefresh = beginHistoryRefresh();
     const taskRequest = beginTaskRefresh();
     const notificationRefresh = beginNotificationRefresh();
+    dataRefreshInFlight.current += 1;
     // Each slice is applied on its own, so one failed request leaves only that slice
     // unloaded (its Retry panel) instead of discarding everything.
-    await applySettled([
-      { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
-      {
-        request: loadHistoryPages(api, historyRefresh.pageCount),
-        apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
-      },
-      {
-        request: loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
-        apply: (data) => applyNotificationRefresh(data, notificationRefresh.request),
-      },
-      { request: api('/settings/notifications'), apply: (data) => setSettings(data) },
-    ], () => activeUserId.current === requestUserId && refreshGeneration.current === requestGeneration);
+    try {
+      await applySettled([
+        { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
+        {
+          request: loadHistoryPages(api, historyRefresh.pageCount),
+          apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
+        },
+        {
+          request: loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
+          apply: (data) => applyNotificationRefresh(data, notificationRefresh.request),
+        },
+        { request: api('/settings/notifications'), apply: (data) => setSettings(data) },
+      ], () => activeUserId.current === requestUserId && refreshGeneration.current === requestGeneration);
+    } finally {
+      dataRefreshInFlight.current -= 1;
+    }
     // Only api is a dependency on purpose: the slice helpers are recreated every
     // render, and the generation counters above already reject stale results.
   }, [api]);
@@ -264,15 +273,23 @@ export default function App() {
     activeUserId,
     sessionGeneration,
     refreshGeneration,
+    dataRefreshInFlight,
     setPageError,
     tab,
     agendaSection,
     pageLabel: currentPageDetails(tab, agendaSection, showArchived).label,
     refreshTasks,
+    showArchived,
+    archivedLoaded,
+    refreshArchivedTasks,
     pollHistory,
     refreshAgenda,
     refreshCalendar,
     refreshSavedData,
+    onViewLoaded: () => {
+      setDataError(false);
+      clearLoadError();
+    },
   });
 
   // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).
@@ -323,10 +340,11 @@ export default function App() {
     setError(false);
     if (isCalendar) setCalendarRefreshing(true);
     const request = isCalendar ? refreshCalendar() : refreshAgenda();
+    // A superseded load (view switched or retried) must not report its outcome.
     request.then(() => {
-      if (activeUserId.current === requestUserId) clearLoadError();
+      if (!cancelled && activeUserId.current === requestUserId) clearLoadError();
     }, (error) => {
-      if (activeUserId.current !== requestUserId) return;
+      if (cancelled || activeUserId.current !== requestUserId) return;
       setError(true);
       showLoadError(friendlyErrorMessage(error));
     }).finally(() => {
@@ -435,18 +453,26 @@ export default function App() {
   }
 
   function completeOccurrence(id) {
+    if (pendingActionKeys.current.has(id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     return runTaskAction(
       id,
       () => api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' }),
       'Nice work. That occurrence is complete.',
+      undefined,
+      focusTarget,
     );
   }
 
   function snoozeOccurrence(id) {
+    if (pendingActionKeys.current.has(id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     return runTaskAction(
       id,
       () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
       'Reminder snoozed for 30 minutes.',
+      undefined,
+      focusTarget,
     );
   }
 
@@ -904,6 +930,7 @@ export default function App() {
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
                 busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
+                loading={calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
                 now={now}
               />

@@ -1,3 +1,14 @@
+import {
+  MongoClientClosedError,
+  MongoError,
+  MongoNetworkError,
+  MongoNotConnectedError,
+  MongoOperationTimeoutError,
+  MongoServerClosedError,
+  MongoServerSelectionError,
+  MongoTopologyClosedError,
+} from 'mongodb';
+
 export class HttpError extends Error {
   constructor(statusCode, message) {
     super(message);
@@ -7,12 +18,38 @@ export class HttpError extends Error {
 
 const unavailableMessage = 'The service is temporarily unavailable. Please try again in a moment';
 const retryAfterSeconds = '5';
+// Driver errors meaning the database cannot be reached right now. MongoNetworkError covers
+// MongoNetworkTimeoutError and the driver's PoolClearedError.
+const databaseUnavailableErrorClasses = [
+  MongoNetworkError,
+  MongoServerSelectionError,
+  MongoTopologyClosedError,
+  MongoNotConnectedError,
+  MongoClientClosedError,
+  MongoServerClosedError,
+  MongoOperationTimeoutError,
+].filter((errorClass) => typeof errorClass === 'function');
+// Name fallback for errors from another copy of the driver, where instanceof fails.
 const databaseUnavailableErrorNames = new Set([
   'MongoServerSelectionError',
   'MongoNetworkError',
   'MongoNetworkTimeoutError',
+  'MongoPoolClearedError',
   'MongoNotConnectedError',
   'MongoTopologyClosedError',
+  'MongoClientClosedError',
+  'MongoServerClosedError',
+  'MongoOperationTimeoutError',
+]);
+// Server codes for a primary that is stepping down, unavailable, or shutting down.
+const notPrimaryOrShutdownCodes = new Set([
+  10107, // NotWritablePrimary
+  13435, // NotPrimaryNoSecondaryOk
+  13436, // NotPrimaryOrSecondary
+  11602, // InterruptedDueToReplStateChange
+  189, // PrimarySteppedDown
+  91, // ShutdownInProgress
+  11600, // InterruptedAtShutdown
 ]);
 
 // 503 for "the database is not connected / unreachable" so clients retry instead of seeing a 500.
@@ -25,8 +62,14 @@ export class DatabaseUnavailableError extends HttpError {
 }
 
 export function isDatabaseUnavailableError(error) {
-  return error instanceof DatabaseUnavailableError
-    || databaseUnavailableErrorNames.has(error?.name);
+  if (!error || typeof error !== 'object') return false;
+  if (error instanceof DatabaseUnavailableError) return true;
+  if (databaseUnavailableErrorClasses.some((errorClass) => error instanceof errorClass)) return true;
+  if (databaseUnavailableErrorNames.has(error.name)) return true;
+  if (!(error instanceof MongoError)) return false;
+  // The driver labels errors that reset the connection pool (the server became unusable).
+  if (error.hasErrorLabel?.('ResetPool')) return true;
+  return notPrimaryOrShutdownCodes.has(error.code);
 }
 
 const fieldLabels = {

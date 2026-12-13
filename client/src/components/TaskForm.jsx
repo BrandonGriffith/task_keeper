@@ -25,6 +25,19 @@ export function clampNewDueDate(initialDueDate, fallback, today) {
   return initialDueDate < today ? today : initialDueDate;
 }
 
+// Date and time for a new task. The default time is ten minutes from now; late in the
+// evening that wraps past midnight, so the default date is tomorrow. If a prefilled date
+// (from the Calendar) is today, keep the date the user picked and use 23:59 instead of
+// the wrapped early-morning time, which would already be past today.
+export function newTaskDueDateTime(initialDueDate, defaults, today) {
+  const dueDate = clampNewDueDate(initialDueDate, defaults.dueDate, today);
+  const wrappedPastMidnight = defaults.dueDate > today;
+  return {
+    dueDate,
+    dueTime: dueDate === today && wrappedPastMidnight ? '23:59' : defaults.dueTime,
+  };
+}
+
 export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', initialDueDate }) {
   const dialogRef = useRef(null);
   const previousFocus = useRef(document.activeElement);
@@ -88,18 +101,21 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
   const now = openedAt.current;
   const defaults = defaultTaskSchedule(now);
   const monthLength = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const [form, setForm] = useState(() => ({
-    title: task?.title ?? '',
-    description: task?.description ?? '',
-    frequency: task?.frequency ?? initialFrequency,
-    dueDate: task?.due_date ?? clampNewDueDate(initialDueDate, defaults.dueDate, dateStringInTimezone(now, localTimezone())),
-    dueTime: task?.due_time?.slice(0, 5) ?? defaults.dueTime,
-    timezone: task?.timezone ?? localTimezone(),
-    weeklyDay: task?.weekly_day ?? defaults.weeklyDay,
-    monthlyDay: task?.monthly_day ?? Math.min(defaults.monthlyDay, monthLength),
-    yearlyMonth: task?.yearly_month ?? defaults.yearlyMonth,
-    yearlyDay: task?.yearly_day ?? defaults.yearlyDay,
-  }));
+  const [form, setForm] = useState(() => {
+    const initialDue = newTaskDueDateTime(initialDueDate, defaults, dateStringInTimezone(now, localTimezone()));
+    return {
+      title: task?.title ?? '',
+      description: task?.description ?? '',
+      frequency: task?.frequency ?? initialFrequency,
+      dueDate: task?.due_date ?? initialDue.dueDate,
+      dueTime: task?.due_time?.slice(0, 5) ?? initialDue.dueTime,
+      timezone: task?.timezone ?? localTimezone(),
+      weeklyDay: task?.weekly_day ?? defaults.weeklyDay,
+      monthlyDay: task?.monthly_day ?? Math.min(defaults.monthlyDay, monthLength),
+      yearlyMonth: task?.yearly_month ?? defaults.yearlyMonth,
+      yearlyDay: task?.yearly_day ?? defaults.yearlyDay,
+    };
+  });
   const initialForm = useRef(form);
   closeRef.current = () => {
     if (busy) return;
