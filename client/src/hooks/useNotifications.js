@@ -50,6 +50,10 @@ export function useNotifications({
   const settingsLoaded = settings !== null;
   const [toast, setToast] = useState('');
   const [clearingNotifications, setClearingNotifications] = useState(false);
+  // Notification ids with a delete or mark-read request running (ref guards re-entry,
+  // state disables the row's buttons).
+  const pendingNotificationKeys = useRef(new Set());
+  const [pendingNotificationIds, setPendingNotificationIds] = useState(() => new Set());
   const notificationCursor = useRef(null);
   const pollNotificationsRef = useRef(null);
   const notificationPollInFlight = useRef(null);
@@ -290,8 +294,22 @@ export function useNotifications({
     setNotificationsLoaded(true);
   }
 
+  function beginNotificationRequest(id) {
+    if (pendingNotificationKeys.current.has(id)) return false;
+    pendingNotificationKeys.current.add(id);
+    setPendingNotificationIds(new Set(pendingNotificationKeys.current));
+    return true;
+  }
+
+  function endNotificationRequest(id) {
+    pendingNotificationKeys.current.delete(id);
+    setPendingNotificationIds(new Set(pendingNotificationKeys.current));
+  }
+
   async function deleteNotification(notification) {
+    if (pendingNotificationKeys.current.has(notification.id)) return;
     if (!window.confirm(`Delete the "${notification.title}" notification?`)) return;
+    if (!beginNotificationRequest(notification.id)) return;
     const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
     refreshGeneration.current += 1;
@@ -304,6 +322,8 @@ export function useNotifications({
       restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+    } finally {
+      endNotificationRequest(notification.id);
     }
   }
 
@@ -330,7 +350,7 @@ export function useNotifications({
   }
 
   async function markRead(notification) {
-    if (notification.read_at) return;
+    if (notification.read_at || !beginNotificationRequest(notification.id)) return;
     const requestUserId = activeUserId.current;
     notificationGeneration.current += 1;
     try {
@@ -339,6 +359,8 @@ export function useNotifications({
       await refreshNotificationsOnly();
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+    } finally {
+      endNotificationRequest(notification.id);
     }
   }
 
@@ -381,6 +403,7 @@ export function useNotifications({
     notificationNextCursor,
     loadingOlderNotifications,
     clearingNotifications,
+    pendingNotificationIds,
     toast,
     online,
     notify,

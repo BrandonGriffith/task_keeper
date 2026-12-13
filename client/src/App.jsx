@@ -210,6 +210,7 @@ export default function App() {
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
+    pendingHistoryIds,
     pollHistory,
     beginHistoryRefresh,
     applyHistoryRefresh,
@@ -237,6 +238,7 @@ export default function App() {
     settingsBusy,
     settingsNotice,
     clearingNotifications,
+    pendingNotificationIds,
     browserPermission,
     browserAlertsReady,
     backgroundPushReady,
@@ -797,6 +799,7 @@ export default function App() {
                         className="quiet-button danger-button history-delete"
                         aria-label={`Delete history entry for ${item.title}`}
                         onClick={() => deleteHistoryItem(item)}
+                        disabled={pendingHistoryIds.has(item.id)}
                       >
                         Delete
                       </button>
@@ -940,7 +943,7 @@ export default function App() {
                         className="notification-content"
                         onClick={() => markRead(notification)}
                         aria-label={`${notification.read_at ? '' : 'Mark as read: '}${notification.title}. ${notification.body}`}
-                        disabled={Boolean(notification.read_at)}
+                        disabled={Boolean(notification.read_at) || pendingNotificationIds.has(notification.id)}
                       >
                         <span className="notification-indicator" />
                         <span className="notification-copy">
@@ -954,6 +957,7 @@ export default function App() {
                         className="quiet-button danger-button notification-delete"
                         aria-label={`Delete notification: ${notification.title}`}
                         onClick={() => deleteNotification(notification)}
+                        disabled={pendingNotificationIds.has(notification.id)}
                       >
                         Delete
                       </button>
