@@ -65,3 +65,15 @@ test('dateKeyInTimezone uses the calendar day in the given time zone', async () 
   assert.equal(formatOneTimeSchedule('', '09:00'), 'No open occurrence');
   assert.equal(formatOneTimeSchedule('2026-03-01', null), 'No open occurrence');
 });
+
+test('local date helpers zero-pad and agree with each other', async () => {
+  const { localCalendarDate, localDateKey, localDateString, localMonthString } = await import('../src/lib/format.js');
+  const date = localCalendarDate(2026, 0, 5);
+  assert.equal(localDateString(date), '2026-01-05');
+  assert.equal(localMonthString(date), '2026-01');
+  assert.equal(localDateKey(date), 20260105);
+  const old = localCalendarDate(987, 11, 31);
+  assert.equal(localDateString(old), '0987-12-31');
+  // Day overflow rolls into the next month rather than producing an invalid date.
+  assert.equal(localDateString(localCalendarDate(2026, 0, 32)), '2026-02-01');
+});
