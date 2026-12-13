@@ -780,7 +780,7 @@ export default function App() {
                   />
                 </label>
                 {visibleTasks.length ? (
-                  <div className="task-list">
+                  <div className="task-list" data-focus-list>
                     {visibleTasks.map((task) => (
                       <TaskCard
                         key={task.id}
@@ -838,7 +838,7 @@ export default function App() {
             </div>
             {!historyLoaded ? loadPanel(false, 'your history') : history.length ? (
               <>
-                <div className="history-list">
+                <div className="history-list" data-focus-list>
                   {history.map((item) => (
                     <article key={item.id} className="history-item" data-focus-item={item.id}>
                       <span className={`history-icon ${item.missed_at ? 'history-missed' : 'history-complete'}`}>
@@ -999,7 +999,7 @@ export default function App() {
             />
             {!notificationsLoaded ? loadPanel(false, 'your notifications') : notifications.length ? (
               <>
-                <div className="notification-list">
+                <div className="notification-list" data-focus-list>
                   {notifications.map((notification) => (
                     <article
                       key={notification.id}

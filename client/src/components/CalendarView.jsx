@@ -251,7 +251,7 @@ export function CalendarDayView({
         )}
       </div>
       {occurrences.length > 0 ? (
-        <div className="calendar-day-task-list">
+        <div className="calendar-day-task-list" data-focus-list>
           {occurrences.map((occurrence) => {
             if (occurrence.task) {
               return (
