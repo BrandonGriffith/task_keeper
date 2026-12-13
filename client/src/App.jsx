@@ -17,6 +17,7 @@ import { useCalendar } from './hooks/useCalendar.js';
 import { useHistory } from './hooks/useHistory.js';
 import { useNotifications } from './hooks/useNotifications.js';
 import { useTasks } from './hooks/useTasks.js';
+import { useNow } from './hooks/useNow.js';
 import { currentCalendarMonth } from './calendarDates.js';
 import { applySettled } from './lib/settle.js';
 
@@ -63,6 +64,7 @@ export default function App() {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
   });
+  const now = useNow();
   const [tab, setTab] = useState('tasks');
   const [agendaSection, setAgendaSection] = useState('agenda');
   const [modalTask, setModalTask] = useState(undefined);
@@ -665,7 +667,7 @@ export default function App() {
           <div className="page-content">
             <div className="page-intro">
               <div>
-                <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(new Date())}</p>
+                <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(now)}</p>
                 <h1>{showArchived ? 'Archived tasks' : 'Your tasks'}</h1>
                 <p className="muted">
                   {showArchived ? 'Past schedules stay here, with their history intact.' : 'One-time tasks and recurring routines, all in view.'}
@@ -721,6 +723,7 @@ export default function App() {
                         onArchive={archiveTask}
                         onRestore={restoreTask}
                         onDelete={deleteArchivedTask}
+                        now={now}
                         busy={pendingActions.has(task.id)
                           || (task.occurrence_id ? pendingActions.has(task.occurrence_id) : false)}
                       />
@@ -834,6 +837,7 @@ export default function App() {
                   onComplete={completeOccurrence}
                   onSnooze={snoozeOccurrence}
                   pendingActions={pendingActions}
+                  now={now}
                 />
               ) : agendaError ? (
                 <div className="empty-state">
@@ -876,13 +880,14 @@ export default function App() {
                   ));
                 }}
                 onGoToToday={() => {
-                  const now = new Date();
-                  setCalendarMonth(localCalendarDate(now.getFullYear(), now.getMonth(), 1));
+                  const today = new Date();
+                  setCalendarMonth(localCalendarDate(today.getFullYear(), today.getMonth(), 1));
                 }}
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
                 busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
+                now={now}
               />
             ) : (
               <div className="empty-state" role="status">

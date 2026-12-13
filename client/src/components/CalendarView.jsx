@@ -268,6 +268,7 @@ export function CalendarDayView({
                   onArchive={onArchive}
                   onRestore={onRestore}
                   onDelete={onDelete}
+                  now={now}
                 />
               );
             }
