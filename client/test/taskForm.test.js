@@ -480,3 +480,32 @@ test('calendar grids preserve dates in years below 100', async () => {
     assert.equal((html.match(/class="calendar-day calendar-day-outside/g) ?? []).length, 4);
   });
 });
+
+test('a disabled Complete button explains that it unlocks on the due day', async () => {
+  await withAppModule(async ({ TaskCard }) => {
+    const future = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    const html = renderToStaticMarkup(React.createElement(TaskCard, {
+      task: {
+        id: 'task',
+        title: 'Plan trip',
+        frequency: 'daily',
+        due_time: '09:00',
+        timezone: 'UTC',
+        occurrence_id: 'occurrence',
+        due_at: future,
+        next_due_at: future,
+        archived: false,
+        description: '',
+        date_adjusted: false,
+      },
+      onEdit: () => {},
+      onComplete: () => {},
+      onSnooze: () => {},
+      onArchive: () => {},
+      onRestore: () => {},
+      onDelete: () => {},
+    }));
+
+    assert.match(html, /title="Available on the due day"/);
+  });
+});
