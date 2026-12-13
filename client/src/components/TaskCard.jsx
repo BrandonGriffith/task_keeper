@@ -68,6 +68,7 @@ export function TaskCard({
             <>
               <button
                 className="secondary-button small-button"
+                title={isOpen && !canComplete ? 'Available on the due day' : undefined}
                 aria-label={`Complete ${task.title}`}
                 onClick={() => onComplete(task.occurrence_id)}
                 disabled={!isOpen || !canComplete}
