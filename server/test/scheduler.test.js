@@ -23,6 +23,7 @@ import {
 import {
   missedOccurrenceReminderEligible,
   notificationPreferences,
+  taskSchedule,
 } from '../src/reminderRules.js';
 
 const task = {
@@ -1094,3 +1095,21 @@ test('sendDelivery cancels missed reminders made stale by snooze, edit, completi
   );
 });
 
+test('reminder rules handle a missing task or user and copy only schedule fields', () => {
+  assert.equal(missedOccurrenceReminderEligible({ dueAt: new Date() }, null), false);
+  const allOn = { inAppEnabled: true, systemEnabled: true, emailEnabled: true };
+  assert.deepEqual(notificationPreferences(undefined), allOn);
+  assert.deepEqual(notificationPreferences(null), allOn);
+
+  const schedule = {
+    frequency: 'yearly',
+    dueTime: '09:00',
+    dueDate: null,
+    timezone: 'UTC',
+    weeklyDay: null,
+    monthlyDay: null,
+    yearlyMonth: 3,
+    yearlyDay: 14,
+  };
+  assert.deepEqual(taskSchedule({ ...schedule, _id: 'task', title: 'Taxes', userId: 'user' }), schedule);
+});
