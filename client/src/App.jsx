@@ -929,6 +929,7 @@ export default function App() {
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
                 busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
+                loading={calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
                 now={now}
               />

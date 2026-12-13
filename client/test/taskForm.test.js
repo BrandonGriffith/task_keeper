@@ -537,5 +537,12 @@ test('new task dates never start in the past', async () => {
     assert.doesNotMatch(past, /New task/);
     const today = renderToStaticMarkup(React.createElement(CalendarDayView, { ...props, date: new Date(2030, 0, 15), now }));
     assert.match(today, /New task/);
+    assert.match(today, /No tasks scheduled/);
+    // While the selected day's month is still loading, show a status instead of "No tasks".
+    const loading = renderToStaticMarkup(React.createElement(CalendarDayView, {
+      ...props, date: new Date(2030, 0, 15), now, loading: true,
+    }));
+    assert.doesNotMatch(loading, /No tasks scheduled/);
+    assert.match(loading, /role="status"[^>]*><h2>Loading…<\/h2>/);
   });
 });
