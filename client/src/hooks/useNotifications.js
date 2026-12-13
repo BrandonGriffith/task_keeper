@@ -5,6 +5,7 @@ import {
   loadNewUnreadNotifications,
   loadNotificationPages,
 } from '../feeds.js';
+import { keepIfSame } from '../lib/equality.js';
 import { useNotificationSettings } from './useNotificationSettings.js';
 
 export function sameNotifications(current, next) {
@@ -33,7 +34,7 @@ export function useNotifications({
   tab,
   agendaSection,
   refreshTasks,
-  refreshHistory,
+  pollHistory,
   refreshAgenda,
   refreshCalendar,
   refreshSavedData,
@@ -118,12 +119,17 @@ export function useNotifications({
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
     function refreshViews() {
-      void refreshTasks().catch((error) => {
-        if (active()) console.error('Task refresh failed; it will retry automatically.', error);
-      });
-      void refreshHistory().catch((error) => {
-        if (active()) console.error('History refresh failed; it will retry automatically.', error);
-      });
+      // Only the data behind the current view is reloaded; other views reload when opened.
+      if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) {
+        void refreshTasks().catch((error) => {
+          if (active()) console.error('Task refresh failed; it will retry automatically.', error);
+        });
+      }
+      if (tab === 'history') {
+        void pollHistory().catch((error) => {
+          if (active()) console.error('History refresh failed; it will retry automatically.', error);
+        });
+      }
       if (tab === 'agenda') {
         const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
         void refresh().catch((error) => {
@@ -154,7 +160,7 @@ export function useNotifications({
       setNotifications((current) => (
         sameNotifications(current, result.notifications) ? current : result.notifications
       ));
-      setNotificationNextCursor(result.next_cursor);
+      setNotificationNextCursor(keepIfSame(result.next_cursor));
       setUnreadCount(result.unread_count);
       setNotificationsLoaded(true);
       // Advance the cursor before delivering so a failed delivery is attempted once,
@@ -231,6 +237,25 @@ export function useNotifications({
     };
   }, [user]);
 
+  // Data for a view is not polled while it is hidden, so reload it when the view opens.
+  // The ref is rebuilt every render; the effect depends only on what identifies the view.
+  const refreshOpenViewRef = useRef(null);
+  refreshOpenViewRef.current = () => {
+    if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) return refreshTasks();
+    if (tab === 'history') return pollHistory();
+    return Promise.resolve();
+  };
+  const openViewKey = useRef(`${tab}|${agendaSection}`);
+  useEffect(() => {
+    const key = `${tab}|${agendaSection}`;
+    if (openViewKey.current === key) return;
+    openViewKey.current = key;
+    if (!user) return;
+    refreshOpenViewRef.current().catch((error) => {
+      console.error('View refresh failed; it will retry automatically.', error);
+    });
+  }, [user, tab, agendaSection]);
+
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine !== false);
@@ -249,6 +274,21 @@ export function useNotifications({
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
+  // Reloads only the notification list (used after mark-read and delete).
+  async function refreshNotificationsOnly() {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    const requestGeneration = ++notificationGeneration.current;
+    const result = await loadNotificationPages(api, { pageCount: notificationPageCount.current });
+    if (activeUserId.current !== requestUserId || notificationGeneration.current !== requestGeneration) return;
+    setNotifications((current) => (
+      sameNotifications(current, result.notifications) ? current : result.notifications
+    ));
+    setNotificationNextCursor(keepIfSame(result.next_cursor));
+    setUnreadCount(result.unread_count);
+    setNotificationsLoaded(true);
+  }
+
   async function deleteNotification(notification) {
     if (!window.confirm(`Delete the "${notification.title}" notification?`)) return;
     const requestUserId = activeUserId.current;
@@ -257,7 +297,7 @@ export function useNotifications({
     try {
       await api(`/notifications/${notification.id}`, { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
+      await refreshNotificationsOnly();
       notify('Notification deleted.');
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
@@ -294,7 +334,7 @@ export function useNotifications({
     try {
       await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
       if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
+      await refreshNotificationsOnly();
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }

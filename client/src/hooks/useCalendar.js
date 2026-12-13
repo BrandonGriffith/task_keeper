@@ -4,6 +4,7 @@ import {
   calendarRangeForGrid,
   currentCalendarMonth,
 } from '../calendarDates.js';
+import { keepIfSame } from '../lib/equality.js';
 
 export function useCalendar({ api, activeUserId }) {
   const [calendarMonth, setCalendarMonth] = useState(() => currentCalendarMonth());
@@ -27,7 +28,7 @@ export function useCalendar({ api, activeUserId }) {
     });
     const result = await api(`/tasks/calendar?${query}`);
     if (activeUserId.current === requestUserId && calendarGeneration.current === requestGeneration) {
-      setCalendarOccurrences(result.occurrences);
+      setCalendarOccurrences(keepIfSame(result.occurrences));
       setCalendarLoaded(true);
       setCalendarLoadedKey(query.get('start_at'));
     }
