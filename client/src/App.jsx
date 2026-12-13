@@ -18,6 +18,7 @@ import { useHistory } from './hooks/useHistory.js';
 import { useNotifications } from './hooks/useNotifications.js';
 import { useTasks } from './hooks/useTasks.js';
 import { currentCalendarMonth } from './calendarDates.js';
+import { applySettled } from './lib/settle.js';
 
 import {
   notificationDateFormatter,
@@ -140,22 +141,20 @@ export default function App() {
     const historyRefresh = beginHistoryRefresh();
     const taskRequest = beginTaskRefresh();
     const notificationRefresh = beginNotificationRefresh();
-    const [taskData, historyData, notificationData, settingsData] = await Promise.all([
-      api('/tasks'),
-      loadHistoryPages(api, historyRefresh.pageCount),
-      loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
-      api('/settings/notifications'),
-    ]);
-    if (
-      !requestUserId
-      || activeUserId.current !== requestUserId
-      || refreshGeneration.current !== requestGeneration
-    ) return;
-
-    applyTaskRefresh(taskData, taskRequest);
-    applyHistoryRefresh(historyData, historyRefresh.request);
-    applyNotificationRefresh(notificationData, notificationRefresh.request);
-    setSettings(settingsData);
+    // Each slice is applied on its own, so one failed request leaves only that slice
+    // unloaded (its Retry panel) instead of discarding everything.
+    await applySettled([
+      { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
+      {
+        request: loadHistoryPages(api, historyRefresh.pageCount),
+        apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
+      },
+      {
+        request: loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
+        apply: (data) => applyNotificationRefresh(data, notificationRefresh.request),
+      },
+      { request: api('/settings/notifications'), apply: (data) => setSettings(data) },
+    ], () => activeUserId.current === requestUserId && refreshGeneration.current === requestGeneration);
     // Only api is a dependency on purpose: the slice helpers are recreated every
     // render, and the generation counters above already reject stale results.
   }, [api]);
