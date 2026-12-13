@@ -40,3 +40,21 @@ test('delivery failure details are bounded before storage', () => {
 
   assert.equal(update.$set.lastError.length, 1000);
 });
+
+test('runWithConcurrency never exceeds the limit and runs every item', async () => {
+  const { runWithConcurrency } = await import('../src/delivery.js');
+  let running = 0;
+  let peak = 0;
+  const done = [];
+  await runWithConcurrency([1, 2, 3, 4, 5, 6, 7], 3, async (item) => {
+    running += 1;
+    peak = Math.max(peak, running);
+    await Promise.resolve();
+    await Promise.resolve();
+    running -= 1;
+    done.push(item);
+  });
+  assert.equal(peak, 3);
+  assert.deepEqual(done.sort(), [1, 2, 3, 4, 5, 6, 7]);
+  await runWithConcurrency([], 5, async () => assert.fail('no items'));
+});
