@@ -69,6 +69,9 @@ export default function App() {
   const [agendaSection, setAgendaSection] = useState('agenda');
   const [modalTask, setModalTask] = useState(undefined);
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
+  // True once the user picks a Calendar day (day button or Today) in this session. A day
+  // restored from the saved view after a reload does not take focus from the page.
+  const [calendarDayChosen, setCalendarDayChosen] = useState(false);
   const [agendaError, setAgendaError] = useState(false);
   const [calendarError, setCalendarError] = useState(false);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
@@ -112,6 +115,7 @@ export default function App() {
         setCalendarMonth(currentCalendarMonth());
       }
       setCalendarSelectedDate(saved.calendarSelectedDate);
+      setCalendarDayChosen(false);
       setShowArchived(saved.showArchived);
       setLoadingArchived(saved.showArchived && saved.tab === 'tasks');
     }
@@ -953,7 +957,11 @@ export default function App() {
                   setCalendarMonth(localCalendarDate(today.getFullYear(), today.getMonth(), 1));
                 }}
                 selectedDate={calendarSelectedDate}
-                onSelectedDateChange={setCalendarSelectedDate}
+                onSelectedDateChange={(date) => {
+                  setCalendarDayChosen(true);
+                  setCalendarSelectedDate(date);
+                }}
+                focusDayHeading={calendarDayChosen}
                 busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
                 loading={calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
