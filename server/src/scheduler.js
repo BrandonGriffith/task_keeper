@@ -702,6 +702,7 @@ export async function runSchedulerTick() {
   }, schedulerLeaseMs / 3);
   heartbeat.unref();
   const changedUserIds = new Set();
+  let succeeded = false;
   try {
     const invalidateChanged = async () => {
       const userIds = [...changedUserIds];
@@ -713,6 +714,7 @@ export async function runSchedulerTick() {
     await expireMissedOccurrences(changedUserIds, { isActive });
     await invalidateChanged();
     await createDueReminders(changedUserIds, { isActive });
+    succeeded = true;
     return true;
   } finally {
     clearInterval(heartbeat);
@@ -721,9 +723,31 @@ export async function runSchedulerTick() {
     changedUserIds.clear();
     await database.collection('schedulerLocks').updateOne(
       { _id: 'reminder-scheduler', owner },
-      { $set: { leaseUntil: new Date(0) }, $unset: { owner: '' } },
+      {
+        $set: { leaseUntil: new Date(0), ...(succeeded ? { lastTickAt: new Date() } : {}) },
+        $unset: { owner: '' },
+      },
     );
   }
+}
+
+export const schedulerStaleAfterMs = 2 * 60_000;
+let schedulerStartedAt;
+
+// The scheduler is healthy when some instance finished a tick recently. Not judged until this
+// process has had time to tick, and not at all where the scheduler is not running.
+export async function isSchedulerHealthy({
+  database = getDatabase(),
+  now = new Date(),
+  startedAt = schedulerStartedAt,
+} = {}) {
+  if (!startedAt || now.getTime() - startedAt.getTime() < schedulerStaleAfterMs) return true;
+  const lock = await database.collection('schedulerLocks').findOne(
+    { _id: 'reminder-scheduler' },
+    { projection: { lastTickAt: 1 } },
+  );
+  const last = lock?.lastTickAt;
+  return Boolean(last) && now.getTime() - last.getTime() <= schedulerStaleAfterMs;
 }
 
 async function safeTick(runTick = runSchedulerTick) {
@@ -765,6 +789,7 @@ export function startScheduler({
 } = {}) {
   if (timer) return;
   schedulerStopping = false;
+  schedulerStartedAt = new Date();
   void safeTick(runTick);
   void safeDeliveryTick(runDelivery);
   timer = setInterval(() => void safeTick(runTick), tickIntervalMs);
@@ -779,6 +804,7 @@ export async function stopScheduler() {
   if (deliveryTimer) clearInterval(deliveryTimer);
   timer = undefined;
   deliveryTimer = undefined;
+  schedulerStartedAt = undefined;
   try {
     await withTimeout(
       Promise.all([activeTick, activeDeliveryTick]),

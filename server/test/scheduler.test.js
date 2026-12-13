@@ -16,6 +16,7 @@ import {
   createUpcomingOccurrences,
   ensureNextOpenOccurrence,
   expireMissedOccurrences,
+  isSchedulerHealthy,
   loadReminderCandidates,
   loadOccurrencesForExpiry,
   startScheduler,
@@ -1153,4 +1154,17 @@ test('expiry rechecks only open a transaction when the occurrence has really exp
   } finally {
     await stopScheduler();
   }
+});
+
+test('scheduler health is judged only after startup grace and when a tick is stale', async () => {
+  const startedAt = new Date('2026-11-29T12:00:00Z');
+  const databaseWith = (lastTickAt) => ({
+    collection: () => ({ findOne: async () => (lastTickAt ? { lastTickAt } : null) }),
+  });
+  const at = (seconds) => new Date(startedAt.getTime() + seconds * 1000);
+  assert.equal(await isSchedulerHealthy({ database: databaseWith(null), now: at(30), startedAt }), true);
+  assert.equal(await isSchedulerHealthy({ database: databaseWith(null), now: at(200), startedAt: undefined }), true);
+  assert.equal(await isSchedulerHealthy({ database: databaseWith(null), now: at(200), startedAt }), false);
+  assert.equal(await isSchedulerHealthy({ database: databaseWith(at(190)), now: at(200), startedAt }), true);
+  assert.equal(await isSchedulerHealthy({ database: databaseWith(at(10)), now: at(200), startedAt }), false);
 });

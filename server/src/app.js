@@ -13,6 +13,7 @@ import notificationsRouter from './notifications.js';
 import { hasTrustedMutationOrigin, trustedForwardedHost } from './requestSecurity.js';
 import historyRouter from './history.js';
 import tasksRouter from './tasks.js';
+import { isSchedulerHealthy } from './scheduler.js';
 
 const app = express();
 const clientDist = resolve(fileURLToPath(new URL('../../build/', import.meta.url)));
@@ -82,6 +83,7 @@ const healthLimiter = rateLimit({
 
 app.get('/api/health', healthLimiter, async (_request, response) => {
   await getDatabase().command({ ping: 1 });
+  if (!await isSchedulerHealthy()) return response.status(503).json({ status: 'degraded' });
   return response.json({ status: 'ok' });
 });
 
