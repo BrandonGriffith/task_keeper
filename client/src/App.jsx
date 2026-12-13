@@ -69,6 +69,8 @@ export default function App() {
   const [calendarError, setCalendarError] = useState(false);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
   const [viewRetry, setViewRetry] = useState(0);
+  const [dataError, setDataError] = useState(false);
+  const [dataRetry, setDataRetry] = useState(0);
   // Keys (occurrence or task ids) whose action request is running. The ref blocks a
   // double-tap before React re-renders; the state disables the matching buttons.
   const pendingActionKeys = useRef(new Set());
@@ -158,6 +160,7 @@ export default function App() {
 
   const {
     tasks,
+    tasksLoaded,
     taskSearch,
     setTaskSearch,
     archivedTasks,
@@ -192,12 +195,15 @@ export default function App() {
     setCalendarSelectedDate,
     calendarOccurrences,
     calendarLoaded,
+    calendarRangeKey,
+    calendarLoadedKey,
     refreshCalendar,
     resetForActivation: resetCalendarForActivation,
   } = useCalendar({ api, activeUserId });
 
   const {
     history,
+    historyLoaded,
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
@@ -220,6 +226,7 @@ export default function App() {
 
   const {
     notifications,
+    notificationsLoaded,
     unreadCount,
     notificationNextCursor,
     loadingOlderNotifications,
@@ -264,10 +271,13 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     const requestUserId = user.id;
+    setDataError(false);
     refreshData().catch((error) => {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current !== requestUserId) return;
+      setDataError(true);
+      setPageError(friendlyErrorMessage(error));
     });
-  }, [user, refreshData, activeUserId, setPageError]);
+  }, [user, refreshData, activeUserId, setPageError, dataRetry]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return undefined;
@@ -434,6 +444,19 @@ export default function App() {
   const currentTasks = showArchived ? archivedTasks : tasks;
   const visibleTasks = filterTasksByQuery(currentTasks, taskSearch);
   const currentPage = currentPageDetails(tab, agendaSection, showArchived);
+  const loadPanel = (loaded, noun) => (loaded ? null : dataError ? (
+    <div className="empty-state">
+      <h2>Couldn’t load {noun}</h2>
+      <p>Check your connection and try again.</p>
+      <button className="secondary-button" onClick={() => setDataRetry((n) => n + 1)}>
+        Retry
+      </button>
+    </div>
+  ) : (
+    <div className="empty-state" role="status">
+      <h2>Loading {noun}…</h2>
+    </div>
+  ));
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -609,6 +632,8 @@ export default function App() {
                   Retry
                 </button>
               </div>
+            ) : !showArchived && !tasksLoaded ? (
+              loadPanel(false, 'your tasks')
             ) : currentTasks.length ? (
               <>
                 <label className="task-search-control">
@@ -678,7 +703,7 @@ export default function App() {
                 <h1>Task history</h1>
                 <p className="muted">Completed and missed occurrences stay here.</p>
               </div>
-              {history.length > 0 && (
+              {historyLoaded && history.length > 0 && (
                 <button
                   className="quiet-button danger-button clear-all-button"
                   onClick={clearHistory}
@@ -688,7 +713,7 @@ export default function App() {
                 </button>
               )}
             </div>
-            {history.length ? (
+            {!historyLoaded ? loadPanel(false, 'your history') : history.length ? (
               <>
                 <div className="history-list">
                   {history.map((item) => (
@@ -771,6 +796,14 @@ export default function App() {
                   <h2>Loading your agenda…</h2>
                 </div>
               )
+            ) : calendarError && calendarLoadedKey !== calendarRangeKey ? (
+              <div className="empty-state">
+                <h2>Your calendar could not be loaded</h2>
+                <p>Check your connection and try again.</p>
+                <button className="secondary-button" onClick={() => setViewRetry((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
             ) : calendarLoaded ? (
               <CalendarView
                 month={calendarMonth}
@@ -799,14 +832,6 @@ export default function App() {
                 busy={calendarRefreshing}
                 pendingActions={pendingActions}
               />
-            ) : calendarError ? (
-              <div className="empty-state">
-                <h2>Your calendar could not be loaded</h2>
-                <p>Check your connection and try again.</p>
-                <button className="secondary-button" onClick={() => setViewRetry((n) => n + 1)}>
-                  Retry
-                </button>
-              </div>
             ) : (
               <div className="empty-state" role="status">
                 <h2>Loading your calendar…</h2>
@@ -833,7 +858,7 @@ export default function App() {
                 </button>
               )}
             </div>
-            {notifications.length ? (
+            {!notificationsLoaded ? loadPanel(false, 'your notifications') : notifications.length ? (
               <>
                 <div className="notification-list">
                   {notifications.map((notification) => (

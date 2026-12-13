@@ -39,6 +39,7 @@ export function useNotifications({
   refreshSavedData,
 }) {
   const [notifications, setNotifications] = useState([]);
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationNextCursor, setNotificationNextCursor] = useState(null);
   const [loadingOlderNotifications, setLoadingOlderNotifications] = useState(false);
@@ -63,11 +64,13 @@ export function useNotifications({
     notificationCursor.current = null;
     notificationPollInFlight.current = null;
     setLoadingOlderNotifications(false);
+    setNotificationsLoaded(false);
     resetSettings();
   }
 
   function clearNotificationData() {
     setNotifications([]);
+    setNotificationsLoaded(false);
     setUnreadCount(0);
     setNotificationNextCursor(null);
     setSettings(null);
@@ -86,6 +89,7 @@ export function useNotifications({
       setNotifications(notificationData.notifications);
       setNotificationNextCursor(notificationData.next_cursor);
       setUnreadCount(notificationData.unread_count);
+      setNotificationsLoaded(true);
     }
     if (notificationCursor.current === null) {
       notificationCursor.current = notificationData.notification_sequence;
@@ -147,6 +151,7 @@ export function useNotifications({
       ));
       setNotificationNextCursor(result.next_cursor);
       setUnreadCount(result.unread_count);
+      setNotificationsLoaded(true);
       // Advance the cursor before delivering so a failed delivery is attempted once,
       // not re-fetched and re-alerted on every poll.
       if (notificationCursor.current === null) {
@@ -297,6 +302,7 @@ export function useNotifications({
   return {
     ...notificationSettings,
     notifications,
+    notificationsLoaded,
     unreadCount,
     notificationNextCursor,
     loadingOlderNotifications,

@@ -12,6 +12,7 @@ export function useHistory({
   notify,
 }) {
   const [history, setHistory] = useState([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyNextCursor, setHistoryNextCursor] = useState(null);
   const [loadingOlderHistory, setLoadingOlderHistory] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
@@ -27,6 +28,7 @@ export function useHistory({
     if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
       setHistory(result.occurrences);
       setHistoryNextCursor(result.next_cursor);
+      setHistoryLoaded(true);
     }
   }, [api, activeUserId]);
 
@@ -42,6 +44,7 @@ export function useHistory({
     if (historyGeneration.current === request) {
       setHistory(historyData.occurrences);
       setHistoryNextCursor(historyData.next_cursor);
+      setHistoryLoaded(true);
     }
   }
 
@@ -50,10 +53,12 @@ export function useHistory({
     historyPageCount.current = 1;
     historyLoadInFlight.current = false;
     setLoadingOlderHistory(false);
+    setHistoryLoaded(false);
   }
 
   function clearHistoryData() {
     setHistory([]);
+    setHistoryLoaded(false);
     setHistoryNextCursor(null);
   }
 
@@ -131,6 +136,7 @@ export function useHistory({
 
   return {
     history,
+    historyLoaded,
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
