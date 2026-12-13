@@ -923,7 +923,7 @@ async function loadOpenOccurrenceForAction(userId, occurrenceId, now, session, {
 router.post('/occurrences/:id/complete', async (request, response) => {
   const database = getDatabase();
   const now = new Date();
-  const { completed } = await withMongoTransaction(async (session) => {
+  const { completed, timezone } = await withMongoTransaction(async (session) => {
     const { task, timezone: occurrenceTimezone, filter } = await loadOpenOccurrenceForAction(
       request.user.id,
       request.params.id,
@@ -956,17 +956,7 @@ router.post('/occurrences/:id/complete', async (request, response) => {
     return { completed: updated, timezone: occurrenceTimezone };
   });
   await invalidateUserReadCache(request.user.id);
-  return response.json({
-    occurrence: {
-      id: completed._id,
-      task_id: completed.taskId,
-      due_at: completed.dueAt,
-      status: completed.status,
-      date_adjusted: completed.dateAdjusted,
-      missed_at: completed.missedAt,
-      completed_at: completed.completedAt,
-    },
-  });
+  return response.json({ occurrence: toApiOccurrence(completed, timezone) });
 });
 
 router.post('/occurrences/:id/snooze', async (request, response) => {
