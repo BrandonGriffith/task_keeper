@@ -58,3 +58,21 @@ test('runWithConcurrency never exceeds the limit and runs every item', async () 
   assert.deepEqual(done.sort(), [1, 2, 3, 4, 5, 6, 7]);
   await runWithConcurrency([], 5, async () => assert.fail('no items'));
 });
+
+test('runWithConcurrency waits for every item before rejecting with an escaped error', async () => {
+  const { runWithConcurrency } = await import('../src/delivery.js');
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  const done = [];
+  let settled = false;
+  const run = runWithConcurrency(['fails', 'slow', 'after-failure'], 2, async (item) => {
+    if (item === 'fails') throw new Error('worker failed');
+    if (item === 'slow') await slow;
+    done.push(item);
+  }).finally(() => { settled = true; });
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  assert.equal(settled, false, 'must not settle while another worker is still running');
+  release();
+  await assert.rejects(run, /worker failed/);
+  assert.deepEqual(done.sort(), ['after-failure', 'slow']);
+});

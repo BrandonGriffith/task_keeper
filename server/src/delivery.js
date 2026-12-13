@@ -20,17 +20,26 @@ const sendTimeoutMs = 30_000;
 const claimRenewIntervalMs = 40_000;
 export const deliveryConcurrency = 5;
 
-// Runs worker over items with at most `limit` in flight. Workers handle their own errors.
+// Runs worker over items with at most `limit` in flight. Workers should handle their own errors;
+// one that escapes does not stop the other items, and the returned promise settles only after
+// every item has finished (so callers never overlap a still-running batch). It then rejects with
+// the first escaped error.
 export async function runWithConcurrency(items, limit, worker) {
   let next = 0;
+  const errors = [];
   const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (next < items.length) {
       const item = items[next];
       next += 1;
-      await worker(item);
+      try {
+        await worker(item);
+      } catch (error) {
+        errors.push(error);
+      }
     }
   });
-  await Promise.all(lanes);
+  await Promise.allSettled(lanes);
+  if (errors.length) throw errors[0];
 }
 
 export function emailTransport() {
@@ -420,7 +429,13 @@ export async function processDeliveryOutbox({
   await runWithConcurrency([...byUser.values()], deliveryConcurrency, async (group) => {
     for (const delivery of group) {
       if (!isActive()) return;
-      await handle(delivery);
+      // A failure (for example claiming during a database blip) has finished before the next
+      // delivery starts, so this user's sends stay sequential.
+      try {
+        await handle(delivery);
+      } catch (error) {
+        console.error(`Notification delivery ${delivery._id} could not be processed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      }
     }
   });
 }

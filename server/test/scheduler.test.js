@@ -1067,6 +1067,33 @@ function outboxDatabase(deliveries) {
   };
 }
 
+test('a claim error for one delivery is logged and the user\'s next delivery still runs', async () => {
+  const pending = [
+    { _id: 'd1', userId: 'u1', status: 'pending' },
+    { _id: 'd2', userId: 'u1', status: 'pending' },
+  ];
+  const outbox = outboxDatabase(pending);
+  const collection = outbox.database.collection();
+  const claim = collection.findOneAndUpdate;
+  collection.findOneAndUpdate = async (filter) => {
+    if (filter._id === 'd1') {
+      outbox.claims.push('d1');
+      throw new Error('connection reset');
+    }
+    return claim(filter);
+  };
+  const originalError = console.error;
+  const logged = [];
+  console.error = (message) => logged.push(String(message));
+  try {
+    await processDeliveryOutbox({ database: outbox.database });
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(outbox.claims, ['d1', 'd2']);
+  assert.ok(logged.some((line) => line.includes('d1') && line.includes('connection reset')));
+});
+
 test('processDeliveryOutbox stops claiming once isActive turns false', async () => {
   const pending = [{ _id: 'd1', status: 'pending' }, { _id: 'd2', status: 'pending' }];
   const stopping = outboxDatabase(pending);
