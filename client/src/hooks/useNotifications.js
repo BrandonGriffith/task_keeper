@@ -37,6 +37,7 @@ export function useNotifications({
   activeUserId,
   sessionGeneration,
   refreshGeneration,
+  dataRefreshInFlight = { current: 0 },
   setPageError,
   tab,
   agendaSection,
@@ -122,6 +123,9 @@ export function useNotifications({
   // while the interval below depends only on the signed-in user and never resets.
   pollNotificationsRef.current = async (isActive, { notificationsOnly = false } = {}) => {
     if (notificationPollInFlight.current) return;
+    // The combined refresh already reloads tasks, history, notifications and settings;
+    // polling alongside it would discard its results (newer generations) for nothing.
+    if (dataRefreshInFlight.current > 0) return;
     const token = {};
     notificationPollInFlight.current = token;
     const requestUserId = activeUserId.current;
@@ -236,13 +240,13 @@ export function useNotifications({
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') run();
     };
-    const initial = window.setTimeout(run, 0);
+    // No immediate run: signing in starts the combined refresh, which loads the same
+    // data. The first poll happens on the interval (or when the tab or network returns).
     const interval = window.setInterval(runIfVisible, 15_000);
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', run);
     return () => {
       active = false;
-      window.clearTimeout(initial);
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', run);
@@ -262,7 +266,8 @@ export function useNotifications({
     const key = `${tab}|${agendaSection}`;
     if (openViewKey.current === key) return;
     openViewKey.current = key;
-    if (!user) return;
+    // A running combined refresh is already loading this data.
+    if (!user || dataRefreshInFlight.current > 0) return;
     refreshOpenViewRef.current().catch((error) => {
       console.error('View refresh failed; it will retry automatically.', error);
     });

@@ -136,6 +136,10 @@ export default function App() {
     saveThemePreference(darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
+  // Counts running combined refreshes. The notification poll and the open-view refresh
+  // stand aside while one runs, so they neither discard its results by claiming newer
+  // generations nor fetch the same data (settings included) a second time.
+  const dataRefreshInFlight = useRef(0);
   const refreshData = useCallback(async () => {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
@@ -143,20 +147,25 @@ export default function App() {
     const historyRefresh = beginHistoryRefresh();
     const taskRequest = beginTaskRefresh();
     const notificationRefresh = beginNotificationRefresh();
+    dataRefreshInFlight.current += 1;
     // Each slice is applied on its own, so one failed request leaves only that slice
     // unloaded (its Retry panel) instead of discarding everything.
-    await applySettled([
-      { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
-      {
-        request: loadHistoryPages(api, historyRefresh.pageCount),
-        apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
-      },
-      {
-        request: loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
-        apply: (data) => applyNotificationRefresh(data, notificationRefresh.request),
-      },
-      { request: api('/settings/notifications'), apply: (data) => setSettings(data) },
-    ], () => activeUserId.current === requestUserId && refreshGeneration.current === requestGeneration);
+    try {
+      await applySettled([
+        { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
+        {
+          request: loadHistoryPages(api, historyRefresh.pageCount),
+          apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
+        },
+        {
+          request: loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
+          apply: (data) => applyNotificationRefresh(data, notificationRefresh.request),
+        },
+        { request: api('/settings/notifications'), apply: (data) => setSettings(data) },
+      ], () => activeUserId.current === requestUserId && refreshGeneration.current === requestGeneration);
+    } finally {
+      dataRefreshInFlight.current -= 1;
+    }
     // Only api is a dependency on purpose: the slice helpers are recreated every
     // render, and the generation counters above already reject stale results.
   }, [api]);
@@ -264,6 +273,7 @@ export default function App() {
     activeUserId,
     sessionGeneration,
     refreshGeneration,
+    dataRefreshInFlight,
     setPageError,
     tab,
     agendaSection,
