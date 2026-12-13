@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MongoClient } from 'mongodb';
-import { databaseForUri, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
+import { assertTransactionCapable, databaseForUri, transactionOptions, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
 
 test('database selection supports replica-set URIs and preserves the documented default', () => {
   for (const [uri, explicitName, expected] of [
@@ -56,4 +56,15 @@ test('retention indexes expire only finished data and never in-progress deliveri
   const keys = retentionIndexes.map(({ collection, key }) => `${collection}:${Object.keys(key)}`);
   assert.ok(keys.includes('notifications:userId,sourceOccurrenceId'));
   assert.ok(keys.includes('notificationDeliveries:userId,notificationId'));
+});
+
+test('startup check accepts replica sets and mongos but rejects standalone servers', () => {
+  assert.doesNotThrow(() => assertTransactionCapable({ setName: 'rs0' }));
+  assert.doesNotThrow(() => assertTransactionCapable({ msg: 'isdbgrid' }));
+  assert.throws(() => assertTransactionCapable({ isWritablePrimary: true }), /replica set/);
+});
+
+test('transactions use majority durability', () => {
+  assert.equal(transactionOptions.writeConcern.w, 'majority');
+  assert.equal(transactionOptions.readConcern.level, 'snapshot');
 });

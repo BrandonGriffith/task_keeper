@@ -42,6 +42,18 @@ export function isLegacyActiveOccurrenceIndex(index) {
     && index.key.activeSlot !== 1;
 }
 
+export function assertTransactionCapable(hello) {
+  if (hello?.setName || hello?.msg === 'isdbgrid') return;
+  throw new Error(
+    'MongoDB must be a replica set (or MongoDB Atlas cluster) because task_keeper uses multi-document transactions; a standalone server is not supported.',
+  );
+}
+
+export const transactionOptions = {
+  readConcern: { level: 'snapshot' },
+  writeConcern: { w: 'majority' },
+};
+
 export async function connectToDatabase() {
   if (database) return database;
   if (connectionPromise) return connectionPromise;
@@ -51,10 +63,12 @@ export async function connectToDatabase() {
     if (!uri) throw new Error('Missing required environment variable: MONGODB_URI');
     const connectingClient = new MongoClient(uri, {
       maxPoolSize: Number(process.env.DB_POOL_MAX || 10),
+      serverSelectionTimeoutMS: Number(process.env.DB_SERVER_SELECTION_TIMEOUT_MS) || 10_000,
     });
 
     try {
       await connectingClient.connect();
+      assertTransactionCapable(await connectingClient.db('admin').command({ hello: 1 }));
       const connectingDatabase = databaseForUri(connectingClient, uri, process.env.MONGODB_DATABASE);
       const occurrences = connectingDatabase.collection('occurrences');
       const hasOccurrences = await connectingDatabase
@@ -154,7 +168,7 @@ export function getMongoClient() {
 export async function withMongoTransaction(callback) {
   const session = getMongoClient().startSession();
   try {
-    return await session.withTransaction(() => callback(session));
+    return await session.withTransaction(() => callback(session), transactionOptions);
   } finally {
     await session.endSession();
   }
