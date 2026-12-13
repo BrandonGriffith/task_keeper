@@ -54,3 +54,14 @@ test('agenda occurrences are sorted by due time and grouped by the viewer\'s loc
   assert.equal(groups[0].dateKey, dateKeyInTimezone(new Date(day(1, 8)), localTimezone()));
   assert.deepEqual(groupAgendaOccurrences([]), []);
 });
+
+test('dateKeyInTimezone uses the calendar day in the given time zone', async () => {
+  const { dateKeyInTimezone, formatDue, formatOneTimeSchedule } = await import('../src/lib/format.js');
+  const instant = new Date('2026-03-01T02:30:00.000Z');
+  assert.equal(dateKeyInTimezone(instant, 'UTC'), 20260301);
+  assert.equal(dateKeyInTimezone(instant, 'America/Los_Angeles'), 20260228);
+  assert.equal(dateKeyInTimezone(instant, 'Pacific/Auckland'), 20260301);
+  assert.equal(formatDue(null, 'UTC'), 'No open occurrence');
+  assert.equal(formatOneTimeSchedule('', '09:00'), 'No open occurrence');
+  assert.equal(formatOneTimeSchedule('2026-03-01', null), 'No open occurrence');
+});
