@@ -273,16 +273,16 @@ export default function App() {
 
   // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).
   const loadErrorMessage = useRef('');
-  function showLoadError(message) {
+  const showLoadError = useCallback((message) => {
     loadErrorMessage.current = message;
     setPageError(message);
-  }
-  function clearLoadError() {
+  }, [setPageError]);
+  const clearLoadError = useCallback(() => {
     const message = loadErrorMessage.current;
     if (!message) return;
     loadErrorMessage.current = '';
     setPageError((current) => (current === message ? '' : current));
-  }
+  }, [setPageError]);
 
   useEffect(() => {
     if (!user) return;
@@ -295,7 +295,7 @@ export default function App() {
       setDataError(true);
       showLoadError(friendlyErrorMessage(error));
     });
-  }, [user, refreshData, activeUserId, setPageError, dataRetry]);
+  }, [user, refreshData, activeUserId, dataRetry, showLoadError, clearLoadError]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return undefined;
@@ -316,7 +316,7 @@ export default function App() {
       if (isCalendar && !cancelled) setCalendarRefreshing(false);
     });
     return () => { cancelled = true; };
-  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, setPageError]);
+  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, showLoadError, clearLoadError]);
 
   const pageAlertRef = useRef(null);
   // The alert sits at the top of the page. When the user has scrolled past it, repeat the
