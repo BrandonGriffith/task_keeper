@@ -16,6 +16,7 @@ import {
   buildSupersedeOccurrenceUpdate,
   cancelOccurrenceNotificationDeliveries,
   cancelTaskNotificationDeliveries,
+  assertOneTimeNotInPast,
   completeOccurrence,
   deleteArchivedTaskBatch,
   firstOccurrenceForTaskEdit,
@@ -1375,4 +1376,35 @@ test('permanent delete removes occurrences in batches and the task last', async 
   assert.equal(state.taskDeleted, true);
   state.task = { _id: 't1', userId: 'u1', archived: false };
   await assert.rejects(deleteArchivedTaskBatch(database, 'u1', 't1', {}, 2), /Archive this task/);
+});
+
+test('one-time tasks cannot be scheduled in the past beyond a one-minute grace', () => {
+  const once = (dueTime) => ({
+    frequency: 'once', dueDate: '2026-11-29', dueTime, timezone: 'UTC',
+  });
+  const now = new Date('2026-11-29T12:00:30.000Z');
+  assert.doesNotThrow(() => assertOneTimeNotInPast(once('12:00'), now));
+  assert.doesNotThrow(() => assertOneTimeNotInPast(once('18:00'), now));
+  assert.throws(
+    () => assertOneTimeNotInPast(once('11:58'), now),
+    (error) => error.statusCode === 400 && error.message === 'Choose a time in the future.',
+  );
+  assert.doesNotThrow(() => assertOneTimeNotInPast({ ...once('11:00'), frequency: 'daily' }, now));
+});
+
+test('creating a one-time task in the past is rejected before anything is written', async () => {
+  const database = {
+    collection: () => ({
+      updateOne: async () => {},
+      countDocuments: async () => 0,
+      insertOne: async () => assert.fail('must not insert'),
+    }),
+  };
+  await assert.rejects(saveTask('user', null, {
+    title: 'Late', description: '', frequency: 'once', dueDate: '2026-11-29', dueTime: '09:00', timezone: 'UTC',
+  }, {
+    database,
+    transaction: (callback) => callback({}),
+    clock: () => new Date('2026-11-29T12:00:00.000Z'),
+  }), (error) => error.statusCode === 400 && /future/.test(error.message));
 });

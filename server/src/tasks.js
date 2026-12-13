@@ -405,6 +405,16 @@ export async function firstOccurrenceForTaskEdit(database, task, schedule, now, 
   throw new Error(`Could not find an occurrence for task ${task._id}`);
 }
 
+export const pastDueGraceMs = 60_000;
+
+// A one-time task must not be created (or moved) into the past; an unchanged past schedule is fine.
+export function assertOneTimeNotInPast(schedule, now) {
+  if (schedule.frequency !== 'once') return;
+  if (firstOccurrence(schedule, now).dueAt.getTime() < now.getTime() - pastDueGraceMs) {
+    throw new HttpError(400, 'Choose a time in the future.');
+  }
+}
+
 export async function saveTask(userId, taskId, input, {
   database = getDatabase(),
   transaction = withMongoTransaction,
@@ -422,6 +432,7 @@ export async function saveTask(userId, taskId, input, {
     if (taskId) {
       const existing = await ownedTask(userId, taskId, session, database);
       if (existing.archived) throw new HttpError(409, 'Restore this task before editing it');
+      if (!hasSameSchedule(existing, schedule)) assertOneTimeNotInPast(schedule, now);
       first = await firstOccurrenceForTaskEdit(database, existing, schedule, now, session);
       const nextDueAt = input.frequency === 'once'
         ? first?.dueAt ?? null
@@ -517,6 +528,7 @@ export async function saveTask(userId, taskId, input, {
       if (taskCount >= maxTasksPerUser) {
         throw new HttpError(409, `You can keep up to ${maxTasksPerUser} tasks. Delete some tasks to add more`);
       }
+      assertOneTimeNotInPast(schedule, now);
       first = firstOccurrence(schedule, now);
       const nextDueAt = input.frequency === 'once'
         ? first.dueAt
