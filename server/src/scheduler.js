@@ -1,14 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import nodemailer from 'nodemailer';
-import * as webPush from 'web-push';
-import { emailConfigured, pushConfigured } from './config.js';
-import {
-  buildDeliveryFailureUpdate,
-  maxDeliveryAttempts,
-  PermanentDeliveryError,
-} from './deliveryRetry.js';
 import { getDatabase, withMongoTransaction } from './db.js';
-import { NoPushSubscriptionError, sendPendingPushSubscriptions } from './pushDelivery.js';
+import { processDeliveryOutbox } from './delivery.js';
 import { withTimeout } from './shutdown.js';
 import { reserveNotificationSequence } from './notifications.js';
 import { insertOccurrence, insertScheduleAdjustment } from './occurrences.js';
@@ -18,6 +10,11 @@ import {
   occurrenceDateAdjusted,
 } from './recurrence.js';
 import { invalidateUserReadCache } from './redis.js';
+import {
+  missedOccurrenceReminderEligible,
+  notificationPreferences,
+  taskSchedule,
+} from './reminderRules.js';
 
 const intervalMs = 15_000;
 const missedReminderRepeatMs = 10 * 60 * 1000;
@@ -30,7 +27,6 @@ let activeDeliveryTick;
 let expiryRecheckCursor;
 let schedulerStopping = false;
 
-const sendTimeoutMs = 30_000;
 const stopWaitTimeoutMs = 60_000;
 // Shutdown must wait at least this long for scheduler ticks before closing the database.
 export const schedulerStopWaitMs = stopWaitTimeoutMs;
@@ -59,25 +55,6 @@ async function runItem(kind, id, work, now = new Date()) {
 }
 
 const alwaysActive = () => true;
-
-function taskSchedule(task) {
-  return {
-    frequency: task.frequency,
-    dueTime: task.dueTime,
-    dueDate: task.dueDate,
-    timezone: task.timezone,
-    weeklyDay: task.weeklyDay,
-    monthlyDay: task.monthlyDay,
-    yearlyMonth: task.yearlyMonth,
-    yearlyDay: task.yearlyDay,
-  };
-}
-
-export function missedOccurrenceReminderEligible(occurrence, task, now = new Date()) {
-  if (!task) return false;
-  const expiresAt = missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt);
-  return expiresAt > now;
-}
 
 export async function loadOccurrencesForExpiry(occurrences, now, recheckCursor = null, excludeIds = []) {
   const active = {
@@ -277,15 +254,6 @@ export async function ensureNextOpenOccurrence(task, session, {
     { $set: { nextDueAt: scheduledAt, updatedAt: new Date() } },
     session ? { session } : {},
   );
-}
-
-export function notificationPreferences(user) {
-  const preferences = user?.notificationPreferences ?? {};
-  return {
-    inAppEnabled: preferences.inAppEnabled ?? true,
-    systemEnabled: preferences.systemEnabled ?? true,
-    emailEnabled: preferences.emailEnabled ?? true,
-  };
 }
 
 export function buildReminderNotification(
@@ -629,339 +597,6 @@ export async function expireMissedOccurrences(changedUserIds, {
   expiryRecheckCursor = batch.recheckCursor;
 }
 
-export function emailTransport() {
-  const secure = process.env.EMAIL_SMTP_SECURE === 'true';
-  return nodemailer.createTransport({
-    host: process.env.EMAIL_SMTP_HOST,
-    port: Number(process.env.EMAIL_SMTP_PORT),
-    secure,
-    requireTLS: !secure,
-    auth: process.env.EMAIL_SMTP_USER
-      ? { user: process.env.EMAIL_SMTP_USER, pass: process.env.EMAIL_SMTP_PASSWORD }
-      : undefined,
-    connectionTimeout: sendTimeoutMs,
-    greetingTimeout: sendTimeoutMs,
-    socketTimeout: sendTimeoutMs,
-  });
-}
-
-const connectFailureCodes = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']);
-
-// True only when nodemailer definitely never handed the message to the SMTP server (DNS or
-// connection failure, rejected login). Anything that could have happened after DATA is
-// ambiguous and must not be retried, to avoid sending a duplicate email.
-export function isUnsentEmailError(error) {
-  if (!error || error.response) return false;
-  if (error.code === 'EDNS' || error.code === 'EAUTH') return true;
-  if (error.code !== 'ECONNECTION' && error.code !== 'ESOCKET') return false;
-  if (connectFailureCodes.has(error.originalCode)) return true;
-  // A socket reset or close mid-session may have happened after the message body was sent.
-  return error.code === 'ECONNECTION'
-    && !error.originalCode
-    && !/unexpected|closed|reset|ended|timed? ?out/i.test(String(error.message));
-}
-
-export async function sendDelivery(delivery, database = getDatabase()) {
-  const occurrenceId = delivery.notification?.sourceOccurrenceId
-    ?? delivery.notification?.occurrenceId;
-  if (occurrenceId) {
-    const occurrence = await database.collection('occurrences').findOne({
-      _id: occurrenceId,
-      userId: delivery.userId,
-    });
-    const task = occurrence && await database.collection('tasks').findOne({
-      _id: occurrence.taskId,
-      userId: delivery.userId,
-    });
-    if (
-      !occurrence
-      || occurrence.status !== 'missed'
-      || occurrence.supersededAt
-      || occurrence.snoozedUntil
-      || !task
-      || task.archived
-      || !missedOccurrenceReminderEligible(occurrence, task, new Date())
-    ) return false;
-  }
-  const user = await database.collection('users').findOne({ _id: delivery.userId });
-  if (!user) throw new PermanentDeliveryError('Notification recipient no longer exists');
-  const preferences = notificationPreferences(user);
-  if (!preferences[delivery.channel === 'email' ? 'emailEnabled' : 'systemEnabled']) return false;
-
-  if (delivery.channel === 'email') {
-    if (!emailConfigured()) throw new Error('Email SMTP settings are incomplete');
-    if (delivery.priorSendStartedAt) {
-      // A previous worker started this send and then lost its claim; it may have gone out.
-      // Prefer a possibly missed email over a duplicate (missed reminders repeat anyway).
-      console.error(`Notification delivery ${delivery._id} was interrupted mid-send; not resending email`);
-      return false;
-    }
-    if (!await markDeliverySendStarted(delivery, database)) return false;
-    try {
-      await withTimeout(emailTransport().sendMail({
-        from: process.env.EMAIL_FROM,
-        to: user.email,
-        subject: delivery.title,
-        text: delivery.body,
-      }), sendTimeoutMs, 'Email send');
-    } catch (error) {
-      // Nothing reached the server: fail normally so the retry path clears sendStartedAt.
-      if (isUnsentEmailError(error)) throw error;
-      const message = error instanceof Error ? error.message : 'SMTP send failed';
-      console.error(
-        `Email delivery ${delivery._id} has an uncertain send outcome; not retrying to avoid a duplicate: ${message}`,
-      );
-      throw new PermanentDeliveryError(
-        'Email send outcome is uncertain; delivery was cancelled to prevent a duplicate',
-      );
-    }
-    return;
-  }
-
-  if (!pushConfigured()) throw new Error('Browser push VAPID keys are not configured');
-  const subscriptions = await database.collection('pushSubscriptions')
-    .find({ userId: delivery.userId }).toArray();
-  const deliveredSubscriptionIds = delivery.deliveredSubscriptionIds ?? [];
-  if (!subscriptions.length && !deliveredSubscriptionIds.length) {
-    throw new NoPushSubscriptionError();
-  }
-  webPush.setVapidDetails(
-    process.env.VAPID_SUBJECT || 'mailto:admin@example.com',
-    process.env.VAPID_PUBLIC_KEY,
-    process.env.VAPID_PRIVATE_KEY,
-  );
-  const payload = JSON.stringify({
-    title: delivery.title,
-    body: delivery.body,
-    url: '/',
-    tag: delivery.notificationId,
-  });
-  if (!await markDeliverySendStarted(delivery, database)) return false;
-  await sendPendingPushSubscriptions({
-    subscriptions,
-    deliveredSubscriptionIds,
-    send: async (subscription) => {
-      try {
-        await withTimeout(
-          webPush.sendNotification(subscription.subscription, payload, { timeout: sendTimeoutMs }),
-          sendTimeoutMs + 5_000,
-          'Push send',
-        );
-        return true;
-      } catch (error) {
-        if (error.statusCode === 404 || error.statusCode === 410) {
-          await database.collection('pushSubscriptions').deleteOne({
-            _id: subscription._id,
-            userId: delivery.userId,
-          });
-          return false;
-        }
-        throw error;
-      }
-    },
-    markDelivered: async (subscriptionId) => {
-      const result = await database.collection('notificationDeliveries').updateOne(
-        deliveryClaimFilter(delivery),
-        {
-          $addToSet: { deliveredSubscriptionIds: subscriptionId },
-          $set: { updatedAt: new Date() },
-        },
-      );
-      if (!result.matchedCount) {
-        throw new Error(`Notification delivery ${delivery._id} is no longer being processed`);
-      }
-    },
-  });
-}
-
-async function markDeliverySendStarted(delivery, database) {
-  // This atomic write is the linearization point between cancellation and dispatch.
-  const result = await database.collection('notificationDeliveries').updateOne(
-    {
-      _id: delivery._id,
-      ...(delivery.userId ? { userId: delivery.userId } : {}),
-      status: 'sending',
-      ...(delivery.claimId ? { claimId: delivery.claimId } : {}),
-      sendStartedAt: { $exists: false },
-    },
-    { $set: { sendStartedAt: new Date(), updatedAt: new Date() } },
-  );
-  return result.matchedCount > 0;
-}
-
-function deliveryClaimFilter(delivery) {
-  return {
-    _id: delivery._id,
-    ...(delivery.userId ? { userId: delivery.userId } : {}),
-    status: 'sending',
-    ...(delivery.claimId ? { claimId: delivery.claimId } : {}),
-  };
-}
-
-async function recordDeliveryFailure(claimed, collection, error, missingConfiguration) {
-  const message = error instanceof Error ? error.message : 'Notification delivery failed';
-  if (!missingConfiguration) {
-    console.error(`Notification delivery ${claimed._id} failed: ${message}`);
-  }
-  const update = buildDeliveryFailureUpdate({
-    attempts: claimed.attempts,
-    errorMessage: message,
-    missingConfiguration,
-  });
-  await collection.updateOne(
-    deliveryClaimFilter(claimed),
-    {
-      ...update,
-      $unset: { ...update.$unset, sendStartedAt: '', priorSendStartedAt: '' },
-    },
-  );
-}
-
-export async function processClaimedDelivery(
-  claimed,
-  { database, collection, send = sendDelivery },
-) {
-  let notification;
-  try {
-    notification = await database.collection('notifications')
-      .findOne({ _id: claimed.notificationId, userId: claimed.userId });
-  } catch (error) {
-    await recordDeliveryFailure(claimed, collection, error, false);
-    return;
-  }
-
-  if (!notification) {
-    console.error(`Notification delivery ${claimed._id} has no linked notification; removing it`);
-    await collection.deleteOne(deliveryClaimFilter(claimed));
-    return;
-  }
-
-  try {
-    const delivered = await send({
-      ...claimed,
-      title: notification.title,
-      body: notification.body,
-      notification,
-    });
-    await collection.updateOne(
-      deliveryClaimFilter(claimed),
-      {
-        $set: {
-          status: delivered === false ? 'cancelled' : 'sent',
-          lastError: null,
-          updatedAt: new Date(),
-        },
-      },
-    );
-  } catch (error) {
-    if (error instanceof PermanentDeliveryError) {
-      await collection.updateOne(deliveryClaimFilter(claimed), {
-        $set: { status: 'cancelled', lastError: error.message.slice(0, 1000), updatedAt: new Date() },
-        $unset: { sendStartedAt: '', priorSendStartedAt: '' },
-      });
-      return;
-    }
-    // Missing configuration or a not-yet-registered browser waits without using attempts.
-    const missingConfiguration = error instanceof NoPushSubscriptionError
-      || (claimed.channel === 'email' ? !emailConfigured() : !pushConfigured());
-    await recordDeliveryFailure(claimed, collection, error, missingConfiguration);
-  }
-}
-
-export async function processDeliveryOutbox({ database = getDatabase(), now = new Date() } = {}) {
-  const collection = database.collection('notificationDeliveries');
-  const staleSendingBefore = new Date(now.getTime() - 5 * 60_000);
-  const configuredChannels = [
-    ...(emailConfigured() ? ['email'] : []),
-    ...(pushConfigured() ? ['system'] : []),
-  ];
-  await collection.updateMany(
-    {
-      status: 'sending',
-      attempts: { $gte: maxDeliveryAttempts },
-      updatedAt: { $lt: staleSendingBefore },
-    },
-    {
-      $set: {
-        status: 'failed',
-        lastError: 'Delivery stopped after reaching the maximum number of attempts',
-        updatedAt: now,
-      },
-      $unset: { claimId: '', sendStartedAt: '', priorSendStartedAt: '' },
-    },
-  );
-  const deliveries = await collection.find({
-    $or: [
-      {
-        status: { $in: ['pending', 'failed'] },
-        attempts: { $lt: maxDeliveryAttempts },
-        retryAfter: { $lte: now },
-      },
-      {
-        status: 'waiting_for_configuration',
-        channel: { $in: configuredChannels },
-        attempts: { $lt: maxDeliveryAttempts },
-        retryAfter: { $lte: now },
-      },
-      {
-        status: 'sending',
-        attempts: { $lt: maxDeliveryAttempts },
-        updatedAt: { $lt: staleSendingBefore },
-      },
-    ],
-  }).sort({ updatedAt: 1 }).limit(50).toArray();
-
-  for (const delivery of deliveries) {
-    if (schedulerStopping) break;
-    const stale = delivery.status === 'sending';
-    const filter = stale
-      ? {
-        _id: delivery._id,
-        status: 'sending',
-        attempts: { $lt: maxDeliveryAttempts },
-        updatedAt: { $lt: staleSendingBefore },
-      }
-      : {
-        _id: delivery._id,
-        status: { $in: ['pending', 'failed', 'waiting_for_configuration'] },
-        attempts: { $lt: maxDeliveryAttempts },
-        retryAfter: { $lte: now },
-      };
-    // Remember that a stale claim had begun sending so the new claim does not blindly resend.
-    const priorSendStartedAt = stale ? delivery.sendStartedAt : undefined;
-    const claimed = await collection.findOneAndUpdate(
-      filter,
-      {
-        $set: {
-          status: 'sending',
-          claimId: randomUUID(),
-          updatedAt: new Date(),
-          ...(priorSendStartedAt ? { priorSendStartedAt } : {}),
-        },
-        $unset: { sendStartedAt: '', ...(priorSendStartedAt ? {} : { priorSendStartedAt: '' }) },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after' },
-    );
-    if (!claimed) continue;
-
-    const heartbeat = setInterval(() => {
-      void collection.updateOne(
-        deliveryClaimFilter(claimed),
-        { $set: { updatedAt: new Date() } },
-      ).catch((error) => console.error('Failed to renew notification delivery claim', error));
-    }, schedulerLeaseMs / 3);
-    heartbeat.unref();
-    try {
-      await processClaimedDelivery(claimed, { database, collection });
-    } catch (error) {
-      console.error(`Notification delivery ${claimed._id} processing failed: ${error instanceof Error ? error.message : 'unknown error'}`);
-    } finally {
-      clearInterval(heartbeat);
-    }
-  }
-}
-
 async function acquireSchedulerLock() {
   const locks = getDatabase().collection('schedulerLocks');
   try {
@@ -1050,7 +685,7 @@ async function safeDeliveryTick(runDelivery = processDeliveryOutbox) {
   if (schedulerStopping || activeDeliveryTick) return;
   activeDeliveryTick = (async () => {
     try {
-      await runDelivery();
+      await runDelivery({ isActive: () => !schedulerStopping });
     } catch (error) {
       console.error('Notification delivery tick failed', error);
     }

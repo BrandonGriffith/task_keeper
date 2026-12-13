@@ -39,7 +39,9 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 ## Where things live
 
 - `server/src/tasks.js`: task/occurrence routes and lifecycle (create, edit, snooze, complete, archive, delete).
-- `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates and sends notifications.
+- `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates notifications; it also runs the delivery loop.
+- `server/src/delivery.js`: the delivery outbox that claims, sends, retries, and records email and push deliveries.
+- `server/src/reminderRules.js`: reminder eligibility and notification-preference defaults shared by the scheduler and delivery outbox.
 - `server/src/recurrence.js`: timezone-aware next-due calculations and Calendar range projections.
 - `server/src/deliveryRetry.js` and `server/src/pushDelivery.js`: notification delivery retry state and push progress tracking.
 - `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.

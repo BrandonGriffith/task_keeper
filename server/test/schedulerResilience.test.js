@@ -4,11 +4,13 @@ import { PermanentDeliveryError } from '../src/deliveryRetry.js';
 import { NoPushSubscriptionError } from '../src/pushDelivery.js';
 import { runCleanupSteps } from '../src/shutdown.js';
 import {
+  processClaimedDelivery,
+  sendDelivery,
+} from '../src/delivery.js';
+import {
   createUpcomingOccurrences,
   ensureNextOpenOccurrence,
   loadOccurrencesForExpiry,
-  processClaimedDelivery,
-  sendDelivery,
 } from '../src/scheduler.js';
 
 function silenceConsole() {

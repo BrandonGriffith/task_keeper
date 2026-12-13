@@ -3,22 +3,26 @@ import test from 'node:test';
 import nodemailer from 'nodemailer';
 import { cancelOccurrenceNotificationDeliveries } from '../src/tasks.js';
 import {
+  emailTransport,
+  processClaimedDelivery,
+  processDeliveryOutbox,
+  sendDelivery,
+} from '../src/delivery.js';
+import {
   advanceExpiredTask,
   buildReminderNotification,
   createUpcomingOccurrences,
-  emailTransport,
   ensureNextOpenOccurrence,
   expireMissedOccurrences,
   loadReminderCandidates,
   loadOccurrencesForExpiry,
-  missedOccurrenceReminderEligible,
-  notificationPreferences,
-  processClaimedDelivery,
-  processDeliveryOutbox,
-  sendDelivery,
   startScheduler,
   stopScheduler,
 } from '../src/scheduler.js';
+import {
+  missedOccurrenceReminderEligible,
+  notificationPreferences,
+} from '../src/reminderRules.js';
 
 const task = {
   frequency: 'daily',

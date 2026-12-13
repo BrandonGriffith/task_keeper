@@ -103,7 +103,7 @@ Email remains an optional server-side integration without UI controls. Backgroun
 
 Foreground polling uses transactionally assigned per-user sequence numbers to fetch new unread notifications without rescanning old unread pages. Deploy all API instances together when upgrading to this sequence-based feed.
 
-External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Retryable failures use exponential backoff: the delay doubles from 1 minute up to a 60-minute cap, and a delivery stops after 5 attempts. Missing email or push configuration, or a user with no registered browser, waits 5 minutes between checks without consuming an attempt; a configuration-waiting delivery becomes eligible again once that channel is configured. Email is retried only when nothing reached the SMTP server (DNS failure, rejected login, connection refused or unreachable network, per `isUnsentEmailError` in `scheduler.js`); any other SMTP error is treated as uncertain and the delivery is cancelled to avoid a duplicate email. An email send interrupted mid-send (stale claim after the send started) is not re-emailed. Stale `sending` records are reclaimed after five minutes while attempts remain; a stale record already at the attempt limit is marked failed without another send. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived, or if the user has disabled that channel, provided cancellation wins before the worker marks the send as started. An external provider call already started cannot be recalled and may finish after a task edit or archive. Push deliveries attempt other browsers even if one fails and record each successfully served subscription so a later retry skips it. Subscriptions that return HTTP 404 or 410 are deleted. If every attempted subscription is gone and none ever succeeded, the delivery is neither marked sent nor failed: like a user with no browser, it waits and retries every 5 minutes without using an attempt until a browser is registered or the reminder stops being actionable. A process crash between push-provider acceptance and recording success can still result in a duplicate push.
+External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Retryable failures use exponential backoff: the delay doubles from 1 minute up to a 60-minute cap, and a delivery stops after 5 attempts. Missing email or push configuration, or a user with no registered browser, waits 5 minutes between checks without consuming an attempt; a configuration-waiting delivery becomes eligible again once that channel is configured. Email is retried only when nothing reached the SMTP server (DNS failure, rejected login, connection refused or unreachable network, per `isUnsentEmailError` in `delivery.js`); any other SMTP error is treated as uncertain and the delivery is cancelled to avoid a duplicate email. An email send interrupted mid-send (stale claim after the send started) is not re-emailed. Stale `sending` records are reclaimed after five minutes while attempts remain; a stale record already at the attempt limit is marked failed without another send. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived, or if the user has disabled that channel, provided cancellation wins before the worker marks the send as started. An external provider call already started cannot be recalled and may finish after a task edit or archive. Push deliveries attempt other browsers even if one fails and record each successfully served subscription so a later retry skips it. Subscriptions that return HTTP 404 or 410 are deleted. If every attempted subscription is gone and none ever succeeded, the delivery is neither marked sent nor failed: like a user with no browser, it waits and retries every 5 minutes without using an attempt until a browser is registered or the reminder stops being actionable. A process crash between push-provider acceptance and recording success can still result in a duplicate push.
 
 ## Architecture and repository layout
 
@@ -156,6 +156,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── auth.js
 │   │   ├── config.js
 │   │   ├── db.js
+│   │   ├── delivery.js
 │   │   ├── deliveryRetry.js
 │   │   ├── errors.js
 │   │   ├── index.js
@@ -164,6 +165,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── pushDelivery.js
 │   │   ├── redis.js
 │   │   ├── recurrence.js
+│   │   ├── reminderRules.js
 │   │   ├── requestSecurity.js
 │   │   ├── scheduler.js
 │   │   ├── shutdown.js
@@ -254,7 +256,9 @@ The root package uses npm workspaces to coordinate the client and server:
 - `server/src/requestSecurity.js` validates the `Origin` of unsafe requests against the request host or a trusted `X-Forwarded-Host`.
 - `server/src/occurrences.js` inserts occurrences idempotently (upsert keyed by task and due instant) and creates schedule-adjustment notifications.
 - `server/src/recurrence.js` calculates timezone-aware first and subsequent occurrences and projects schedules into date ranges.
-- `server/src/scheduler.js` fills the occurrence schedule, creates initial, snooze-expiry, and 10-minute repeat reminders for open missed occurrences, revalidates missed-expiry timestamps, and processes email/push delivery documents.
+- `server/src/scheduler.js` fills the occurrence schedule, creates initial, snooze-expiry, and 10-minute repeat reminders for open missed occurrences, revalidates missed-expiry timestamps, and runs the delivery loop.
+- `server/src/delivery.js` claims, sends, retries, and records email and push delivery documents, re-checking each reminder just before sending.
+- `server/src/reminderRules.js` holds the reminder-eligibility and notification-preference defaults shared by the scheduler and delivery outbox.
 - `server/src/deliveryRetry.js` calculates notification delivery retry states and delays; `server/src/pushDelivery.js` tracks successful push subscriptions across retries.
 - `server/src/shutdown.js` runs ordered shutdown cleanup steps without skipping later resources after a failure.
 - `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`; server tests run serially (`--test-concurrency=1`) to limit resource use.
