@@ -326,8 +326,18 @@ export function useNotifications({
     return Promise.resolve(false);
   };
   const openViewKey = useRef(`${tab}|${agendaSection}`);
+  const openViewUserId = useRef(null);
   useEffect(() => {
     const key = `${tab}|${agendaSection}`;
+    const userId = user?.id ?? null;
+    // Signing in (or switching users) restores the saved view in the same render; the
+    // startup combined refresh loads its data, so only record the view here. This effect
+    // runs before App's startup effect, so dataRefreshInFlight cannot tell yet.
+    if (openViewUserId.current !== userId) {
+      openViewUserId.current = userId;
+      openViewKey.current = key;
+      return;
+    }
     if (openViewKey.current === key) return;
     openViewKey.current = key;
     // A running combined refresh is already loading this data.
