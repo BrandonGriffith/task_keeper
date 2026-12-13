@@ -362,7 +362,7 @@ export function useNotifications({
       console.error('View refresh failed; it will retry automatically.', error);
       reportViewLoad(openView, isCurrent, { failed: true });
     });
-  }, [user, tab, agendaSection, activeUserId, dataRefreshInFlight]);
+  }, [user, tab, agendaSection, openView, activeUserId, dataRefreshInFlight]);
 
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {

@@ -84,8 +84,6 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   // Navigating away from Tasks abandons an archived open that is still loading.
   useEffect(() => {
     if (tab !== 'tasks') cancelArchivedOpen();
-    // cancelArchivedOpen only touches refs and a state setter.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
   useEffect(() => {
