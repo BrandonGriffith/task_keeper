@@ -96,7 +96,7 @@
   --line-input: #dfe4df;
   --select-focus: #6f9985;
   --nav-hover-bg: #f1f2ed;
-  --avatar-bg: #e4ede7;
+  --avatar-bg: #24402f;
   --dot-border: #83a492;
   --dot-missed-border: #d28a67;
   --dot-missed-bg: #f8e7dd;
@@ -597,6 +597,10 @@ h3,
   background: var(--avatar-bg);
   font-size: 0.77rem;
   font-weight: 700;
+}
+
+:root[data-theme='dark'] .avatar {
+  color: var(--accent-teal);
 }
 
 .avatar-toggle {
@@ -1180,6 +1184,12 @@ h3,
   border: 1px solid color-mix(in srgb, var(--accent-teal) 25%, var(--line));
   border-radius: 13px;
   background: var(--line);
+  transition: opacity 120ms ease;
+}
+
+/* Dim the grid while a different month is loading so stale events are not mistaken for current ones. */
+.calendar-grid[aria-busy='true'] {
+  opacity: 0.55;
 }
 
 .calendar-weekdays,
@@ -1809,6 +1819,18 @@ h3,
 :root[data-theme='dark'] .form-row select {
   border-color: var(--line);
   color: var(--ink);
+}
+
+/* Must follow the dark border rule above, which otherwise outranks the base :focus rule. */
+:root[data-theme='dark'] .stack-form input:focus,
+:root[data-theme='dark'] .stack-form select:focus,
+:root[data-theme='dark'] .stack-form textarea:focus,
+:root[data-theme='dark'] .form-row input:focus,
+:root[data-theme='dark'] .form-row select:focus {
+  border-color: var(--accent-teal);
+  outline: 2px solid var(--accent-teal);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-teal) 25%, transparent);
 }
 
 :root[data-theme='dark'] .nav-item {

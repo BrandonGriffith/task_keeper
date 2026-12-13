@@ -341,7 +341,7 @@ function makeDataPage() {
     ['notifications', 'Durable in-app reminders and schedule-adjustment notices with read state.'],
     ['notificationDeliveries', 'Per-channel email/push outbox state, retry timing, attempts, and push progress.'],
     ['pushSubscriptions', 'Browser subscription endpoint and account owner.'],
-    ['schedulerLocks', 'Lease that coordinates scheduler ticks across API instances.'],
+    ['schedulerLocks', 'Lease that coordinates scheduler ticks across API instances and records the last tick for /api/health.'],
   ], { fontSize: 8.1, leading: 10, rowPadding: 6 });
 
   y += 18;
@@ -365,9 +365,9 @@ function makeDataPage() {
   const rules = [
     'Daily, weekly, monthly, and yearly schedules use an IANA timezone; local due hour is preserved across daylight-saving changes.',
     'Calendar projections start when the current schedule takes effect; edits are not projected onto earlier dates.',
-    'One-time tasks stay closed after completion or expiry unless their scheduled date or time changes.',
+    'One-time tasks stay closed after completion or expiry unless their scheduled date or time changes. New or rescheduled one-time tasks cannot be set in the past.',
     'Monthly day 29-31 clamps to the month end when needed and emits a schedule-adjustment notification. Yearly February 29 is rejected.',
-    'Missed items expire at midnight after their scheduled local due day. Snoozes add 30 minutes from the later of now or the existing deadline.',
+    'Missed items expire at midnight after their scheduled local due day. Snoozes add 30 minutes from the later of now or the existing deadline, capped at the due day\'s end and 24 hours ahead.',
     'History retains the occurrence timezone and title snapshot. Archiving hides a task without deleting its history.',
   ];
   for (const rule of rules) y = page.bullet(margin, y, contentWidth, rule, { size: 8.7, leading: 11.7 }) + 7;

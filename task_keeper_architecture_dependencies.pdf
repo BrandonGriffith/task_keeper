@@ -155,7 +155,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
 endobj
 10 0 obj
-<< /Length 5722 >>
+<< /Length 5994 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
@@ -194,44 +194,46 @@ q 0.94 0.95 0.94 rg 42 504 526 22 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 504 m 568 504 l S Q
 BT /F2 8.1 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 511.9 Tm (pushSubscriptions) Tj ET
 BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 175 511.9 Tm (Browser subscription endpoint and account owner.) Tj ET
-q 1 1 1 rg 42 482 526 22 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 482 m 568 482 l S Q
+q 1 1 1 rg 42 472 526 32 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 472 m 568 472 l S Q
 BT /F2 8.1 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 489.9 Tm (schedulerLocks) Tj ET
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 175 489.9 Tm (Lease that coordinates scheduler ticks across API instances.) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 456 Tm (OCCURRENCE LIFECYCLE) Tj ET
-q 0.92 0.95 0.93 rg 42 360 166 82 re f Q
-q 0.86 0.89 0.87 RG 0.7 w 42 360 166 82 re S Q
-q 0.22 0.49 0.47 rg 42 360 4 82 re f Q
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 55 422 Tm (PENDING) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 403 Tm (Scheduled and actionable on its due) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 392.5 Tm (day.) Tj ET
-q 0.97 0.95 0.91 rg 223 360 166 82 re f Q
-q 0.86 0.89 0.87 RG 0.7 w 223 360 166 82 re S Q
-q 0.68 0.47 0.26 rg 223 360 4 82 re f Q
-BT /F2 8 Tf 0.68 0.47 0.26 rg 1 0 0 1 236 422 Tm (MISSED) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 236 403 Tm (Due reminder sent; stays open) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 236 392.5 Tm (through its local due day.) Tj ET
-q 0.93 0.95 0.98 rg 404 360 166 82 re f Q
-q 0.86 0.89 0.87 RG 0.7 w 404 360 166 82 re S Q
-q 0.35 0.46 0.68 rg 404 360 4 82 re f Q
-BT /F2 8 Tf 0.35 0.46 0.68 rg 1 0 0 1 417 422 Tm (COMPLETED) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 417 403 Tm (Completed on or after the scheduled) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 417 392.5 Tm (local due day.) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 331 Tm (SCHEDULE RULES) Tj ET
-q 0.22 0.49 0.47 rg 42 309 5 5 re f Q
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 310.3 Tm (Daily, weekly, monthly, and yearly schedules use an IANA timezone; local due hour is preserved across daylight-saving changes.) Tj ET
-q 0.22 0.49 0.47 rg 42 290.3 5 5 re f Q
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 291.6 Tm (Calendar projections start when the current schedule takes effect; edits are not projected onto earlier dates.) Tj ET
-q 0.22 0.49 0.47 rg 42 271.6 5 5 re f Q
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 272.9 Tm (One-time tasks stay closed after completion or expiry unless their scheduled date or time changes.) Tj ET
-q 0.22 0.49 0.47 rg 42 252.9 5 5 re f Q
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 254.2 Tm (Monthly day 29-31 clamps to the month end when needed and emits a schedule-adjustment notification. Yearly February 29 is) Tj ET
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 242.5 Tm (rejected.) Tj ET
-q 0.22 0.49 0.47 rg 42 222.5 5 5 re f Q
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 223.8 Tm (Missed items expire at midnight after their scheduled local due day. Snoozes add 30 minutes from the later of now or the) Tj ET
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 212.1 Tm (existing deadline.) Tj ET
-q 0.22 0.49 0.47 rg 42 192.1 5 5 re f Q
-BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 193.4 Tm (History retains the occurrence timezone and title snapshot. Archiving hides a task without deleting its history.) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 175 489.9 Tm (Lease that coordinates scheduler ticks across API instances and records the last tick for) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 175 479.9 Tm (/api/health.) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 446 Tm (OCCURRENCE LIFECYCLE) Tj ET
+q 0.92 0.95 0.93 rg 42 350 166 82 re f Q
+q 0.86 0.89 0.87 RG 0.7 w 42 350 166 82 re S Q
+q 0.22 0.49 0.47 rg 42 350 4 82 re f Q
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 55 412 Tm (PENDING) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 393 Tm (Scheduled and actionable on its due) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 382.5 Tm (day.) Tj ET
+q 0.97 0.95 0.91 rg 223 350 166 82 re f Q
+q 0.86 0.89 0.87 RG 0.7 w 223 350 166 82 re S Q
+q 0.68 0.47 0.26 rg 223 350 4 82 re f Q
+BT /F2 8 Tf 0.68 0.47 0.26 rg 1 0 0 1 236 412 Tm (MISSED) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 236 393 Tm (Due reminder sent; stays open) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 236 382.5 Tm (through its local due day.) Tj ET
+q 0.93 0.95 0.98 rg 404 350 166 82 re f Q
+q 0.86 0.89 0.87 RG 0.7 w 404 350 166 82 re S Q
+q 0.35 0.46 0.68 rg 404 350 4 82 re f Q
+BT /F2 8 Tf 0.35 0.46 0.68 rg 1 0 0 1 417 412 Tm (COMPLETED) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 417 393 Tm (Completed on or after the scheduled) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 417 382.5 Tm (local due day.) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 321 Tm (SCHEDULE RULES) Tj ET
+q 0.22 0.49 0.47 rg 42 299 5 5 re f Q
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 300.3 Tm (Daily, weekly, monthly, and yearly schedules use an IANA timezone; local due hour is preserved across daylight-saving changes.) Tj ET
+q 0.22 0.49 0.47 rg 42 280.3 5 5 re f Q
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 281.6 Tm (Calendar projections start when the current schedule takes effect; edits are not projected onto earlier dates.) Tj ET
+q 0.22 0.49 0.47 rg 42 261.6 5 5 re f Q
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 262.9 Tm (One-time tasks stay closed after completion or expiry unless their scheduled date or time changes. New or rescheduled) Tj ET
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 251.2 Tm (one-time tasks cannot be set in the past.) Tj ET
+q 0.22 0.49 0.47 rg 42 231.2 5 5 re f Q
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 232.5 Tm (Monthly day 29-31 clamps to the month end when needed and emits a schedule-adjustment notification. Yearly February 29 is) Tj ET
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 220.8 Tm (rejected.) Tj ET
+q 0.22 0.49 0.47 rg 42 200.8 5 5 re f Q
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 202.1 Tm (Missed items expire at midnight after their scheduled local due day. Snoozes add 30 minutes from the later of now or the) Tj ET
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 190.4 Tm (existing deadline, capped at the due day's end and 24 hours ahead.) Tj ET
+q 0.22 0.49 0.47 rg 42 170.4 5 5 re f Q
+BT /F1 8.7 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 171.7 Tm (History retains the occurrence timezone and title snapshot. Archiving hides a task without deleting its history.) Tj ET
 endstream
 endobj
 11 0 obj
@@ -608,14 +610,14 @@ xref
 0000003376 00000 n 
 0000009266 00000 n 
 0000009403 00000 n 
-0000015177 00000 n 
-0000015315 00000 n 
-0000022302 00000 n 
-0000022440 00000 n 
-0000032107 00000 n 
-0000032245 00000 n 
+0000015449 00000 n 
+0000015587 00000 n 
+0000022574 00000 n 
+0000022712 00000 n 
+0000032379 00000 n 
+0000032517 00000 n 
 trailer
 << /Size 17 /Root 1 0 R >>
 startxref
-40698
+40970
 %%EOF

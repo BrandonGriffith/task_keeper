@@ -210,14 +210,24 @@ export function buildCompletionUpdate(now) {
 export const maxSnoozeHistory = 50;
 export const maxTasksPerUser = 500;
 
+export const maxSnoozeAheadMs = 24 * 60 * 60_000;
+
 export function buildSnoozeUpdate(now) {
   return [
     {
       $set: {
+        // Each snooze adds 30 minutes, but never past the end of the scheduled local due day
+        // (missedExpiresAt, when set; $min ignores a missing value) or more than 24 hours ahead.
         snoozedUntil: {
-          $add: [
-            { $max: [{ $ifNull: ['$snoozedUntil', '$$NOW'] }, '$$NOW'] },
-            30 * 60_000,
+          $min: [
+            {
+              $add: [
+                { $max: [{ $ifNull: ['$snoozedUntil', '$$NOW'] }, '$$NOW'] },
+                30 * 60_000,
+              ],
+            },
+            { $add: ['$$NOW', maxSnoozeAheadMs] },
+            '$missedExpiresAt',
           ],
         },
         snoozeHistory: {
@@ -395,6 +405,16 @@ export async function firstOccurrenceForTaskEdit(database, task, schedule, now, 
   throw new Error(`Could not find an occurrence for task ${task._id}`);
 }
 
+export const pastDueGraceMs = 60_000;
+
+// A one-time task must not be created (or moved) into the past; an unchanged past schedule is fine.
+export function assertOneTimeNotInPast(schedule, now) {
+  if (schedule.frequency !== 'once') return;
+  if (firstOccurrence(schedule, now).dueAt.getTime() < now.getTime() - pastDueGraceMs) {
+    throw new HttpError(400, 'Choose a time in the future.');
+  }
+}
+
 export async function saveTask(userId, taskId, input, {
   database = getDatabase(),
   transaction = withMongoTransaction,
@@ -412,6 +432,7 @@ export async function saveTask(userId, taskId, input, {
     if (taskId) {
       const existing = await ownedTask(userId, taskId, session, database);
       if (existing.archived) throw new HttpError(409, 'Restore this task before editing it');
+      if (!hasSameSchedule(existing, schedule)) assertOneTimeNotInPast(schedule, now);
       first = await firstOccurrenceForTaskEdit(database, existing, schedule, now, session);
       const nextDueAt = input.frequency === 'once'
         ? first?.dueAt ?? null
@@ -507,6 +528,7 @@ export async function saveTask(userId, taskId, input, {
       if (taskCount >= maxTasksPerUser) {
         throw new HttpError(409, `You can keep up to ${maxTasksPerUser} tasks. Delete some tasks to add more`);
       }
+      assertOneTimeNotInPast(schedule, now);
       first = firstOccurrence(schedule, now);
       const nextDueAt = input.frequency === 'once'
         ? first.dueAt
@@ -633,26 +655,44 @@ router.delete('/:id', async (request, response) => {
   return response.status(204).end();
 });
 
+export const permanentDeleteBatchSize = 1000;
+
+// Deletes up to one batch of the task's occurrences; once none remain it deletes the task itself.
+// Returns true when the task is gone. Each call is meant to run in its own transaction.
+export async function deleteArchivedTaskBatch(database, userId, taskId, session, batchSize = permanentDeleteBatchSize) {
+  const task = await ownedTask(userId, taskId, session, database);
+  if (!task.archived) throw new HttpError(409, 'Archive this task before deleting it permanently');
+
+  const occurrences = database.collection('occurrences');
+  const batch = await occurrences.find(
+    { taskId: task._id, userId },
+    { projection: { _id: 1 }, limit: batchSize, session },
+  ).toArray();
+  if (batch.length) {
+    const occurrenceIds = batch.map((occurrence) => occurrence._id);
+    await deleteOccurrenceNotifications(database, userId, occurrenceIds, session);
+    await occurrences.deleteMany({ _id: { $in: occurrenceIds }, userId }, { session });
+    return false;
+  }
+  await database.collection('tasks').deleteOne(
+    { _id: task._id, userId, archived: true },
+    { session },
+  );
+  return true;
+}
+
 router.delete('/:id/permanent', async (request, response) => {
   const database = getDatabase();
-  await withMongoTransaction(async (session) => {
-    const task = await ownedTask(request.user.id, request.params.id, session);
-    if (!task.archived) throw new HttpError(409, 'Archive this task before deleting it permanently');
-
-    const occurrences = database.collection('occurrences');
-    const taskOccurrences = await occurrences.find(
-      { taskId: task._id, userId: request.user.id },
-      { projection: { _id: 1 }, session },
-    ).toArray();
-    const occurrenceIds = taskOccurrences.map((occurrence) => occurrence._id);
-    await deleteOccurrenceNotifications(database, request.user.id, occurrenceIds, session);
-    await occurrences.deleteMany({ taskId: task._id, userId: request.user.id }, { session });
-    await database.collection('tasks').deleteOne(
-      { _id: task._id, userId: request.user.id, archived: true },
-      { session },
-    );
-  });
-  await invalidateUserReadCache(request.user.id);
+  try {
+    let done = false;
+    while (!done) {
+      done = await withMongoTransaction((session) => (
+        deleteArchivedTaskBatch(database, request.user.id, request.params.id, session)
+      ));
+    }
+  } finally {
+    await invalidateUserReadCache(request.user.id);
+  }
   return response.status(204).end();
 });
 

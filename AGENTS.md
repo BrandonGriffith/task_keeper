@@ -28,7 +28,7 @@ The default branch is `master`, not `main`. Develop on a feature branch and merg
 ## Before you start
 
 1. `.env` must exist with `MONGODB_URI` and a high-entropy `JWT_SECRET` (at least 32 characters and 128 estimated bits, with no repeated, sequential, or placeholder patterns; `openssl rand -base64 48` works); never print, log, commit, or paste it.
-2. Check whether the app is already running: `curl http://localhost:3001/api/health` should return `{"status":"ok"}`.
+2. Check whether the app is already running: `curl http://localhost:3001/api/health` should return `{"status":"ok"}` (503 `{"status":"degraded"}` means no scheduler tick has finished in the last 2 minutes).
 3. Run `git status` and `git log` to see the current state. Commit meaningful changes.
 4. Development Vite and API servers bind to all interfaces by default; use them only on a trusted network. Set `HOST=127.0.0.1` before starting them to restrict both servers to the local machine. In PowerShell, use `$env:HOST='127.0.0.1'; npm.cmd run dev`.
 
@@ -60,7 +60,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 ## Conventions
 
 - Mongo documents use UUID string `_id` and camelCase fields. API responses use snake_case; keep that mapping.
-- Multi-document changes use `withMongoTransaction` (needs an Atlas or replica-set MongoDB).
+- Multi-document changes use `withMongoTransaction` (needs an Atlas or replica-set MongoDB; startup refuses a standalone server). Bulk deletes run in batches of 1,000 per transaction.
 - Scope every user-data query and mutation by the authenticated `userId`. System-wide scheduler and lease queries are not user data. One-time tasks have one scheduled occurrence and must never be advanced into a repeat.
 - Completing a one-time task sets its task-level completion timestamp so the task card remains marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
 - Input validation uses zod in `server/src/validation.js`.
@@ -88,5 +88,6 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Editing a task must supersede open occurrences and clear snoozes (previous bugs: stale snooze time and ghost missed occurrences).
 - A missed occurrence stays actionable until it is completed or its scheduled local due day ends; recalculate stale expiry timestamps before advancing to the next occurrence.
 - New accounts start with email reminders off; `EMAIL_DAILY_LIMIT` caps emails per user per 24 hours; `REGISTRATION_ENABLED=false` closes sign-ups (403). Notifications expire after 90 days and finished deliveries after 30 (TTL indexes in `server/src/db.js`).
+- A missed occurrence has one reminder notification; repeats refresh it rather than inserting more. Snoozes are capped at the due day's end and 24 hours ahead. One-time tasks more than a minute in the past are rejected on create or schedule change, so browser checks that need a due task should use the current minute.
 - Monthly day 31 clamps to the month's last day and creates a schedule-adjustment notification. Yearly Feb 29 is rejected.
 - Clean up test data through the UI when safe. Do not permanently delete account data unless explicitly authorized; if the UI cannot remove a disposable test account or remaining data, disclose it. Never clean up through direct database access.

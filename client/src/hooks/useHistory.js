@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { friendlyErrorMessage } from '../api.js';
 import { loadHistoryPages } from '../feeds.js';
+import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
+import { keepIfSame, sameData } from '../lib/equality.js';
 
 // History list with older-page loading, plus delete/clear mutations.
 export function useHistory({
@@ -19,6 +21,8 @@ export function useHistory({
   const historyLoadInFlight = useRef(false);
   const historyGeneration = useRef(0);
   const historyPageCount = useRef(1);
+  const historyNextCursorRef = useRef(null);
+  historyNextCursorRef.current = historyNextCursor;
 
   const refreshHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
@@ -26,11 +30,29 @@ export function useHistory({
     const requestGeneration = ++historyGeneration.current;
     const result = await loadHistoryPages(api, historyPageCount.current);
     if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-      setHistory(result.occurrences);
-      setHistoryNextCursor(result.next_cursor);
+      setHistory(keepIfSame(result.occurrences));
+      setHistoryNextCursor(keepIfSame(result.next_cursor));
       setHistoryLoaded(true);
     }
   }, [api, activeUserId]);
+
+  // Light poll for the open History tab: fetch only the newest page and reload the full
+  // list (every page already shown) only when that page differs from what is on screen.
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const pollHistory = useCallback(async () => {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId || historyLoadInFlight.current) return;
+    const observedGeneration = historyGeneration.current;
+    const first = await loadHistoryPages(api, 1);
+    if (activeUserId.current !== requestUserId || historyGeneration.current !== observedGeneration) return;
+    const shown = historyRef.current.slice(0, first.occurrences.length);
+    if (sameData(shown, first.occurrences)
+      && (historyRef.current.length > first.occurrences.length || sameData(first.next_cursor, historyNextCursorRef.current))) {
+      return;
+    }
+    await refreshHistory();
+  }, [api, activeUserId, refreshHistory]);
 
   // Used by the combined data refresh: begin() claims a generation, apply() commits it.
   function beginHistoryRefresh() {
@@ -42,8 +64,8 @@ export function useHistory({
 
   function applyHistoryRefresh(historyData, request) {
     if (historyGeneration.current === request) {
-      setHistory(historyData.occurrences);
-      setHistoryNextCursor(historyData.next_cursor);
+      setHistory(keepIfSame(historyData.occurrences));
+      setHistoryNextCursor(keepIfSame(historyData.next_cursor));
       setHistoryLoaded(true);
     }
   }
@@ -66,6 +88,7 @@ export function useHistory({
     if (!window.confirm(`Delete this history entry for "${item.title}"? Its linked notifications will also be deleted. Any active missed task will remain in My tasks.`)) {
       return;
     }
+    const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
     refreshGeneration.current += 1;
     historyGeneration.current += 1;
@@ -76,6 +99,7 @@ export function useHistory({
       if (activeUserId.current !== requestUserId) return;
       await refreshSavedData();
       notify('History entry deleted.');
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
@@ -141,6 +165,7 @@ export function useHistory({
     loadingOlderHistory,
     clearingHistory,
     refreshHistory,
+    pollHistory,
     beginHistoryRefresh,
     applyHistoryRefresh,
     resetForActivation,

@@ -1,5 +1,7 @@
 export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const dueFormatters = new Map();
+export const dueZonedFormatters = new Map();
+export const viewerTimeFormatters = new Map();
 export const dateKeyFormatters = new Map();
 export const agendaDateFormatters = new Map();
 export const agendaTimeFormatters = new Map();
@@ -53,13 +55,21 @@ export function filterTasksByQuery(tasks, query) {
   ));
 }
 
+export function isForeignTimezone(timezone) {
+  return Boolean(timezone) && timezone !== localTimezone();
+}
+
+// Shows the time in the task's own zone, naming the zone only when it differs from the viewer's.
 export function formatDue(instant, timezone) {
   if (!instant) return 'No open occurrence';
-  return formatterFor(dueFormatters, timezone, {
-    timeZone: timezone,
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(instant));
+  const foreign = isForeignTimezone(timezone);
+  // dateStyle/timeStyle cannot be combined with timeZoneName, so spell out the same fields.
+  const options = foreign
+    ? {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+    }
+    : { dateStyle: 'medium', timeStyle: 'short' };
+  return formatterFor(foreign ? dueZonedFormatters : dueFormatters, timezone, options).format(new Date(instant));
 }
 
 export function formatOneTimeSchedule(date, time) {
@@ -92,16 +102,27 @@ export function formatAgendaDate(instant, timezone) {
   }).format(instant);
 }
 
+// Agenda and Calendar group items by the viewer's local day, so they show viewer-local times.
+// When the task lives in another zone its own time is appended for reference.
 export function formatAgendaTime(instant, timezone) {
-  return formatterFor(agendaTimeFormatters, timezone, {
+  const viewerZone = localTimezone();
+  const date = new Date(instant);
+  const local = formatterFor(agendaTimeFormatters, viewerZone, {
     hour: 'numeric',
     minute: '2-digit',
     timeZoneName: 'short',
-  }).format(new Date(instant));
+  }).format(date);
+  if (!isForeignTimezone(timezone)) return local;
+  const taskTime = formatterFor(viewerTimeFormatters, timezone, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(date);
+  return `${local} (${taskTime} task time)`;
 }
 
-export function formatCalendarTime(instant, timezone) {
-  return formatterFor(calendarTimeFormatters, timezone, {
+export function formatCalendarTime(instant) {
+  return formatterFor(calendarTimeFormatters, localTimezone(), {
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(instant));

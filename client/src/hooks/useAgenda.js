@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { keepIfSame } from '../lib/equality.js';
 
 export function useAgenda({ api, activeUserId }) {
   const [agenda, setAgenda] = useState([]);
@@ -11,7 +12,7 @@ export function useAgenda({ api, activeUserId }) {
     const requestGeneration = ++agendaGeneration.current;
     const result = await api('/tasks/agenda');
     if (activeUserId.current === requestUserId && agendaGeneration.current === requestGeneration) {
-      setAgenda(result.occurrences);
+      setAgenda(keepIfSame(result.occurrences));
       setAgendaLoaded(true);
     }
   }, [api, activeUserId]);

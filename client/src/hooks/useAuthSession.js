@@ -17,6 +17,8 @@ export function useAuthSession({ resetForActivation, clearForSignOut }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [authRetryKey, setAuthRetryKey] = useState(0);
   const [pageError, setPageError] = useState('');
+  // True only when the startup session check failed to reach the server, so a retry makes sense.
+  const [startupRetryable, setStartupRetryable] = useState(false);
   const activeUserId = useRef(null);
   const sessionGeneration = useRef(0);
   const refreshGeneration = useRef(0);
@@ -34,6 +36,7 @@ export function useAuthSession({ resetForActivation, clearForSignOut }) {
   function clearUserData(message = '') {
     activateUser(null);
     callbacks.current.clearForSignOut();
+    setStartupRetryable(false);
     setPageError(message);
   }
 
@@ -76,11 +79,17 @@ export function useAuthSession({ resetForActivation, clearForSignOut }) {
           if (!active) return;
           if (error.status === 401) break;
           if (error.status !== undefined && error.status < 500) {
-            if (active) setPageError(friendlyErrorMessage(error));
+            if (active) {
+              setStartupRetryable(true);
+              setPageError(friendlyErrorMessage(error));
+            }
             break;
           }
           if (attempt >= authRetryDelaysMs.length) {
-            if (active) setPageError(friendlyErrorMessage(error));
+            if (active) {
+              setStartupRetryable(true);
+              setPageError(friendlyErrorMessage(error));
+            }
             break;
           }
           await new Promise((resolve) => {
@@ -116,11 +125,13 @@ export function useAuthSession({ resetForActivation, clearForSignOut }) {
   }
 
   function handleSignedIn(account) {
+    setStartupRetryable(false);
     setPageError('');
     activateUser(account);
   }
 
   function retryStartup() {
+    setStartupRetryable(false);
     setPageError('');
     setAuthChecked(false);
     setAuthRetryKey((current) => current + 1);
@@ -131,6 +142,7 @@ export function useAuthSession({ resetForActivation, clearForSignOut }) {
     authChecked,
     pageError,
     setPageError,
+    startupRetryable,
     activeUserId,
     sessionGeneration,
     refreshGeneration,

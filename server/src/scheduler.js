@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDatabase, withMongoTransaction } from './db.js';
 import { cancelOccurrenceNotificationDeliveries } from './notificationDeliveries.js';
 import { processDeliveryOutbox } from './delivery.js';
+import { maxDeliveryAttempts } from './deliveryRetry.js';
 import { withTimeout } from './shutdown.js';
 import { reserveNotificationSequence } from './notifications.js';
 import { insertOccurrence, insertScheduleAdjustment } from './occurrences.js';
@@ -310,10 +311,44 @@ export async function insertReminder(
     await cancelOccurrenceNotificationDeliveries(database, occurrence.userId, [occurrence._id], session);
   }
   notification.sequence = await reserveNotificationSequence(database, occurrence.userId, session);
-  await database.collection('notifications').insertOne(
-    notification,
-    session ? { session } : {},
-  );
+  // One reminder notification per occurrence: a repeat refreshes it (new text, unread, moved to
+  // the top) instead of flooding the list with another "Task still missed" row.
+  let existing = null;
+  if (repeated) {
+    existing = await database.collection('notifications').findOneAndUpdate(
+      { userId: occurrence.userId, sourceOccurrenceId: occurrence._id, kind: 'reminder' },
+      {
+        $set: {
+          title: notification.title,
+          body: notification.body,
+          readAt: notification.readAt,
+          createdAt: notification.createdAt,
+          sequence: notification.sequence,
+        },
+      },
+      { returnDocument: 'after', sort: { createdAt: -1 }, ...(session ? { session } : {}) },
+    );
+  }
+  if (existing) {
+    notification._id = existing._id;
+    // Finished deliveries of the refreshed notification are replaced so it is sent again.
+    await database.collection('notificationDeliveries').deleteMany(
+      {
+        userId: occurrence.userId,
+        notificationId: existing._id,
+        $or: [
+          { status: { $in: ['sent', 'cancelled'] } },
+          { status: 'failed', attempts: { $gte: maxDeliveryAttempts } },
+        ],
+      },
+      session ? { session } : {},
+    );
+  } else {
+    await database.collection('notifications').insertOne(
+      notification,
+      session ? { session } : {},
+    );
+  }
   const channels = [];
   if (preferences.systemEnabled) channels.push('system');
   if (preferences.emailEnabled) channels.push('email');
@@ -550,59 +585,75 @@ export async function expireMissedOccurrences(changedUserIds, {
 
   for (const occurrence of staleOccurrences) {
     if (!isActive()) break;
-    await runItem('expiry', occurrence._id, () => transaction(async (session) => {
-      const task = await database.collection('tasks').findOne({
-        _id: occurrence.taskId,
-        userId: occurrence.userId,
-      }, { session });
-      const expectedExpiry = task
-        ? missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt)
-        : now;
-      const storedExpiryFilter = occurrence.missedExpiresAt
-        ? { missedExpiresAt: occurrence.missedExpiresAt }
-        : { missedExpiresAt: null };
-      const filter = {
+    await runItem('expiry', occurrence._id, async () => {
+      const expiryFilter = (storedExpiry) => ({
         _id: occurrence._id,
         userId: occurrence.userId,
         status: occurrence.status,
         supersededAt: { $exists: false },
-        ...storedExpiryFilter,
-      };
-
-      if (expectedExpiry > now) {
-        if (occurrence.missedExpiresAt?.getTime() !== expectedExpiry.getTime()) {
+        missedExpiresAt: storedExpiry ?? null,
+      });
+      const expectedFor = (task) => (task
+        ? missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt)
+        : now);
+      // Decide outside a transaction; most rechecks change nothing or only refresh the stored expiry.
+      const preview = expectedFor(await database.collection('tasks').findOne({
+        _id: occurrence.taskId,
+        userId: occurrence.userId,
+      }));
+      if (preview > now) {
+        if (occurrence.missedExpiresAt?.getTime() !== preview.getTime()) {
           await occurrences.updateOne(
-            filter,
-            { $set: { missedExpiresAt: expectedExpiry } },
-            { session },
+            expiryFilter(occurrence.missedExpiresAt),
+            { $set: { missedExpiresAt: preview } },
           );
         }
         return;
       }
+      await transaction(async (session) => {
+        // Re-verify inside the transaction; the conditional filter below guards against races.
+        const task = await database.collection('tasks').findOne({
+          _id: occurrence.taskId,
+          userId: occurrence.userId,
+        }, { session });
+        const expectedExpiry = expectedFor(task);
+        const filter = expiryFilter(occurrence.missedExpiresAt);
 
-      const expired = await occurrences.updateOne(filter, {
-        $set: {
-          ...(!task?.archived || occurrence.status === 'missed'
-            ? {
-              status: 'missed',
-              missedAt: occurrence.status === 'missed'
-                ? (occurrence.missedAt ?? now)
-                : now,
-            }
-            : {}),
-          missedExpiresAt: expectedExpiry,
-          supersededAt: now,
-          activeSlot: randomUUID(),
-          snoozedUntil: null,
-        },
-      }, { session });
-      if (!expired.modifiedCount) return;
+        if (expectedExpiry > now) {
+          if (occurrence.missedExpiresAt?.getTime() !== expectedExpiry.getTime()) {
+            await occurrences.updateOne(
+              filter,
+              { $set: { missedExpiresAt: expectedExpiry } },
+              { session },
+            );
+          }
+          return;
+        }
 
-      if (task && !task.archived) {
-        await advanceExpiredTask(database, task, occurrence, now, session);
-      }
-      changedUserIds.add(occurrence.userId);
-    }), now);
+        const expired = await occurrences.updateOne(filter, {
+          $set: {
+            ...(!task?.archived || occurrence.status === 'missed'
+              ? {
+                status: 'missed',
+                missedAt: occurrence.status === 'missed'
+                  ? (occurrence.missedAt ?? now)
+                  : now,
+              }
+              : {}),
+            missedExpiresAt: expectedExpiry,
+            supersededAt: now,
+            activeSlot: randomUUID(),
+            snoozedUntil: null,
+          },
+        }, { session });
+        if (!expired.modifiedCount) return;
+
+        if (task && !task.archived) {
+          await advanceExpiredTask(database, task, occurrence, now, session);
+        }
+        changedUserIds.add(occurrence.userId);
+      });
+    }, now);
   }
   expiryRecheckCursor = batch.recheckCursor;
 }
@@ -651,6 +702,7 @@ export async function runSchedulerTick() {
   }, schedulerLeaseMs / 3);
   heartbeat.unref();
   const changedUserIds = new Set();
+  let succeeded = false;
   try {
     const invalidateChanged = async () => {
       const userIds = [...changedUserIds];
@@ -662,6 +714,7 @@ export async function runSchedulerTick() {
     await expireMissedOccurrences(changedUserIds, { isActive });
     await invalidateChanged();
     await createDueReminders(changedUserIds, { isActive });
+    succeeded = true;
     return true;
   } finally {
     clearInterval(heartbeat);
@@ -670,9 +723,31 @@ export async function runSchedulerTick() {
     changedUserIds.clear();
     await database.collection('schedulerLocks').updateOne(
       { _id: 'reminder-scheduler', owner },
-      { $set: { leaseUntil: new Date(0) }, $unset: { owner: '' } },
+      {
+        $set: { leaseUntil: new Date(0), ...(succeeded ? { lastTickAt: new Date() } : {}) },
+        $unset: { owner: '' },
+      },
     );
   }
+}
+
+export const schedulerStaleAfterMs = 2 * 60_000;
+let schedulerStartedAt;
+
+// The scheduler is healthy when some instance finished a tick recently. Not judged until this
+// process has had time to tick, and not at all where the scheduler is not running.
+export async function isSchedulerHealthy({
+  database = getDatabase(),
+  now = new Date(),
+  startedAt = schedulerStartedAt,
+} = {}) {
+  if (!startedAt || now.getTime() - startedAt.getTime() < schedulerStaleAfterMs) return true;
+  const lock = await database.collection('schedulerLocks').findOne(
+    { _id: 'reminder-scheduler' },
+    { projection: { lastTickAt: 1 } },
+  );
+  const last = lock?.lastTickAt;
+  return Boolean(last) && now.getTime() - last.getTime() <= schedulerStaleAfterMs;
 }
 
 async function safeTick(runTick = runSchedulerTick) {
@@ -714,6 +789,7 @@ export function startScheduler({
 } = {}) {
   if (timer) return;
   schedulerStopping = false;
+  schedulerStartedAt = new Date();
   void safeTick(runTick);
   void safeDeliveryTick(runDelivery);
   timer = setInterval(() => void safeTick(runTick), tickIntervalMs);
@@ -728,6 +804,7 @@ export async function stopScheduler() {
   if (deliveryTimer) clearInterval(deliveryTimer);
   timer = undefined;
   deliveryTimer = undefined;
+  schedulerStartedAt = undefined;
   try {
     await withTimeout(
       Promise.all([activeTick, activeDeliveryTick]),

@@ -77,3 +77,18 @@ test('local date helpers zero-pad and agree with each other', async () => {
   // Day overflow rolls into the next month rather than producing an invalid date.
   assert.equal(localDateString(localCalendarDate(2026, 0, 32)), '2026-02-01');
 });
+
+test('time labels name the zone only when the task zone differs from the viewer zone', async () => {
+  const { formatAgendaTime, formatCalendarTime, formatDue, localTimezone } = await import('../src/lib/format.js');
+  const local = localTimezone();
+  const other = local === 'Asia/Tokyo' ? 'UTC' : 'Asia/Tokyo';
+  const instant = '2026-06-01T12:00:00.000Z';
+  const sameZone = formatDue(instant, local);
+  const otherZone = formatDue(instant, other);
+  assert.equal(sameZone, new Intl.DateTimeFormat(undefined, { timeZone: local, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant)));
+  assert.match(otherZone, /(GMT|UTC|[A-Z]{2,5})/);
+  assert.notEqual(otherZone, new Intl.DateTimeFormat(undefined, { timeZone: other, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant)));
+  assert.ok(!formatAgendaTime(instant, local).includes('task time'));
+  assert.ok(formatAgendaTime(instant, other).includes('task time'));
+  assert.equal(formatCalendarTime(instant, other), formatCalendarTime(instant, local));
+});

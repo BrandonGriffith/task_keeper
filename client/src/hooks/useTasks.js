@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { friendlyErrorMessage } from '../api.js';
+import { keepIfSame } from '../lib/equality.js';
 
 // Active and archived task lists, task search, and the archived-view restore effect.
 export function useTasks({ api, activeUserId, setPageError, user, tab }) {
@@ -21,7 +22,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     const requestGeneration = ++taskGeneration.current;
     const result = await api('/tasks');
     if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
-      setTasks(result.tasks);
+      setTasks(keepIfSame(result.tasks));
       setTasksLoaded(true);
     }
   }, [api, activeUserId]);
@@ -54,7 +55,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     const requestGeneration = ++archivedGeneration.current;
     const result = await api('/tasks?archived=true');
     if (activeUserId.current === requestUserId && archivedGeneration.current === requestGeneration) {
-      setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
+      setArchivedTasks(keepIfSame(result.tasks.map((task) => ({ ...task, archived: true }))));
       setArchivedLoaded(true);
     }
   }
@@ -78,7 +79,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
 
   function applyTaskRefresh(taskData, request) {
     if (taskGeneration.current === request) {
-      setTasks(taskData.tasks);
+      setTasks(keepIfSame(taskData.tasks));
       setTasksLoaded(true);
     }
   }

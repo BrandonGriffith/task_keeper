@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  clearHistoryBatch,
   historyClearFilter,
   historyCursorFilter,
   historyDeletionPlan,
@@ -15,7 +16,9 @@ import {
   buildSupersedeOccurrenceUpdate,
   cancelOccurrenceNotificationDeliveries,
   cancelTaskNotificationDeliveries,
+  assertOneTimeNotInPast,
   completeOccurrence,
+  deleteArchivedTaskBatch,
   firstOccurrenceForTaskEdit,
   loadAgendaOccurrences,
   loadCalendarOccurrences,
@@ -900,6 +903,10 @@ test('snoozing a history-deleted occurrence restores its history and records the
   const update = buildSnoozeUpdate(snoozedAt);
 
   assert.equal(update[0].$set.historyDeletedAt, '$$REMOVE');
+  const [step, ahead, expiry] = update[0].$set.snoozedUntil.$min;
+  assert.equal(step.$add[1], 30 * 60_000, 'a plain snooze still adds 30 minutes');
+  assert.deepEqual(ahead, { $add: ['$$NOW', 24 * 60 * 60_000] });
+  assert.equal(expiry, '$missedExpiresAt');
   assert.deepEqual(update[0].$set.snoozeHistory, {
     $slice: [
       { $concatArrays: [{ $ifNull: ['$snoozeHistory', []] }, [snoozedAt]] },
@@ -1318,4 +1325,86 @@ test('history offsets above 10000 are rejected', () => {
     () => parseHistoryPagination({ offset: '10001' }),
     (error) => error.statusCode === 400 && error.message === 'History offset is too large',
   );
+});
+
+function batchDatabase(state) {
+  const taken = (ids) => state.rows.splice(0, state.rows.length, ...state.rows.filter((row) => !ids.includes(row._id)));
+  return {
+    collection: (name) => ({
+      find: (filter, options) => ({
+        toArray: async () => {
+          if (name === 'tasks') return [];
+          if (name === 'notifications') return [];
+          return state.rows.slice(0, options.limit);
+        },
+      }),
+      findOne: async () => state.task,
+      updateMany: async (filter) => { state.retained.push(...filter._id.$in); state.rows = state.rows.filter((row) => !filter._id.$in.includes(row._id)); },
+      deleteMany: async (filter) => { if (name === 'occurrences') { state.deleted.push(filter._id.$in.length); taken(filter._id.$in); } },
+      deleteOne: async () => { state.taskDeleted = true; },
+    }),
+  };
+}
+
+test('clearing history handles at most one batch of rows per transaction', async () => {
+  const state = {
+    rows: Array.from({ length: 5 }, (_, i) => ({ _id: `o${i}`, status: 'completed' })),
+    deleted: [], retained: [],
+  };
+  const database = batchDatabase(state);
+  const counts = [];
+  let handled;
+  do {
+    handled = await clearHistoryBatch(database, 'u1', {}, 2);
+    counts.push(handled);
+  } while (handled === 2);
+  assert.deepEqual(counts, [2, 2, 1]);
+  assert.deepEqual(state.deleted, [2, 2, 1]);
+  assert.equal(state.rows.length, 0);
+});
+
+test('permanent delete removes occurrences in batches and the task last', async () => {
+  const state = {
+    rows: Array.from({ length: 3 }, (_, i) => ({ _id: `o${i}` })),
+    deleted: [], retained: [], task: { _id: 't1', userId: 'u1', archived: true },
+  };
+  const database = batchDatabase(state);
+  const results = [];
+  for (let i = 0; i < 3; i += 1) results.push(await deleteArchivedTaskBatch(database, 'u1', 't1', {}, 2));
+  assert.deepEqual(results, [false, false, true]);
+  assert.deepEqual(state.deleted, [2, 1]);
+  assert.equal(state.taskDeleted, true);
+  state.task = { _id: 't1', userId: 'u1', archived: false };
+  await assert.rejects(deleteArchivedTaskBatch(database, 'u1', 't1', {}, 2), /Archive this task/);
+});
+
+test('one-time tasks cannot be scheduled in the past beyond a one-minute grace', () => {
+  const once = (dueTime) => ({
+    frequency: 'once', dueDate: '2026-11-29', dueTime, timezone: 'UTC',
+  });
+  const now = new Date('2026-11-29T12:00:30.000Z');
+  assert.doesNotThrow(() => assertOneTimeNotInPast(once('12:00'), now));
+  assert.doesNotThrow(() => assertOneTimeNotInPast(once('18:00'), now));
+  assert.throws(
+    () => assertOneTimeNotInPast(once('11:58'), now),
+    (error) => error.statusCode === 400 && error.message === 'Choose a time in the future.',
+  );
+  assert.doesNotThrow(() => assertOneTimeNotInPast({ ...once('11:00'), frequency: 'daily' }, now));
+});
+
+test('creating a one-time task in the past is rejected before anything is written', async () => {
+  const database = {
+    collection: () => ({
+      updateOne: async () => {},
+      countDocuments: async () => 0,
+      insertOne: async () => assert.fail('must not insert'),
+    }),
+  };
+  await assert.rejects(saveTask('user', null, {
+    title: 'Late', description: '', frequency: 'once', dueDate: '2026-11-29', dueTime: '09:00', timezone: 'UTC',
+  }, {
+    database,
+    transaction: (callback) => callback({}),
+    clock: () => new Date('2026-11-29T12:00:00.000Z'),
+  }), (error) => error.statusCode === 400 && /future/.test(error.message));
 });

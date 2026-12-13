@@ -2,10 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { insertReminder } from '../src/scheduler.js';
 
-function mockDatabase(events) {
+function mockDatabase(events, { existingNotification = null } = {}) {
   return {
     collection: (name) => ({
-      findOneAndUpdate: async () => (name === 'occurrences' ? { _id: 'o1' } : { notificationSequence: 7 }),
+      findOneAndUpdate: async (filter, update) => {
+        if (name === 'occurrences') return { _id: 'o1' };
+        if (name === 'notifications') {
+          events.push('refresh notification');
+          assert.equal(filter.userId, 'u1');
+          assert.equal(filter.sourceOccurrenceId, 'o1');
+          assert.equal(update.$set.title, 'Task still missed');
+          assert.equal(update.$set.readAt, null);
+          assert.equal(update.$set.sequence, 7);
+          return existingNotification;
+        }
+        return { notificationSequence: 7 };
+      },
+      deleteMany: async (filter) => {
+        events.push('clear finished deliveries');
+        assert.equal(filter.userId, 'u1');
+        assert.equal(filter.notificationId, 'old-notification');
+      },
       find: () => ({ toArray: async () => [{ _id: 'old-notification' }] }),
       insertOne: async () => events.push('insert notification'),
       updateOne: async () => events.push(`create delivery`),
@@ -27,11 +44,21 @@ const task = { _id: 't1', title: 'Water plants', frequency: 'daily', timezone: '
 const user = { _id: 'u1', notificationPreferences: { emailEnabled: true, systemEnabled: true } };
 const now = new Date('2026-01-01T09:30:00Z');
 
-test('a repeat reminder cancels earlier unsent deliveries before queuing its own', async () => {
+test('a repeat reminder refreshes the existing notification instead of inserting another', async () => {
+  const events = [];
+  const database = mockDatabase(events, { existingNotification: { _id: 'old-notification' } });
+  const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database });
+  assert.equal(ok, true);
+  assert.deepEqual(events, [
+    'cancel', 'refresh notification', 'clear finished deliveries', 'create delivery', 'create delivery',
+  ]);
+});
+
+test('a repeat reminder inserts a notification when none exists yet', async () => {
   const events = [];
   const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database: mockDatabase(events) });
   assert.equal(ok, true);
-  assert.deepEqual(events, ['cancel', 'insert notification', 'create delivery', 'create delivery']);
+  assert.deepEqual(events, ['cancel', 'refresh notification', 'insert notification', 'create delivery', 'create delivery']);
 });
 
 test('the first reminder does not cancel anything', async () => {

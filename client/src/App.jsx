@@ -1,3 +1,4 @@
+import { captureFocusTarget, restoreFocus } from './lib/focus.js';
 import {
   useCallback,
   useEffect,
@@ -80,6 +81,7 @@ export default function App() {
     authChecked,
     pageError,
     setPageError,
+    startupRetryable,
     activeUserId,
     sessionGeneration,
     refreshGeneration,
@@ -207,7 +209,7 @@ export default function App() {
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
-    refreshHistory,
+    pollHistory,
     beginHistoryRefresh,
     applyHistoryRefresh,
     resetForActivation: resetHistoryForActivation,
@@ -263,22 +265,37 @@ export default function App() {
     tab,
     agendaSection,
     refreshTasks,
-    refreshHistory,
+    pollHistory,
     refreshAgenda,
     refreshCalendar,
     refreshSavedData,
   });
 
+  // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).
+  const loadErrorMessage = useRef('');
+  const showLoadError = useCallback((message) => {
+    loadErrorMessage.current = message;
+    setPageError(message);
+  }, [setPageError]);
+  const clearLoadError = useCallback(() => {
+    const message = loadErrorMessage.current;
+    if (!message) return;
+    loadErrorMessage.current = '';
+    setPageError((current) => (current === message ? '' : current));
+  }, [setPageError]);
+
   useEffect(() => {
     if (!user) return;
     const requestUserId = user.id;
     setDataError(false);
-    refreshData().catch((error) => {
+    refreshData().then(() => {
+      if (activeUserId.current === requestUserId) clearLoadError();
+    }, (error) => {
       if (activeUserId.current !== requestUserId) return;
       setDataError(true);
-      setPageError(friendlyErrorMessage(error));
+      showLoadError(friendlyErrorMessage(error));
     });
-  }, [user, refreshData, activeUserId, setPageError, dataRetry]);
+  }, [user, refreshData, activeUserId, dataRetry, showLoadError, clearLoadError]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return undefined;
@@ -289,15 +306,28 @@ export default function App() {
     setError(false);
     if (isCalendar) setCalendarRefreshing(true);
     const request = isCalendar ? refreshCalendar() : refreshAgenda();
-    request.catch((error) => {
+    request.then(() => {
+      if (activeUserId.current === requestUserId) clearLoadError();
+    }, (error) => {
       if (activeUserId.current !== requestUserId) return;
       setError(true);
-      setPageError(friendlyErrorMessage(error));
+      showLoadError(friendlyErrorMessage(error));
     }).finally(() => {
       if (isCalendar && !cancelled) setCalendarRefreshing(false);
     });
     return () => { cancelled = true; };
-  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, setPageError]);
+  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, showLoadError, clearLoadError]);
+
+  const pageAlertRef = useRef(null);
+  // The alert sits at the top of the page. When the user has scrolled past it, repeat the
+  // friendly message in the toast so a failed action is never silent.
+  useEffect(() => {
+    if (!user || !pageError) return;
+    const rect = pageAlertRef.current?.getBoundingClientRect();
+    if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) notify(pageError);
+    // notify is recreated every render; the alert text is the only trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, pageError]);
 
   useEffect(() => {
     if (!user) return;
@@ -344,7 +374,7 @@ export default function App() {
 
   // Runs a task action for the signed-in user: call the API, refresh, then
   // confirm. Errors are shown only if the same user is still signed in.
-  async function runTaskAction(key, request, successMessage, onSuccess = () => {}) {
+  async function runTaskAction(key, request, successMessage, onSuccess = () => {}, focusTarget = null) {
     if (pendingActionKeys.current.has(key)) return;
     pendingActionKeys.current.add(key);
     setPendingActions(new Set(pendingActionKeys.current));
@@ -354,6 +384,7 @@ export default function App() {
       onSuccess();
       await refreshSavedData();
       notify(successMessage);
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
@@ -384,25 +415,31 @@ export default function App() {
 
   function archiveTask(id) {
     if (pendingActionKeys.current.has(id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     if (!window.confirm('Archive this task? Its history will be kept.')) return undefined;
     return runTaskAction(
       id,
       () => api(`/tasks/${id}`, { method: 'DELETE' }),
       'Task archived. Its history is still available.',
+      undefined,
+      focusTarget,
     );
   }
 
   function restoreTask(id) {
+    const focusTarget = captureFocusTarget(document.activeElement);
     return runTaskAction(
       id,
       () => api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' }),
       'Task restored.',
       () => removeArchivedTask(id),
+      focusTarget,
     );
   }
 
   function deleteArchivedTask(task) {
     if (pendingActionKeys.current.has(task.id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
       return undefined;
     }
@@ -411,6 +448,7 @@ export default function App() {
       () => api(`/tasks/${task.id}/permanent`, { method: 'DELETE' }),
       'Archived task and its history deleted.',
       () => removeArchivedTask(task.id),
+      focusTarget,
     );
   }
 
@@ -436,6 +474,7 @@ export default function App() {
         darkMode={darkMode}
         onThemeChange={setDarkMode}
         startupError={pageError}
+        canRetryStartup={startupRetryable}
         onClearStartupError={() => setPageError('')}
         onRetryStartup={retryStartup}
       />
@@ -598,7 +637,7 @@ export default function App() {
         )}
 
         {pageError && (
-          <div className="page-alert" role="alert">
+          <div className="page-alert" role="alert" ref={pageAlertRef}>
             <span>{pageError}</span>
             <button onClick={() => setPageError('')} aria-label="Dismiss">×</button>
           </div>
@@ -712,7 +751,7 @@ export default function App() {
               <>
                 <div className="history-list">
                   {history.map((item) => (
-                    <article key={item.id} className="history-item">
+                    <article key={item.id} className="history-item" data-focus-item={item.id}>
                       <span className={`history-icon ${item.missed_at ? 'history-missed' : 'history-complete'}`}>
                         {item.missed_at ? '!' : '✓'}
                       </span>
@@ -765,8 +804,8 @@ export default function App() {
                 <h1>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
                 <p className="muted">
                   {agendaSection === 'calendar'
-                    ? 'Browse scheduled tasks by month; task times follow their saved timezones.'
-                    : 'The next seven days, with times shown in each task’s timezone.'}
+                    ? 'Browse scheduled tasks by month; times are shown in your time zone.'
+                    : 'The next seven days, with times shown in your time zone.'}
                 </p>
               </div>
             </div>
@@ -824,7 +863,7 @@ export default function App() {
                 }}
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
-                busy={calendarRefreshing}
+                busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
               />
             ) : (
@@ -871,6 +910,7 @@ export default function App() {
                   {notifications.map((notification) => (
                     <article
                       key={notification.id}
+                      data-focus-item={notification.id}
                       className={`notification-item ${notification.read_at ? '' : 'notification-unread'}`}
                     >
                       <button
