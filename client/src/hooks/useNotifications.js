@@ -321,8 +321,7 @@ export function useNotifications({
       await api('/notifications', { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
       notificationPageCount.current = 1;
-      await refreshSavedData();
-      notify('Notifications cleared.');
+      if (await refreshSavedData()) notify('Notifications cleared.');
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {

@@ -97,8 +97,7 @@ export function useHistory({
     try {
       await api(`/tasks/history/${item.id}`, { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
-      notify('History entry deleted.');
+      if (await refreshSavedData()) notify('History entry deleted.');
       restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
@@ -119,8 +118,7 @@ export function useHistory({
       await api('/tasks/history', { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
       historyPageCount.current = 1;
-      await refreshSavedData();
-      notify('History cleared.');
+      if (await refreshSavedData()) notify('History cleared.');
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {

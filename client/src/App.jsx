@@ -283,6 +283,19 @@ export default function App() {
     setPageError((current) => (current === message ? '' : current));
   }, [setPageError]);
 
+  // Same idea for a failed task action: it is cleared when the next action starts.
+  const actionErrorMessage = useRef('');
+  const showActionError = useCallback((message) => {
+    actionErrorMessage.current = message;
+    setPageError(message);
+  }, [setPageError]);
+  const clearActionError = useCallback(() => {
+    const message = actionErrorMessage.current;
+    if (!message) return;
+    actionErrorMessage.current = '';
+    setPageError((current) => (current === message ? '' : current));
+  }, [setPageError]);
+
   useEffect(() => {
     if (!user) return;
     const requestUserId = user.id;
@@ -344,12 +357,17 @@ export default function App() {
     setModalTask(null);
   }
 
+  // Reloads data after a successful change. Resolves true when everything reloaded; on
+  // failure it shows the "saved, but not loaded" warning and resolves false so callers
+  // skip their success toast instead of contradicting it.
   async function refreshSavedData() {
     const requestUserId = activeUserId.current;
+    let refreshed = true;
     const reportRefreshFailure = (error) => {
+      refreshed = false;
       if (activeUserId.current === requestUserId) {
         console.error('Could not refresh data after a successful change.', error);
-        setPageError('Your change was saved, but the latest data could not be loaded. Please refresh.');
+        showActionError('Your change was saved, but the latest data could not be loaded. Please refresh.');
       }
     };
     await refreshAfterMutation(refreshData, reportRefreshFailure);
@@ -359,16 +377,17 @@ export default function App() {
     } else if (tab === 'tasks' && showArchived) {
       await refreshAfterMutation(refreshArchivedTasks, reportRefreshFailure);
     }
+    return refreshed;
   }
 
   async function saveTask(payload) {
+    clearActionError();
     const path = modalTask?.id ? `/tasks/${modalTask.id}` : '/tasks';
     await api(path, {
       method: modalTask?.id ? 'PATCH' : 'POST',
       body: JSON.stringify(payload),
     });
-    await refreshSavedData();
-    notify(modalTask?.id ? 'Task updated.' : 'Task added.');
+    if (await refreshSavedData()) notify(modalTask?.id ? 'Task updated.' : 'Task added.');
   }
 
   // Runs a task action for the signed-in user: call the API, refresh, then
@@ -378,14 +397,14 @@ export default function App() {
     pendingActionKeys.current.add(key);
     setPendingActions(new Set(pendingActionKeys.current));
     const requestUserId = activeUserId.current;
+    clearActionError();
     try {
       await request();
       onSuccess();
-      await refreshSavedData();
-      notify(successMessage);
+      if (await refreshSavedData()) notify(successMessage);
       restoreFocus(focusTarget);
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
     } finally {
       pendingActionKeys.current.delete(key);
       setPendingActions(new Set(pendingActionKeys.current));
