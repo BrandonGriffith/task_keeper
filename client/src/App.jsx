@@ -382,19 +382,15 @@ export default function App() {
   }
 
   function navigateToPage(page) {
-    if (page === 'calendar') {
-      setCalendarSelectedDate(null);
+    setCalendarSelectedDate(null);
+    if (page === 'calendar' || page === 'agenda') {
       setTab('agenda');
-      setAgendaSection('calendar');
-    } else if (page === 'agenda') {
-      setCalendarSelectedDate(null);
-      setTab('agenda');
-      setAgendaSection('agenda');
+      setAgendaSection(page);
     } else if (page === 'tasks' || page === 'history' || page === 'notifications') {
-      setCalendarSelectedDate(null);
       setTab(page);
     }
   }
+
 
   if (!authChecked) {
     return <main className="loading-screen"><BrandMark /><p>Getting things ready…</p></main>;
