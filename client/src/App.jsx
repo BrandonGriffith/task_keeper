@@ -340,10 +340,11 @@ export default function App() {
     setError(false);
     if (isCalendar) setCalendarRefreshing(true);
     const request = isCalendar ? refreshCalendar() : refreshAgenda();
+    // A superseded load (view switched or retried) must not report its outcome.
     request.then(() => {
-      if (activeUserId.current === requestUserId) clearLoadError();
+      if (!cancelled && activeUserId.current === requestUserId) clearLoadError();
     }, (error) => {
-      if (activeUserId.current !== requestUserId) return;
+      if (cancelled || activeUserId.current !== requestUserId) return;
       setError(true);
       showLoadError(friendlyErrorMessage(error));
     }).finally(() => {
