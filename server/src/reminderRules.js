@@ -1,3 +1,4 @@
+import { emailConfigured, pushConfigured } from './config.js';
 import { missedOccurrenceExpiresAt } from './recurrence.js';
 
 // Small rules shared by the scheduler (which creates reminders) and the
@@ -29,4 +30,17 @@ export function notificationPreferences(user) {
     systemEnabled: preferences.systemEnabled ?? true,
     emailEnabled: preferences.emailEnabled ?? true,
   };
+}
+
+// Delivery channels a reminder should create rows for. Channels whose transport is not
+// configured are skipped so they cannot pile up forever, and 10-minute repeats skip email.
+export function reminderDeliveryChannels(preferences, {
+  repeated = false,
+  emailAvailable = emailConfigured(),
+  pushAvailable = pushConfigured(),
+} = {}) {
+  const channels = [];
+  if (preferences.systemEnabled && pushAvailable) channels.push('system');
+  if (preferences.emailEnabled && emailAvailable && !repeated) channels.push('email');
+  return channels;
 }

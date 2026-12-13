@@ -15,6 +15,7 @@ import { invalidateUserReadCache } from './redis.js';
 import {
   missedOccurrenceReminderEligible,
   notificationPreferences,
+  reminderDeliveryChannels,
   taskSchedule,
 } from './reminderRules.js';
 
@@ -282,7 +283,14 @@ export async function insertReminder(
   task,
   user,
   session,
-  { repeated = false, refresh = true, now = new Date(), database = getDatabase() } = {},
+  {
+    repeated = false,
+    refresh = true,
+    now = new Date(),
+    database = getDatabase(),
+    emailAvailable,
+    pushAvailable,
+  } = {},
 ) {
   const expiresAt = missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt);
   if (expiresAt <= now) return false;
@@ -352,11 +360,9 @@ export async function insertReminder(
       session ? { session } : {},
     );
   }
-  const channels = [];
-  if (preferences.systemEnabled) channels.push('system');
   // 10-minute repeats only re-send the push/system alert; email goes out on the first reminder
   // and on snooze expiry, so repeats cannot exhaust EMAIL_DAILY_LIMIT.
-  if (preferences.emailEnabled && !repeated) channels.push('email');
+  const channels = reminderDeliveryChannels(preferences, { repeated, emailAvailable, pushAvailable });
   for (const channel of channels) {
     await database.collection('notificationDeliveries').updateOne(
       { notificationId: notification._id, channel },

@@ -14,8 +14,9 @@ export function databaseForUri(mongoClient, uri, explicitName) {
 const day = 24 * 60 * 60;
 
 // Extra indexes for lookups by source occurrence / notification, plus retention (TTL) rules.
-// Delivery TTLs only match terminal states (equality filters keep them valid on every MongoDB
-// version), so deliveries that are pending, waiting, sending or still retrying are never expired.
+// Delivery TTLs use equality partial filters (valid on every MongoDB version; $in is not). They
+// match terminal states plus pending/waiting deliveries untouched for 30 days; sending and
+// still-retrying (failed, attempts left) deliveries are never expired.
 export const retentionIndexes = [
   { collection: 'notifications', key: { userId: 1, sourceOccurrenceId: 1 }, options: { name: 'userId_sourceOccurrenceId' } },
   { collection: 'notificationDeliveries', key: { userId: 1, notificationId: 1 }, options: { name: 'userId_notificationId' } },
@@ -28,6 +29,10 @@ export const retentionIndexes = [
     ['sent', { status: 'sent' }],
     ['cancelled', { status: 'cancelled' }],
     ['failed_exhausted', { status: 'failed', attempts: { $gte: maxDeliveryAttempts } }],
+    // Deliveries nothing has picked up for 30 days (a channel that was never configured, or a
+    // backlog from before channels were checked) are dropped; live ones are touched far sooner.
+    ['pending', { status: 'pending' }],
+    ['waiting_for_configuration', { status: 'waiting_for_configuration' }],
   ].map(([name, partialFilterExpression]) => ({
     collection: 'notificationDeliveries',
     key: { updatedAt: 1 },

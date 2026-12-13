@@ -44,11 +44,11 @@ test('retention indexes expire only finished data and never in-progress deliveri
   assert.equal(notificationTtl.options.expireAfterSeconds, 90 * day);
 
   const deliveryTtl = ttl.filter(({ collection }) => collection === 'notificationDeliveries');
-  assert.equal(deliveryTtl.length, 3);
+  assert.equal(deliveryTtl.length, 5);
   for (const { key, options } of deliveryTtl) {
     assert.deepEqual(key, { updatedAt: 1 });
     assert.equal(options.expireAfterSeconds, 30 * day);
-    assert.ok(['sent', 'cancelled', 'failed'].includes(options.partialFilterExpression.status));
+    assert.ok(['sent', 'cancelled', 'failed', 'pending', 'waiting_for_configuration'].includes(options.partialFilterExpression.status));
   }
   const failed = deliveryTtl.find(({ options }) => options.partialFilterExpression.status === 'failed');
   assert.deepEqual(failed.options.partialFilterExpression.attempts, { $gte: 5 });
