@@ -35,6 +35,31 @@ export const retentionIndexes = [
   })),
 ];
 
+export const reminderUniqueIndex = {
+  key: { userId: 1, sourceOccurrenceId: 1 },
+  options: {
+    name: 'userId_sourceOccurrenceId_reminder_unique',
+    unique: true,
+    partialFilterExpression: { kind: 'reminder' },
+  },
+};
+
+// Older versions inserted a new reminder on every snooze expiry, so existing data can hold
+// several reminders per occurrence. Building the unique index would then fail and block startup.
+// Instead of deleting user data at boot, try to build it and, on a duplicate-key failure, log a
+// warning and carry on: the scheduler refreshes (never inserts) once a reminder exists, so no new
+// duplicates appear, and the index is built on a later start after the old rows expire (90 days).
+export async function ensureReminderUniqueIndex(collection, logger = console) {
+  try {
+    await collection.createIndex(reminderUniqueIndex.key, reminderUniqueIndex.options);
+    return true;
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    logger.warn('Skipped the unique reminder index because duplicate reminder notifications already exist; it will be created once they expire.');
+    return false;
+  }
+}
+
 export function isLegacyActiveOccurrenceIndex(index) {
   return index.unique
     && index.key.taskId === 1
@@ -113,6 +138,7 @@ export async function connectToDatabase() {
             partialFilterExpression: { occurrenceId: { $type: 'string' } },
           },
         ),
+        ensureReminderUniqueIndex(connectingDatabase.collection('notifications')),
         connectingDatabase.collection('pushSubscriptions').createIndex({ endpoint: 1 }, { unique: true }),
         connectingDatabase.collection('pushSubscriptions').createIndex({ userId: 1 }),
         connectingDatabase.collection('notificationDeliveries').createIndex(

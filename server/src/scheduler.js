@@ -282,7 +282,7 @@ export async function insertReminder(
   task,
   user,
   session,
-  { repeated = false, now = new Date(), database = getDatabase() } = {},
+  { repeated = false, refresh = true, now = new Date(), database = getDatabase() } = {},
 ) {
   const expiresAt = missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt);
   if (expiresAt <= now) return false;
@@ -306,27 +306,35 @@ export async function insertReminder(
     { returnDocument: 'after', ...(session ? { session } : {}) },
   );
   if (!updated) return false;
-  // A newer repeat reminder replaces older ones that have not been sent yet.
-  if (repeated) {
+  // A newer reminder replaces older ones that have not been sent yet.
+  if (refresh) {
     await cancelOccurrenceNotificationDeliveries(database, occurrence.userId, [occurrence._id], session);
   }
   notification.sequence = await reserveNotificationSequence(database, occurrence.userId, session);
-  // One reminder notification per occurrence: a repeat refreshes it (new text, unread, moved to
-  // the top) instead of flooding the list with another "Task still missed" row.
-  let existing = null;
-  if (repeated) {
-    existing = await database.collection('notifications').findOneAndUpdate(
-      { userId: occurrence.userId, sourceOccurrenceId: occurrence._id, kind: 'reminder' },
-      {
-        $set: {
-          title: notification.title,
-          body: notification.body,
-          readAt: notification.readAt,
-          createdAt: notification.createdAt,
-          sequence: notification.sequence,
-        },
+  // One reminder notification per occurrence: a snooze expiry or repeat refreshes it (new text,
+  // unread, moved to the top) instead of flooding the list with another row. Only the very first
+  // reminder inserts.
+  const refreshExisting = () => database.collection('notifications').findOneAndUpdate(
+    { userId: occurrence.userId, sourceOccurrenceId: occurrence._id, kind: 'reminder' },
+    {
+      $set: {
+        title: notification.title,
+        body: notification.body,
+        readAt: notification.readAt,
+        createdAt: notification.createdAt,
+        sequence: notification.sequence,
       },
-      { returnDocument: 'after', sort: { createdAt: -1 }, ...(session ? { session } : {}) },
+    },
+    { returnDocument: 'after', sort: { createdAt: -1 }, ...(session ? { session } : {}) },
+  );
+  const existing = refresh ? await refreshExisting() : null;
+  // A concurrent first insert for the same occurrence conflicts on the unique index (a transient
+  // write conflict or duplicate key). The transaction aborts and the scheduler retries, and the
+  // retry finds the row and refreshes it.
+  if (!existing) {
+    await database.collection('notifications').insertOne(
+      notification,
+      session ? { session } : {},
     );
   }
   if (existing) {
@@ -341,11 +349,6 @@ export async function insertReminder(
           { status: 'failed', attempts: { $gte: maxDeliveryAttempts } },
         ],
       },
-      session ? { session } : {},
-    );
-  } else {
-    await database.collection('notifications').insertOne(
-      notification,
       session ? { session } : {},
     );
   }
@@ -422,7 +425,7 @@ async function createDueReminders(changedUserIds, { isActive = alwaysActive } = 
         { _id: occurrence.userId },
         { session },
       );
-      return insertReminder(updated, task, user, session, { now });
+      return insertReminder(updated, task, user, session, { now, refresh: false });
     }));
     if (changed) changedUserIds.add(occurrence.userId);
   }

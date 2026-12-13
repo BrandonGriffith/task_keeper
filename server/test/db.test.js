@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MongoClient } from 'mongodb';
-import { assertTransactionCapable, databaseForUri, transactionOptions, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
+import { ensureReminderUniqueIndex, assertTransactionCapable, databaseForUri, transactionOptions, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
 
 test('database selection supports replica-set URIs and preserves the documented default', () => {
   for (const [uri, explicitName, expected] of [
@@ -67,4 +67,15 @@ test('startup check accepts replica sets and mongos but rejects standalone serve
 test('transactions use majority durability', () => {
   assert.equal(transactionOptions.writeConcern.w, 'majority');
   assert.equal(transactionOptions.readConcern.level, 'snapshot');
+});
+
+test('the unique reminder index tolerates existing duplicates without crashing startup', async () => {
+  const warnings = [];
+  const logger = { warn: (message) => warnings.push(message) };
+  const duplicates = { createIndex: async () => { throw Object.assign(new Error('dup'), { code: 11000 }); } };
+  assert.equal(await ensureReminderUniqueIndex(duplicates, logger), false);
+  assert.equal(warnings.length, 1);
+  assert.equal(await ensureReminderUniqueIndex({ createIndex: async () => 'ok' }, logger), true);
+  const broken = { createIndex: async () => { throw Object.assign(new Error('boom'), { code: 1 }); } };
+  await assert.rejects(ensureReminderUniqueIndex(broken, logger), /boom/);
 });

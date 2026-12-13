@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { insertReminder } from '../src/scheduler.js';
 
-function mockDatabase(events, { existingNotification = null } = {}) {
+function mockDatabase(events, { existingNotification = null, title = 'Task still missed' } = {}) {
   return {
     collection: (name) => ({
       findOneAndUpdate: async (filter, update) => {
@@ -11,7 +11,7 @@ function mockDatabase(events, { existingNotification = null } = {}) {
           events.push('refresh notification');
           assert.equal(filter.userId, 'u1');
           assert.equal(filter.sourceOccurrenceId, 'o1');
-          assert.equal(update.$set.title, 'Task still missed');
+          assert.equal(update.$set.title, title);
           assert.equal(update.$set.readAt, null);
           assert.equal(update.$set.sequence, 7);
           return existingNotification;
@@ -61,8 +61,18 @@ test('a repeat reminder inserts a notification when none exists yet', async () =
   assert.deepEqual(events, ['cancel', 'refresh notification', 'insert notification', 'create delivery', 'create delivery']);
 });
 
-test('the first reminder does not cancel anything', async () => {
+test('the first reminder does not cancel or look up anything', async () => {
   const events = [];
-  await insertReminder(occurrence, task, user, {}, { now, database: mockDatabase(events) });
+  await insertReminder(occurrence, task, user, {}, { now, refresh: false, database: mockDatabase(events) });
   assert.ok(!events.includes('cancel'));
+  assert.ok(!events.includes('refresh notification'));
+  assert.ok(events.includes('insert notification'));
+});
+
+test('a snooze-expiry reminder refreshes the existing notification with the due wording', async () => {
+  const events = [];
+  const database = mockDatabase(events, { existingNotification: { _id: 'old-notification' }, title: 'Task due' });
+  await insertReminder(occurrence, task, user, {}, { now, database });
+  assert.ok(!events.includes('insert notification'));
+  assert.deepEqual(events.slice(0, 3), ['cancel', 'refresh notification', 'clear finished deliveries']);
 });
