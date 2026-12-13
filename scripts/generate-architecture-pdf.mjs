@@ -340,6 +340,7 @@ function makeDataPage() {
     ['occurrences', 'Scheduled instance with title/timezone snapshots, status, snooze, and reminder timestamps.'],
     ['notifications', 'Durable in-app reminders and schedule-adjustment notices with read state.'],
     ['notificationDeliveries', 'Per-channel email/push outbox state, retry timing, attempts, and push progress.'],
+    ['emailSendLog', 'Undeletable log of email sends that enforces the daily email limit; expires after 25 hours.'],
     ['pushSubscriptions', 'Browser subscription endpoint and account owner.'],
     ['schedulerLocks', 'Lease that coordinates scheduler ticks across API instances and records the last tick for /api/health.'],
   ], { fontSize: 8.1, leading: 10, rowPadding: 6 });
