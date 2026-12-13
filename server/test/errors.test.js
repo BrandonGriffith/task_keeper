@@ -73,3 +73,18 @@ test('unexpected server errors do not expose internal messages', () => {
     console.error = originalConsoleError;
   }
 });
+
+test('validationMessage names each user-fixable field and falls back safely', async () => {
+  const { validationMessage } = await import('../src/errors.js');
+  const labels = {
+    email: 'email address', password: 'password', title: 'title', description: 'description',
+    dueTime: 'due time', dueDate: 'due date', timezone: 'time zone', weeklyDay: 'weekday',
+    monthlyDay: 'day of the month', yearlyMonth: 'month', yearlyDay: 'day of the month',
+  };
+  for (const [field, label] of Object.entries(labels)) {
+    assert.equal(validationMessage({ issues: [{ path: [field] }] }), `Check the ${label} and try again`);
+  }
+  for (const error of [{}, { issues: [] }, { issues: [{ path: [] }] }, { issues: [{ path: ['constructor'] }] }, { issues: [{ path: [0] }] }]) {
+    assert.equal(validationMessage(error), 'Request validation failed');
+  }
+});
