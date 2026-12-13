@@ -19,3 +19,18 @@ test('other frequency labels are unchanged', () => {
   assert.equal(frequencyLabel({ frequency: 'weekly', weekly_day: 1 }), 'Weekly · Monday');
   assert.equal(frequencyLabel({ frequency: 'monthly', monthly_day: 31 }), 'Monthly · day 31');
 });
+
+test('calendarDaysForMonth pads to whole weeks starting on Sunday', async () => {
+  const { calendarDaysForMonth, localDateString } = await import('../src/lib/format.js');
+  // February 2026 starts on a Sunday and has 28 days: exactly four weeks.
+  const feb = calendarDaysForMonth(new Date(2026, 1, 1));
+  assert.equal(feb.length, 28);
+  assert.equal(localDateString(feb[0]), '2026-02-01');
+  // March 2026 starts on a Sunday with 31 days: five weeks.
+  assert.equal(calendarDaysForMonth(new Date(2026, 2, 1)).length, 35);
+  // August 2026 starts on a Saturday, so the grid begins in July and spans six weeks.
+  const aug = calendarDaysForMonth(new Date(2026, 7, 1));
+  assert.equal(aug.length, 42);
+  assert.equal(localDateString(aug[0]), '2026-07-26');
+  assert.equal(aug.length % 7, 0);
+});
