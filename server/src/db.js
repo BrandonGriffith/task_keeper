@@ -22,6 +22,11 @@ export const retentionIndexes = [
   { collection: 'notifications', key: { userId: 1, sourceOccurrenceId: 1 }, options: { name: 'userId_sourceOccurrenceId' } },
   { collection: 'notificationDeliveries', key: { userId: 1, notificationId: 1 }, options: { name: 'userId_notificationId' } },
   {
+    collection: 'notificationDeliveries',
+    key: { resendRequested: 1 },
+    options: { name: 'resendRequested_partial', partialFilterExpression: { resendRequested: true } },
+  },
+  {
     collection: 'notifications',
     key: { createdAt: 1 },
     options: { name: 'createdAt_ttl_90d', expireAfterSeconds: 90 * day },

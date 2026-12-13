@@ -374,7 +374,7 @@ export async function insertReminder(
     );
   }
   for (const channel of channels) {
-    await database.collection('notificationDeliveries').updateOne(
+    const upserted = await database.collection('notificationDeliveries').updateOne(
       { notificationId: notification._id, channel },
       {
         $setOnInsert: {
@@ -391,6 +391,15 @@ export async function insertReminder(
       },
       { upsert: true, ...(session ? { session } : {}) },
     );
+    // The only row left after the cleanup above is one being sent right now. It cannot be
+    // replaced mid-send, so ask the outbox to queue it again once that send finishes.
+    if (upserted?.matchedCount) {
+      await database.collection('notificationDeliveries').updateOne(
+        { notificationId: notification._id, channel, userId: occurrence.userId, status: 'sending' },
+        { $set: { resendRequested: true } },
+        session ? { session } : {},
+      );
+    }
   }
   return true;
 }

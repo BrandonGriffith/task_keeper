@@ -350,6 +350,21 @@ export async function processDeliveryOutbox({
       $unset: { claimId: '', sendStartedAt: '', priorSendStartedAt: '' },
     },
   );
+  // A reminder refreshed while its delivery was mid-send asked for another send; once that send
+  // has finished (or stopped), queue the row again as a fresh delivery.
+  await collection.updateMany(
+    { resendRequested: true, status: { $ne: 'sending' } },
+    {
+      $set: { status: 'pending', attempts: 0, lastError: null, retryAfter: now, updatedAt: now },
+      $unset: {
+        resendRequested: '',
+        claimId: '',
+        sendStartedAt: '',
+        priorSendStartedAt: '',
+        deliveredSubscriptionIds: '',
+      },
+    },
+  );
   const deliveries = await collection.find({
     $or: [
       {

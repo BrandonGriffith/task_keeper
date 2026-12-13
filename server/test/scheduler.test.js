@@ -1014,6 +1014,24 @@ test('stale deliveries at the attempt limit fail without another send', async ()
   assert.deepEqual(updates[0][1].$unset, { claimId: '', sendStartedAt: '', priorSendStartedAt: '' });
 });
 
+test('a delivery refreshed mid-send is queued again once that send has finished', async () => {
+  const now = new Date('2026-11-12T05:00:00.000Z');
+  const updates = [];
+  const collection = {
+    updateMany: async (...args) => updates.push(args),
+    find: () => ({ sort() { return this; }, limit() { return this; }, toArray: async () => [] }),
+  };
+  await processDeliveryOutbox({ database: { collection: () => collection }, now });
+  const resend = updates.find(([filter]) => filter.resendRequested === true);
+  assert.deepEqual(resend[0], { resendRequested: true, status: { $ne: 'sending' } });
+  assert.equal(resend[1].$set.status, 'pending');
+  assert.equal(resend[1].$set.attempts, 0);
+  assert.equal(resend[1].$set.retryAfter, now);
+  for (const field of ['resendRequested', 'claimId', 'sendStartedAt', 'priorSendStartedAt', 'deliveredSubscriptionIds']) {
+    assert.ok(Object.hasOwn(resend[1].$unset, field), field);
+  }
+});
+
 test('slow delivery does not block scheduling and shutdown waits for delivery', async () => {
   let releaseDelivery;
   const delivery = new Promise((resolve) => { releaseDelivery = resolve; });
@@ -1110,7 +1128,7 @@ test('processDeliveryOutbox stops claiming once isActive turns false', async () 
   const stopped = outboxDatabase(pending);
   await processDeliveryOutbox({ database: stopped.database, isActive: () => false });
   assert.deepEqual(stopped.claims, []);
-  assert.equal(stopped.cleanups(), 1);
+  assert.equal(stopped.cleanups(), 2);
 });
 
 test('sendDelivery cancels missed reminders made stale by snooze, edit, completion or archive', async () => {

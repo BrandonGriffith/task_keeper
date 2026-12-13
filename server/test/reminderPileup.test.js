@@ -144,3 +144,25 @@ test('a push-only repeat leaves the pending or finished email delivery alone', a
   assert.equal(all.cancel[0].channel, undefined, 'a snooze-expiry reminder replaces every channel');
   assert.equal(all.clear[0].channel, undefined);
 });
+
+test('a refresh that finds a delivery mid-send asks for it to be sent again', async () => {
+  const writes = [];
+  const base = mockDatabase([], { existingNotification: { _id: 'old-notification' }, title: 'Task due' });
+  const database = {
+    collection: (name) => ({
+      ...base.collection(name),
+      updateOne: async (filter, update, options) => {
+        writes.push({ filter, update, options });
+        // The system row is mid-send (it survived the cleanup), the email row is new.
+        if (options?.upsert) return filter.channel === 'system' ? { matchedCount: 1 } : { matchedCount: 0, upsertedCount: 1 };
+        return { matchedCount: 1 };
+      },
+    }),
+  };
+  await insertReminder(occurrence, task, user, {}, { now, database, ...transports });
+  const flags = writes.filter(({ update }) => update.$set?.resendRequested);
+  assert.equal(flags.length, 1);
+  assert.deepEqual(flags[0].filter, {
+    notificationId: 'old-notification', channel: 'system', userId: 'u1', status: 'sending',
+  });
+});
