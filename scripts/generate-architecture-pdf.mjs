@@ -396,8 +396,8 @@ function makeApiSchedulerPage() {
     ['1', 'Fill a rolling seven-day occurrence horizon; skip slots whose missed window already ended.'],
     ['2', "Reconcile expiry at the end of each occurrence's local due day and advance the task."],
     ['3', 'Mark due occurrences missed and create the initial reminder.'],
-    ['4', 'Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.'],
-    ['5', 'A delivery loop (same process, no lease) claims email/push outbox rows one by one and delivers them.'],
+    ['4', 'Refresh the reminder on snooze expiry; repeat open missed reminders every 10 minutes (push only, no email).'],
+    ['5', 'A delivery loop (same process, no lease) claims email/push outbox rows and delivers them for up to 5 users at a time.'],
   ];
   steps.forEach(([number, description], index) => {
     const rowY = y + index * 45;
