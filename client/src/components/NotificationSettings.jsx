@@ -103,6 +103,23 @@ export function NotificationSettings({
           />
         </label>
       )}
+      {settings.availability.email && (
+        <label className="preference-row">
+          <span>
+            <strong>Email</strong>
+            <small>Send reminders to your account email address</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={preferences.email_enabled}
+            disabled={busy}
+            onChange={(event) => onChange({
+              ...preferences,
+              emailEnabled: event.target.checked,
+            })}
+          />
+        </label>
+      )}
       {shouldShowBackgroundPushControls({
         systemAvailable: settings.availability.system,
         browserPushReady: backgroundPushReady,

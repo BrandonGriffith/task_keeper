@@ -238,7 +238,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
 endobj
 12 0 obj
-<< /Length 6913 >>
+<< /Length 6935 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
@@ -259,8 +259,8 @@ q 0.86 0.89 0.87 RG 0.45 w 42 607.6 m 568 607.6 l S Q
 BT /F2 7.4 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 623.6 Tm (Auth) Tj ET
 BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 147 623.6 Tm (POST /auth/register, /auth/login, /auth/logout; GET) Tj ET
 BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 147 614.4 Tm (/auth/me) Tj ET
-BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 623.6 Tm (Bcrypt passwords, signed session cookie, and rate-limited) Tj ET
-BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 614.4 Tm (sign-in.) Tj ET
+BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 623.6 Tm (Bcrypt passwords, signed session cookie, and sign-in) Tj ET
+BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 614.4 Tm (limited per email+IP and per email.) Tj ET
 q 0.94 0.95 0.94 rg 42 579.2 526 28.4 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 579.2 m 568 579.2 l S Q
 BT /F2 7.4 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 595.2 Tm (Tasks) Tj ET
@@ -479,7 +479,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
 endobj
 16 0 obj
-<< /Length 7733 >>
+<< /Length 8401 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
@@ -538,48 +538,58 @@ q 0.86 0.89 0.87 RG 0.45 w 42 448.2 m 568 448.2 l S Q
 BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 455.1 Tm (ENV_FILE) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 455.1 Tm (project .env) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 455.1 Tm (Optional path to the private server environment file.) Tj ET
-q 1 1 1 rg 42 418.6 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 418.6 m 568 418.6 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 435.3 Tm (NODE_ENV) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 435.3 Tm (unset) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 435.3 Tm (production enables Secure cookies and HSTS; non-HTTPS) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 425.5 Tm (requests get 426.) Tj ET
-q 0.94 0.95 0.94 rg 42 389 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 389 m 568 389 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 405.7 Tm (TRUST_PROXY) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 405.7 Tm (unset \(loopback in dev\)) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 405.7 Tm (Proxy hop count \(for example 1\) or IP/CIDR list so Express can) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 395.9 Tm (verify forwarded HTTPS. Avoid true.) Tj ET
-q 1 1 1 rg 42 369.2 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 369.2 m 568 369.2 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 376.1 Tm (EMAIL_SMTP_SECURE) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 376.1 Tm (false \(STARTTLS\)) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 376.1 Tm (true uses implicit TLS; otherwise STARTTLS is required.) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 344.2 Tm (RUN LOCALLY) Tj ET
-q 0.1 0.24 0.2 rg 42 252.2 254 79 re f Q
-q 0.1 0.24 0.2 RG 0.7 w 42 252.2 254 79 re S Q
-BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 55 312.7 Tm (WSL / POSIX) Tj ET
-BT /F1 7.1 Tf 1 1 1 rg 1 0 0 1 55 293.1 Tm (docker compose -f compose.redis.yml up -d) Tj ET
-BT /F2 8 Tf 1 1 1 rg 1 0 0 1 55 275.2 Tm (HOST=127.0.0.1 npm run dev) Tj ET
-q 0.1 0.24 0.2 rg 316 252.2 254 79 re f Q
-q 0.1 0.24 0.2 RG 0.7 w 316 252.2 254 79 re S Q
-BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 329 312.7 Tm (WINDOWS POWERSHELL) Tj ET
-BT /F1 8 Tf 1 1 1 rg 1 0 0 1 329 292.2 Tm ($env:HOST = '127.0.0.1') Tj ET
-BT /F2 8 Tf 1 1 1 rg 1 0 0 1 329 275.2 Tm (npm.cmd run dev) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 225.2 Tm (SECURITY BOUNDARIES) Tj ET
-q 0.22 0.49 0.47 rg 42 203.2 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 205.1 Tm (Production: terminate TLS at the trusted proxy, redirect HTTP to HTTPS, set TRUST_PROXY, and keep the app listener private.) Tj ET
-q 0.22 0.49 0.47 rg 42 186.5 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 188.4 Tm (Production requests must be HTTPS as seen by Express; session cookies are HTTP-only, SameSite=Lax, and Secure.) Tj ET
-q 0.22 0.49 0.47 rg 42 169.8 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 171.7 Tm (SMTP uses implicit TLS or requires STARTTLS; uncertain email send outcomes are cancelled to avoid duplicate messages.) Tj ET
-q 0.22 0.49 0.47 rg 42 153.1 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 155 Tm (Zod input validation and user-ID-scoped database operations protect application routes.) Tj ET
-q 0.22 0.49 0.47 rg 42 136.4 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 138.3 Tm (Push subscription endpoints are restricted to supported secure providers and owned by one account.) Tj ET
-q 0.22 0.49 0.47 rg 42 119.7 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 121.6 Tm (Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks) Tj ET
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 110.9 Tm (otherwise.) Tj ET
+q 1 1 1 rg 42 428.4 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 428.4 m 568 428.4 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 435.3 Tm (REGISTRATION_ENABLED) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 435.3 Tm (true) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 435.3 Tm (false closes sign-ups \(403\).) Tj ET
+q 0.94 0.95 0.94 rg 42 408.6 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 408.6 m 568 408.6 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 415.5 Tm (EMAIL_DAILY_LIMIT) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 415.5 Tm (50) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 415.5 Tm (Max emails per user per rolling 24 hours.) Tj ET
+q 1 1 1 rg 42 379 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 379 m 568 379 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 395.7 Tm (NODE_ENV) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 395.7 Tm (unset) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 395.7 Tm (production enables Secure cookies and HSTS; non-HTTPS) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 385.9 Tm (requests get 426.) Tj ET
+q 0.94 0.95 0.94 rg 42 349.4 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 349.4 m 568 349.4 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 366.1 Tm (TRUST_PROXY) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 366.1 Tm (unset \(loopback in dev\)) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 366.1 Tm (Proxy hop count \(for example 1\) or IP/CIDR list so Express can) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 356.3 Tm (verify forwarded HTTPS. Avoid true.) Tj ET
+q 1 1 1 rg 42 329.6 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 329.6 m 568 329.6 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 336.5 Tm (EMAIL_SMTP_SECURE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 336.5 Tm (false \(STARTTLS\)) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 336.5 Tm (true uses implicit TLS; otherwise STARTTLS is required.) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 304.6 Tm (RUN LOCALLY) Tj ET
+q 0.1 0.24 0.2 rg 42 212.6 254 79 re f Q
+q 0.1 0.24 0.2 RG 0.7 w 42 212.6 254 79 re S Q
+BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 55 273.1 Tm (WSL / POSIX) Tj ET
+BT /F1 7.1 Tf 1 1 1 rg 1 0 0 1 55 253.5 Tm (docker compose -f compose.redis.yml up -d) Tj ET
+BT /F2 8 Tf 1 1 1 rg 1 0 0 1 55 235.6 Tm (HOST=127.0.0.1 npm run dev) Tj ET
+q 0.1 0.24 0.2 rg 316 212.6 254 79 re f Q
+q 0.1 0.24 0.2 RG 0.7 w 316 212.6 254 79 re S Q
+BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 329 273.1 Tm (WINDOWS POWERSHELL) Tj ET
+BT /F1 8 Tf 1 1 1 rg 1 0 0 1 329 252.6 Tm ($env:HOST = '127.0.0.1') Tj ET
+BT /F2 8 Tf 1 1 1 rg 1 0 0 1 329 235.6 Tm (npm.cmd run dev) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 185.6 Tm (SECURITY BOUNDARIES) Tj ET
+q 0.22 0.49 0.47 rg 42 163.6 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 165.5 Tm (Production: terminate TLS at the trusted proxy, redirect HTTP to HTTPS, set TRUST_PROXY, and keep the app listener private.) Tj ET
+q 0.22 0.49 0.47 rg 42 146.9 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 148.8 Tm (Production requests must be HTTPS as seen by Express; session cookies are HTTP-only, SameSite=Lax, and Secure.) Tj ET
+q 0.22 0.49 0.47 rg 42 130.2 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 132.1 Tm (SMTP uses implicit TLS or requires STARTTLS; uncertain email send outcomes are cancelled to avoid duplicate messages.) Tj ET
+q 0.22 0.49 0.47 rg 42 113.5 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 115.4 Tm (Zod input validation and user-ID-scoped database operations protect application routes.) Tj ET
+q 0.22 0.49 0.47 rg 42 96.8 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 98.7 Tm (Push subscription endpoints are restricted to supported secure providers and owned by one account.) Tj ET
+q 0.22 0.49 0.47 rg 42 80.1 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 82 Tm (Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 71.3 Tm (otherwise.) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 81 m 570 81 l S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 62 Tm (BUILD  npm run build     TEST  npm test     DOCS  npm run docs:pdf) Tj ET
 BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-12-13) Tj ET
@@ -600,12 +610,12 @@ xref
 0000009403 00000 n 
 0000015177 00000 n 
 0000015315 00000 n 
-0000022280 00000 n 
-0000022418 00000 n 
-0000032085 00000 n 
-0000032223 00000 n 
+0000022302 00000 n 
+0000022440 00000 n 
+0000032107 00000 n 
+0000032245 00000 n 
 trailer
 << /Size 17 /Root 1 0 R >>
 startxref
-40008
+40698
 %%EOF

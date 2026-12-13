@@ -4,6 +4,7 @@ import { friendlyErrorMessage } from '../api.js';
 // Active and archived task lists, task search, and the archived-view restore effect.
 export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   const [tasks, setTasks] = useState([]);
+  const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskSearch, setTaskSearch] = useState('');
   const [archivedTasks, setArchivedTasks] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
@@ -21,6 +22,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     const result = await api('/tasks');
     if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
       setTasks(result.tasks);
+      setTasksLoaded(true);
     }
   }, [api, activeUserId]);
 
@@ -75,17 +77,22 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   }
 
   function applyTaskRefresh(taskData, request) {
-    if (taskGeneration.current === request) setTasks(taskData.tasks);
+    if (taskGeneration.current === request) {
+      setTasks(taskData.tasks);
+      setTasksLoaded(true);
+    }
   }
 
   function resetForActivation() {
     taskGeneration.current += 1;
     archivedGeneration.current += 1;
+    setTasksLoaded(false);
     setArchivedError(false);
   }
 
   function clearTaskData() {
     setTasks([]);
+    setTasksLoaded(false);
     setArchivedTasks([]);
     setArchivedLoaded(false);
     setArchivedError(false);
@@ -95,6 +102,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
 
   return {
     tasks,
+    tasksLoaded,
     taskSearch,
     setTaskSearch,
     archivedTasks,

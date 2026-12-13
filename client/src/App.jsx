@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 import { friendlyErrorMessage, refreshAfterMutation } from './api.js';
@@ -28,14 +29,14 @@ import {
 import { AgendaView } from './components/AgendaView.jsx';
 import { CalendarView, CalendarDayView } from './components/CalendarView.jsx';
 import { TaskCard } from './components/TaskCard.jsx';
-import { TaskForm } from './components/TaskForm.jsx';
+import { TaskForm, hasUnsavedChanges } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandMark.jsx';
 import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
-export { filterTasksByQuery };
+export { filterTasksByQuery, hasUnsavedChanges };
 export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
 
 function currentPageDetails(tab, agendaSection, showArchived) {
@@ -68,6 +69,12 @@ export default function App() {
   const [calendarError, setCalendarError] = useState(false);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
   const [viewRetry, setViewRetry] = useState(0);
+  const [dataError, setDataError] = useState(false);
+  const [dataRetry, setDataRetry] = useState(0);
+  // Keys (occurrence or task ids) whose action request is running. The ref blocks a
+  // double-tap before React re-renders; the state disables the matching buttons.
+  const pendingActionKeys = useRef(new Set());
+  const [pendingActions, setPendingActions] = useState(() => new Set());
   const {
     user,
     authChecked,
@@ -153,6 +160,7 @@ export default function App() {
 
   const {
     tasks,
+    tasksLoaded,
     taskSearch,
     setTaskSearch,
     archivedTasks,
@@ -187,12 +195,15 @@ export default function App() {
     setCalendarSelectedDate,
     calendarOccurrences,
     calendarLoaded,
+    calendarRangeKey,
+    calendarLoadedKey,
     refreshCalendar,
     resetForActivation: resetCalendarForActivation,
   } = useCalendar({ api, activeUserId });
 
   const {
     history,
+    historyLoaded,
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
@@ -215,6 +226,7 @@ export default function App() {
 
   const {
     notifications,
+    notificationsLoaded,
     unreadCount,
     notificationNextCursor,
     loadingOlderNotifications,
@@ -226,6 +238,7 @@ export default function App() {
     browserAlertsReady,
     backgroundPushReady,
     toast,
+    online,
     notify,
     setSettings,
     resetForActivation: resetNotificationsForActivation,
@@ -259,10 +272,13 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     const requestUserId = user.id;
+    setDataError(false);
     refreshData().catch((error) => {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current !== requestUserId) return;
+      setDataError(true);
+      setPageError(friendlyErrorMessage(error));
     });
-  }, [user, refreshData, activeUserId, setPageError]);
+  }, [user, refreshData, activeUserId, setPageError, dataRetry]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return undefined;
@@ -328,7 +344,10 @@ export default function App() {
 
   // Runs a task action for the signed-in user: call the API, refresh, then
   // confirm. Errors are shown only if the same user is still signed in.
-  async function runTaskAction(request, successMessage, onSuccess = () => {}) {
+  async function runTaskAction(key, request, successMessage, onSuccess = () => {}) {
+    if (pendingActionKeys.current.has(key)) return;
+    pendingActionKeys.current.add(key);
+    setPendingActions(new Set(pendingActionKeys.current));
     const requestUserId = activeUserId.current;
     try {
       await request();
@@ -337,6 +356,9 @@ export default function App() {
       notify(successMessage);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+    } finally {
+      pendingActionKeys.current.delete(key);
+      setPendingActions(new Set(pendingActionKeys.current));
     }
   }
 
@@ -346,6 +368,7 @@ export default function App() {
 
   function completeOccurrence(id) {
     return runTaskAction(
+      id,
       () => api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' }),
       'Nice work. That occurrence is complete.',
     );
@@ -353,14 +376,17 @@ export default function App() {
 
   function snoozeOccurrence(id) {
     return runTaskAction(
+      id,
       () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
       'Reminder snoozed for 30 minutes.',
     );
   }
 
   function archiveTask(id) {
+    if (pendingActionKeys.current.has(id)) return undefined;
     if (!window.confirm('Archive this task? Its history will be kept.')) return undefined;
     return runTaskAction(
+      id,
       () => api(`/tasks/${id}`, { method: 'DELETE' }),
       'Task archived. Its history is still available.',
     );
@@ -368,6 +394,7 @@ export default function App() {
 
   function restoreTask(id) {
     return runTaskAction(
+      id,
       () => api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' }),
       'Task restored.',
       () => removeArchivedTask(id),
@@ -375,10 +402,12 @@ export default function App() {
   }
 
   function deleteArchivedTask(task) {
+    if (pendingActionKeys.current.has(task.id)) return undefined;
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
       return undefined;
     }
     return runTaskAction(
+      task.id,
       () => api(`/tasks/${task.id}/permanent`, { method: 'DELETE' }),
       'Archived task and its history deleted.',
       () => removeArchivedTask(task.id),
@@ -416,6 +445,19 @@ export default function App() {
   const currentTasks = showArchived ? archivedTasks : tasks;
   const visibleTasks = filterTasksByQuery(currentTasks, taskSearch);
   const currentPage = currentPageDetails(tab, agendaSection, showArchived);
+  const loadPanel = (loaded, noun) => (loaded ? null : dataError ? (
+    <div className="empty-state">
+      <h2>Couldn’t load {noun}</h2>
+      <p>Check your connection and try again.</p>
+      <button className="secondary-button" onClick={() => setDataRetry((n) => n + 1)}>
+        Retry
+      </button>
+    </div>
+  ) : (
+    <div className="empty-state" role="status">
+      <h2>Loading {noun}…</h2>
+    </div>
+  ));
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -456,7 +498,7 @@ export default function App() {
               aria-current={tab === 'tasks' ? 'page' : undefined}
               onClick={() => navigateToPage('tasks')}
             >
-              <span>○</span> My tasks
+              <span aria-hidden="true">○</span> My tasks
             </button>
             <div className="nav-group">
               <button
@@ -466,7 +508,7 @@ export default function App() {
                 aria-current={tab === 'agenda' && agendaSection === 'agenda' ? 'page' : undefined}
                 onClick={() => navigateToPage('agenda')}
               >
-                <span>▦</span> Agenda
+                <span aria-hidden="true">▦</span> Agenda
               </button>
               <button
                 className={tab === 'agenda' && agendaSection === 'calendar'
@@ -483,14 +525,14 @@ export default function App() {
               aria-current={tab === 'history' ? 'page' : undefined}
               onClick={() => navigateToPage('history')}
             >
-              <span>↺</span> History
+              <span aria-hidden="true">↺</span> History
             </button>
             <button
               className={tab === 'notifications' ? 'nav-item nav-notifications active' : 'nav-item nav-notifications'}
               aria-current={tab === 'notifications' ? 'page' : undefined}
               onClick={() => navigateToPage('notifications')}
             >
-              <span>♧</span> Notifications
+              <span aria-hidden="true">♧</span> Notifications
               {unreadCount > 0 && <span className="count-badge">{unreadCount}</span>}
             </button>
           </div>
@@ -531,7 +573,7 @@ export default function App() {
             </button>
             <span className="user-email" id="user-email-display" hidden={!showUserEmail}>{user.email}</span>
           </div>
-          <button className="nav-item signout-button" onClick={signOut}>↗ Sign out</button>
+          <button className="nav-item signout-button" onClick={signOut}><span aria-hidden="true">↗</span> Sign out</button>
         </div>
       </aside>
 
@@ -545,9 +587,15 @@ export default function App() {
             </span>
           </div>
           {tab === 'tasks' && !showArchived && (
-            <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
+            <button className="primary-button add-button" onClick={() => openNewTask()}><span aria-hidden="true">＋</span> New task</button>
           )}
         </header>
+
+        {!online && (
+          <p className="offline-note" role="status">
+            You’re offline — changes will sync when you’re back.
+          </p>
+        )}
 
         {pageError && (
           <div className="page-alert" role="alert">
@@ -591,6 +639,8 @@ export default function App() {
                   Retry
                 </button>
               </div>
+            ) : !showArchived && !tasksLoaded ? (
+              loadPanel(false, 'your tasks')
             ) : currentTasks.length ? (
               <>
                 <label className="task-search-control">
@@ -614,6 +664,8 @@ export default function App() {
                         onArchive={archiveTask}
                         onRestore={restoreTask}
                         onDelete={deleteArchivedTask}
+                        busy={pendingActions.has(task.id)
+                          || (task.occurrence_id ? pendingActions.has(task.occurrence_id) : false)}
                       />
                     ))}
                   </div>
@@ -635,18 +687,6 @@ export default function App() {
                 {!showArchived && <button className="primary-button" onClick={() => openNewTask()}>Create your first task</button>}
               </div>
             )}
-            <NotificationSettings
-              settings={settings}
-              browserPermission={browserPermission}
-              browserAlertsReady={browserAlertsReady}
-              backgroundPushReady={backgroundPushReady}
-              onChange={updatePreferences}
-              onEnableBrowser={enableBrowserNotifications}
-              onEnablePush={enableBackgroundPush}
-              onDisablePush={disableBackgroundPush}
-              notice={settingsNotice}
-              busy={settingsBusy}
-            />
           </div>
         )}
 
@@ -658,7 +698,7 @@ export default function App() {
                 <h1>Task history</h1>
                 <p className="muted">Completed and missed occurrences stay here.</p>
               </div>
-              {history.length > 0 && (
+              {historyLoaded && history.length > 0 && (
                 <button
                   className="quiet-button danger-button clear-all-button"
                   onClick={clearHistory}
@@ -668,7 +708,7 @@ export default function App() {
                 </button>
               )}
             </div>
-            {history.length ? (
+            {!historyLoaded ? loadPanel(false, 'your history') : history.length ? (
               <>
                 <div className="history-list">
                   {history.map((item) => (
@@ -736,6 +776,7 @@ export default function App() {
                   occurrences={agenda}
                   onComplete={completeOccurrence}
                   onSnooze={snoozeOccurrence}
+                  pendingActions={pendingActions}
                 />
               ) : agendaError ? (
                 <div className="empty-state">
@@ -750,6 +791,14 @@ export default function App() {
                   <h2>Loading your agenda…</h2>
                 </div>
               )
+            ) : calendarError && calendarLoadedKey !== calendarRangeKey ? (
+              <div className="empty-state">
+                <h2>Your calendar could not be loaded</h2>
+                <p>Check your connection and try again.</p>
+                <button className="secondary-button" onClick={() => setViewRetry((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
             ) : calendarLoaded ? (
               <CalendarView
                 month={calendarMonth}
@@ -776,15 +825,8 @@ export default function App() {
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
                 busy={calendarRefreshing}
+                pendingActions={pendingActions}
               />
-            ) : calendarError ? (
-              <div className="empty-state">
-                <h2>Your calendar could not be loaded</h2>
-                <p>Check your connection and try again.</p>
-                <button className="secondary-button" onClick={() => setViewRetry((n) => n + 1)}>
-                  Retry
-                </button>
-              </div>
             ) : (
               <div className="empty-state" role="status">
                 <h2>Loading your calendar…</h2>
@@ -811,7 +853,19 @@ export default function App() {
                 </button>
               )}
             </div>
-            {notifications.length ? (
+            <NotificationSettings
+              settings={settings}
+              browserPermission={browserPermission}
+              browserAlertsReady={browserAlertsReady}
+              backgroundPushReady={backgroundPushReady}
+              onChange={updatePreferences}
+              onEnableBrowser={enableBrowserNotifications}
+              onEnablePush={enableBackgroundPush}
+              onDisablePush={disableBackgroundPush}
+              notice={settingsNotice}
+              busy={settingsBusy}
+            />
+            {!notificationsLoaded ? loadPanel(false, 'your notifications') : notifications.length ? (
               <>
                 <div className="notification-list">
                   {notifications.map((notification) => (
@@ -858,7 +912,9 @@ export default function App() {
         )}
         <ThemeFooter darkMode={darkMode} onThemeChange={setDarkMode} />
       </main>
-      {toast && <div className="toast" role="status">{toast}</div>}
+      <div className="toast-region" role="status">
+        {toast && <div className="toast">{toast}</div>}
+      </div>
       {modalTask !== undefined && (
         <TaskForm
           key={modalTask?.id ?? 'new'}

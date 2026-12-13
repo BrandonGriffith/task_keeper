@@ -11,6 +11,10 @@ import {
   scheduledOccurrencesBetween,
 } from './recurrence.js';
 import { getCachedJsonResponse, invalidateUserReadCache } from './redis.js';
+import {
+  cancelOccurrenceNotificationDeliveries,
+  linkedOccurrenceNotificationIds,
+} from './notificationDeliveries.js';
 import { ensureNextOpenOccurrence } from './scheduler.js';
 import { parseCalendarRange, parseTaskInput } from './validation.js';
 
@@ -137,23 +141,7 @@ export async function activeTaskForOccurrence(database, occurrence, userId, now,
   return task;
 }
 
-async function linkedOccurrenceNotificationIds(database, userId, occurrenceIds, session) {
-  if (!occurrenceIds.length) return [];
-
-  const filter = {
-    userId,
-    $or: [
-      { occurrenceId: { $in: occurrenceIds } },
-      { sourceOccurrenceId: { $in: occurrenceIds } },
-    ],
-  };
-  const notifications = database.collection('notifications');
-  const linked = await notifications.find(filter, {
-    projection: { _id: 1 },
-    ...(session ? { session } : {}),
-  }).toArray();
-  return linked.map((notification) => notification._id);
-}
+export { cancelOccurrenceNotificationDeliveries };
 
 export async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
   const notificationIds = await linkedOccurrenceNotificationIds(
@@ -170,33 +158,6 @@ export async function deleteOccurrenceNotifications(database, userId, occurrence
     { session },
   );
   await notifications.deleteMany({ _id: { $in: notificationIds }, userId }, { session });
-}
-
-export async function cancelOccurrenceNotificationDeliveries(
-  database,
-  userId,
-  occurrenceIds,
-  session,
-) {
-  if (!occurrenceIds.length) return;
-  const notificationIds = await linkedOccurrenceNotificationIds(
-    database,
-    userId,
-    occurrenceIds,
-    session,
-  );
-  if (!notificationIds.length) return;
-
-  await database.collection('notificationDeliveries').updateMany(
-    {
-      userId,
-      notificationId: { $in: notificationIds },
-      status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
-      sendStartedAt: { $exists: false },
-    },
-    { $set: { status: 'cancelled', updatedAt: new Date() } },
-    session ? { session } : {},
-  );
 }
 
 export async function cancelTaskNotificationDeliveries(database, userId, taskId, session) {

@@ -4,7 +4,7 @@ import {
   groupAgendaOccurrences,
 } from '../lib/format.js';
 
-export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date() }) {
+export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, now = new Date() }) {
   const groups = groupAgendaOccurrences(occurrences);
   if (!groups.length) {
     return (
@@ -26,6 +26,7 @@ export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date()
               const dueToday = dateKeyInTimezone(dueAt, occurrence.timezone)
                 === dateKeyInTimezone(now, occurrence.timezone);
               const dueNow = dueAt <= now;
+              const busy = Boolean(pendingActions?.has(occurrence.id));
               const isMissed = occurrence.status === 'missed';
               const isSnoozed = occurrence.snoozed_until
                 && new Date(occurrence.snoozed_until) > now;
@@ -50,6 +51,11 @@ export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date()
                         Snoozed until {formatAgendaTime(occurrence.snoozed_until, occurrence.timezone)}
                       </p>
                     )}
+                    {!dueToday && (
+                      <p className="helper-text" id={`complete-help-${occurrence.id}`}>
+                        Can be completed on the due day
+                      </p>
+                    )}
                     {occurrence.date_adjusted && (
                       <p className="agenda-adjustment-note">Moved to this month’s last day.</p>
                     )}
@@ -59,8 +65,9 @@ export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date()
                       type="button"
                       className="secondary-button small-button"
                       aria-label={`Complete ${occurrence.title}`}
+                      aria-describedby={dueToday ? undefined : `complete-help-${occurrence.id}`}
                       onClick={() => onComplete(occurrence.id)}
-                      disabled={!dueToday}
+                      disabled={busy || !dueToday}
                     >
                       Complete
                     </button>
@@ -70,6 +77,7 @@ export function AgendaView({ occurrences, onComplete, onSnooze, now = new Date()
                         className="quiet-button"
                         aria-label={`Snooze ${occurrence.title} for 30 minutes`}
                         onClick={() => onSnooze(occurrence.id)}
+                        disabled={busy}
                       >
                         Snooze 30m
                       </button>

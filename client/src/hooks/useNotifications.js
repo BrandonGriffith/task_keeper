@@ -39,6 +39,7 @@ export function useNotifications({
   refreshSavedData,
 }) {
   const [notifications, setNotifications] = useState([]);
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationNextCursor, setNotificationNextCursor] = useState(null);
   const [loadingOlderNotifications, setLoadingOlderNotifications] = useState(false);
@@ -63,11 +64,13 @@ export function useNotifications({
     notificationCursor.current = null;
     notificationPollInFlight.current = null;
     setLoadingOlderNotifications(false);
+    setNotificationsLoaded(false);
     resetSettings();
   }
 
   function clearNotificationData() {
     setNotifications([]);
+    setNotificationsLoaded(false);
     setUnreadCount(0);
     setNotificationNextCursor(null);
     setSettings(null);
@@ -86,6 +89,7 @@ export function useNotifications({
       setNotifications(notificationData.notifications);
       setNotificationNextCursor(notificationData.next_cursor);
       setUnreadCount(notificationData.unread_count);
+      setNotificationsLoaded(true);
     }
     if (notificationCursor.current === null) {
       notificationCursor.current = notificationData.notification_sequence;
@@ -103,7 +107,7 @@ export function useNotifications({
 
   // The poll body is rebuilt every render so it always sees the latest tab/settings,
   // while the interval below depends only on the signed-in user and never resets.
-  pollNotificationsRef.current = async (isActive) => {
+  pollNotificationsRef.current = async (isActive, { notificationsOnly = false } = {}) => {
     if (notificationPollInFlight.current) return;
     const token = {};
     notificationPollInFlight.current = token;
@@ -113,7 +117,7 @@ export function useNotifications({
       return;
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
-    try {
+    function refreshViews() {
       void refreshTasks().catch((error) => {
         if (active()) console.error('Task refresh failed; it will retry automatically.', error);
       });
@@ -133,6 +137,11 @@ export function useNotifications({
           if (active()) console.error('Notification settings refresh failed; it will retry automatically.', error);
         });
       }
+    }
+    try {
+      // A hidden tab only checks for new notifications (so browser alerts still fire);
+      // tasks, history and views reload once the tab is visible again.
+      if (!notificationsOnly) refreshViews();
       if (notificationLoadInFlight.current) return;
       const notificationRequest = ++notificationGeneration.current;
       const cursor = notificationCursor.current;
@@ -147,6 +156,7 @@ export function useNotifications({
       ));
       setNotificationNextCursor(result.next_cursor);
       setUnreadCount(result.unread_count);
+      setNotificationsLoaded(true);
       // Advance the cursor before delivering so a failed delivery is attempted once,
       // not re-fetched and re-alerted on every poll.
       if (notificationCursor.current === null) {
@@ -197,14 +207,41 @@ export function useNotifications({
     if (!user) return undefined;
     let active = true;
     const run = () => pollNotificationsRef.current?.(() => active);
+    // Hidden tabs poll notifications only; everything reloads when the tab or network returns.
+    const runIfVisible = () => {
+      if (document.visibilityState === 'hidden') {
+        pollNotificationsRef.current?.(() => active, { notificationsOnly: true });
+      } else {
+        run();
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') run();
+    };
     const initial = window.setTimeout(run, 0);
-    const interval = window.setInterval(run, 15_000);
+    const interval = window.setInterval(runIfVisible, 15_000);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', run);
     return () => {
       active = false;
       window.clearTimeout(initial);
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', run);
     };
   }, [user]);
+
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    update();
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   useEffect(() => {
     document.title = unreadCount > 0 ? `(${unreadCount}) task_keeper` : 'task_keeper';
@@ -297,11 +334,13 @@ export function useNotifications({
   return {
     ...notificationSettings,
     notifications,
+    notificationsLoaded,
     unreadCount,
     notificationNextCursor,
     loadingOlderNotifications,
     clearingNotifications,
     toast,
+    online,
     notify,
     resetForActivation,
     clearNotificationData,

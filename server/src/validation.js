@@ -91,7 +91,9 @@ export function parseTaskInput(body) {
   if (!isValidDate) throw new HttpError(400, 'That date does not exist in the selected month');
 
   try {
-    new Intl.DateTimeFormat('en', { timeZone: input.timezone });
+    // One canonical spelling per zone ('america/new_york' becomes 'America/New_York').
+    input.timezone = new Intl.DateTimeFormat('en', { timeZone: input.timezone })
+      .resolvedOptions().timeZone;
   } catch (error) {
     if (error instanceof RangeError) throw new HttpError(400, 'Choose a valid timezone');
     throw error;

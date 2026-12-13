@@ -1,7 +1,14 @@
 const dateFormatterCache = new Map();
+const maxCachedFormatters = 200;
+
+export function cachedFormatterCount() {
+  return dateFormatterCache.size;
+}
 
 function formatterFor(timeZone) {
   if (!dateFormatterCache.has(timeZone)) {
+    // Bound memory: time zone strings come from user input.
+    if (dateFormatterCache.size >= maxCachedFormatters) dateFormatterCache.clear();
     dateFormatterCache.set(
       timeZone,
       new Intl.DateTimeFormat('en-CA', {

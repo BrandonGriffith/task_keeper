@@ -509,3 +509,12 @@ test('a disabled Complete button explains that it unlocks on the due day', async
     assert.match(html, /title="Available on the due day"/);
   });
 });
+
+test('hasUnsavedChanges detects edits against the initial form values', async () => {
+  await withAppModule(async ({ hasUnsavedChanges }) => {
+    const initial = { title: '', dueDay: 5 };
+    assert.equal(hasUnsavedChanges(initial, { ...initial }), false);
+    assert.equal(hasUnsavedChanges(initial, { ...initial, title: 'x' }), true);
+    assert.equal(hasUnsavedChanges(initial, { ...initial, dueDay: '5' }), false);
+  });
+});

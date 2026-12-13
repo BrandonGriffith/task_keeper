@@ -185,3 +185,20 @@ test('TRUST_PROXY strings are converted to values Express understands', () => {
   assert.equal(trustFn('false')('127.0.0.1', 0), false);
   assert.equal(securityWarnings({ env: { TRUST_PROXY: 'true' } }).some((w) => w.includes('TRUST_PROXY=true')), true);
 });
+
+test('EMAIL_DAILY_LIMIT defaults to 50 and only accepts positive integers', async () => {
+  const { emailDailyLimit } = await import('../src/config.js');
+  assert.equal(emailDailyLimit({}), 50);
+  assert.equal(emailDailyLimit({ EMAIL_DAILY_LIMIT: '5' }), 5);
+  for (const bad of ['0', '-3', '1.5', 'abc', '']) {
+    assert.equal(emailDailyLimit({ EMAIL_DAILY_LIMIT: bad }), 50, bad);
+  }
+});
+
+test('REGISTRATION_ENABLED only disables sign-ups when set to false', async () => {
+  const { registrationEnabled } = await import('../src/config.js');
+  assert.equal(registrationEnabled({}), true);
+  assert.equal(registrationEnabled({ REGISTRATION_ENABLED: 'true' }), true);
+  assert.equal(registrationEnabled({ REGISTRATION_ENABLED: 'false' }), false);
+  assert.equal(registrationEnabled({ REGISTRATION_ENABLED: 'FALSE' }), false);
+});

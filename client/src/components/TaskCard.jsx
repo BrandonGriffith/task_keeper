@@ -14,6 +14,7 @@ export function TaskCard({
   onRestore,
   onDelete,
   showDisabledComplete = false,
+  busy = false,
 }) {
   const isOpen = Boolean(task.occurrence_id);
   const dueNow = task.due_at && new Date(task.due_at) <= new Date();
@@ -22,6 +23,10 @@ export function TaskCard({
     : null;
   const canComplete = dueDay !== null
     && dueDay === dateKeyInTimezone(new Date(), task.timezone);
+  const completeHelpId = `complete-help-${task.id}-${task.occurrence_id ?? task.due_at ?? 'none'}`;
+  const completeHelp = task.archived || canComplete && isOpen ? null
+    : isOpen ? 'Can be completed on the due day'
+      : showDisabledComplete ? 'Only the current occurrence can be completed' : null;
   const isMissed = task.occurrence_status === 'missed';
   const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > new Date();
   const dueLabel = isSnoozed
@@ -62,6 +67,7 @@ export function TaskCard({
           {task.date_adjusted && (
             <p className="adjustment-note">Moved to this month’s last day; see notification history.</p>
           )}
+          {completeHelp && <p className="helper-text" id={completeHelpId}>{completeHelp}</p>}
         </div>
         <div className="task-actions">
           {!task.archived && (isOpen || showDisabledComplete) && (
@@ -70,8 +76,9 @@ export function TaskCard({
                 className="secondary-button small-button"
                 title={isOpen && !canComplete ? 'Available on the due day' : undefined}
                 aria-label={`Complete ${task.title}`}
+                aria-describedby={completeHelp ? completeHelpId : undefined}
                 onClick={() => onComplete(task.occurrence_id)}
-                disabled={!isOpen || !canComplete}
+                disabled={busy || !isOpen || !canComplete}
               >
                 Complete
               </button>
@@ -80,6 +87,7 @@ export function TaskCard({
                   className="quiet-button"
                   aria-label={`Snooze ${task.title} for 30 minutes`}
                   onClick={() => onSnooze(task.occurrence_id)}
+                  disabled={busy}
                 >
                   Snooze 30m
                 </button>
@@ -92,6 +100,7 @@ export function TaskCard({
                 className="quiet-button"
                 aria-label={`Restore ${task.title}`}
                 onClick={() => onRestore(task.id)}
+                disabled={busy}
               >
                 Restore
               </button>
@@ -99,6 +108,7 @@ export function TaskCard({
                 className="quiet-button danger-button"
                 aria-label={`Delete ${task.title} permanently`}
                 onClick={() => onDelete(task)}
+                disabled={busy}
               >
                 Delete permanently
               </button>
@@ -107,6 +117,7 @@ export function TaskCard({
             className="quiet-button danger-button"
             aria-label={`Archive ${task.title}`}
             onClick={() => onArchive(task.id)}
+            disabled={busy}
           >
             Archive
           </button>}

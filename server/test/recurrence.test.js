@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  cachedFormatterCount,
   firstOccurrence,
+  localDateParts,
   missedOccurrenceExpiresAt,
   nextOccurrence,
   occurrenceDayHasArrived,
@@ -310,4 +312,16 @@ test('an occurrence cannot be completed before its local due day', () => {
     ),
     true,
   );
+});
+
+test('the time zone formatter cache stays bounded', () => {
+  const instant = new Date('2026-01-01T00:00:00Z');
+  for (let minutes = 0; minutes < 60; minutes += 1) {
+    for (let hours = 0; hours < 6; hours += 1) {
+      const zone = `+${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+      localDateParts(instant, zone);
+    }
+  }
+  assert.ok(cachedFormatterCount() <= 200, `cache holds ${cachedFormatterCount()}`);
+  assert.ok(cachedFormatterCount() > 0);
 });

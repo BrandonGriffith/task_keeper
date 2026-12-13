@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabase, withMongoTransaction } from './db.js';
+import { cancelOccurrenceNotificationDeliveries } from './notificationDeliveries.js';
 import { processDeliveryOutbox } from './delivery.js';
 import { withTimeout } from './shutdown.js';
 import { reserveNotificationSequence } from './notifications.js';
@@ -275,8 +276,13 @@ export function buildReminderNotification(
   };
 }
 
-async function insertReminder(occurrence, task, user, session, { repeated = false, now = new Date() } = {}) {
-  const database = getDatabase();
+export async function insertReminder(
+  occurrence,
+  task,
+  user,
+  session,
+  { repeated = false, now = new Date(), database = getDatabase() } = {},
+) {
   const expiresAt = missedOccurrenceExpiresAt(taskSchedule(task), occurrence.dueAt);
   if (expiresAt <= now) return false;
   const preferences = notificationPreferences(user);
@@ -299,6 +305,10 @@ async function insertReminder(occurrence, task, user, session, { repeated = fals
     { returnDocument: 'after', ...(session ? { session } : {}) },
   );
   if (!updated) return false;
+  // A newer repeat reminder replaces older ones that have not been sent yet.
+  if (repeated) {
+    await cancelOccurrenceNotificationDeliveries(database, occurrence.userId, [occurrence._id], session);
+  }
   notification.sequence = await reserveNotificationSequence(database, occurrence.userId, session);
   await database.collection('notifications').insertOne(
     notification,

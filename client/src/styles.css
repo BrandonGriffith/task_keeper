@@ -1019,7 +1019,8 @@ h3,
 }
 
 .settings-card {
-  margin-top: 34px;
+  margin-top: 22px;
+  margin-bottom: 26px;
   padding: 21px 22px 17px;
   border: 1px solid color-mix(in srgb, var(--accent-blue) 30%, var(--line));
   border-left: 3px solid var(--accent-blue);
@@ -2216,4 +2217,44 @@ h3,
   .calendar-day-view-header h2 {
     font-size: 1.35rem;
   }
+}
+
+/* iOS Safari zooms the page when a focused field has a font size under 16px. */
+@media (max-width: 740px) {
+  input,
+  select,
+  textarea,
+  .stack-form input,
+  .stack-form select,
+  .stack-form textarea,
+  .form-row input,
+  .form-row select,
+  .task-search-control input,
+  .mobile-page-picker select {
+    font-size: 16px;
+  }
+}
+
+.offline-note {
+  margin: 12px clamp(22px, 5vw, 66px) 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.78rem;
+}
+
+.helper-text {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.toast-region {
+  position: static;
+}
+
+.calendar-day-view-copy h2:focus {
+  outline: none;
 }

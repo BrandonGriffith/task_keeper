@@ -10,9 +10,12 @@ export function useCalendar({ api, activeUserId }) {
   const [calendarSelectedDate, setCalendarSelectedDate] = useState(null);
   const [calendarOccurrences, setCalendarOccurrences] = useState([]);
   const [calendarLoaded, setCalendarLoaded] = useState(false);
+  const [calendarLoadedKey, setCalendarLoadedKey] = useState(null);
   const calendarGeneration = useRef(0);
   const calendarGrid = useMemo(() => calendarDaysForMonth(calendarMonth), [calendarMonth]);
   const calendarRange = useMemo(() => calendarRangeForGrid(calendarGrid), [calendarGrid]);
+  // Identifies the month range on screen; calendarLoadedKey is the range last loaded.
+  const calendarRangeKey = calendarRange.startAt.toISOString();
 
   const refreshCalendar = useCallback(async () => {
     const requestUserId = activeUserId.current;
@@ -26,6 +29,7 @@ export function useCalendar({ api, activeUserId }) {
     if (activeUserId.current === requestUserId && calendarGeneration.current === requestGeneration) {
       setCalendarOccurrences(result.occurrences);
       setCalendarLoaded(true);
+      setCalendarLoadedKey(query.get('start_at'));
     }
   }, [api, activeUserId, calendarRange]);
 
@@ -33,6 +37,7 @@ export function useCalendar({ api, activeUserId }) {
     calendarGeneration.current += 1;
     setCalendarOccurrences([]);
     setCalendarLoaded(false);
+    setCalendarLoadedKey(null);
   }
 
   return {
@@ -42,6 +47,8 @@ export function useCalendar({ api, activeUserId }) {
     setCalendarSelectedDate,
     calendarOccurrences,
     calendarLoaded,
+    calendarRangeKey,
+    calendarLoadedKey,
     setCalendarLoaded,
     refreshCalendar,
     resetForActivation,

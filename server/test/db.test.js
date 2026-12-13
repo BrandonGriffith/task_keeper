@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MongoClient } from 'mongodb';
-import { databaseForUri, isLegacyActiveOccurrenceIndex } from '../src/db.js';
+import { databaseForUri, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
 
 test('database selection supports replica-set URIs and preserves the documented default', () => {
   for (const [uri, explicitName, expected] of [
@@ -31,4 +31,29 @@ test('occurrence index migration replaces uniqueness that does not distinguish s
     unique: false,
     key: { taskId: 1, dueAt: 1 },
   }), false);
+});
+
+test('retention indexes expire only finished data and never in-progress deliveries', () => {
+  const day = 24 * 60 * 60;
+  const ttl = retentionIndexes.filter(({ options }) => options.expireAfterSeconds);
+  const names = retentionIndexes.map(({ options }) => options.name);
+  assert.equal(new Set(names).size, names.length);
+
+  const notificationTtl = ttl.find(({ collection }) => collection === 'notifications');
+  assert.deepEqual(notificationTtl.key, { createdAt: 1 });
+  assert.equal(notificationTtl.options.expireAfterSeconds, 90 * day);
+
+  const deliveryTtl = ttl.filter(({ collection }) => collection === 'notificationDeliveries');
+  assert.equal(deliveryTtl.length, 3);
+  for (const { key, options } of deliveryTtl) {
+    assert.deepEqual(key, { updatedAt: 1 });
+    assert.equal(options.expireAfterSeconds, 30 * day);
+    assert.ok(['sent', 'cancelled', 'failed'].includes(options.partialFilterExpression.status));
+  }
+  const failed = deliveryTtl.find(({ options }) => options.partialFilterExpression.status === 'failed');
+  assert.deepEqual(failed.options.partialFilterExpression.attempts, { $gte: 5 });
+
+  const keys = retentionIndexes.map(({ collection, key }) => `${collection}:${Object.keys(key)}`);
+  assert.ok(keys.includes('notifications:userId,sourceOccurrenceId'));
+  assert.ok(keys.includes('notificationDeliveries:userId,notificationId'));
 });

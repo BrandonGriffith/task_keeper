@@ -26,6 +26,9 @@ export function historyCursorFilter(userId, dueAt, occurrenceId) {
   };
 }
 
+// Deep offsets force Mongo to scan and skip every earlier row; clients page with cursors.
+const maxHistoryOffset = 10_000;
+
 export function parseHistoryPagination(query) {
   const limit = Number(query.limit ?? 100);
   const offset = Number(query.offset ?? 0);
@@ -35,6 +38,7 @@ export function parseHistoryPagination(query) {
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new HttpError(400, 'History offset must be a non-negative integer');
   }
+  if (offset > maxHistoryOffset) throw new HttpError(400, 'History offset is too large');
   return { limit, offset };
 }
 

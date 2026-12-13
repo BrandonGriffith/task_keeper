@@ -221,3 +221,9 @@ test('task input rejects invalid timezones', () => {
     timezone: 'Not/A_Timezone',
   }), 'Choose a valid timezone');
 });
+
+test('task input stores the canonical spelling of a timezone', () => {
+  for (const spelling of ['america/new_york', 'AMERICA/NEW_YORK', 'America/New_York']) {
+    assert.equal(parseTaskInput({ ...dailyTask, timezone: spelling }).timezone, 'America/New_York');
+  }
+});
