@@ -1285,3 +1285,9 @@ test('snooze refuses a not-yet-due pending occurrence before locking the task', 
   );
 });
 
+test('history page size rejects out-of-range or non-integer limits', () => {
+  for (const query of [{ limit: '0' }, { limit: '201' }, { limit: '1.5' }, { limit: 'abc' }, { offset: '-1' }]) {
+    assert.throws(() => parseHistoryPagination(query), { statusCode: 400 }, JSON.stringify(query));
+  }
+  assert.deepEqual(parseHistoryPagination({ limit: '200' }), { limit: 200, offset: 0 });
+});
