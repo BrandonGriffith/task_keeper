@@ -33,7 +33,7 @@ async function connectToDatabaseWithRetry() {
       connectionAttempt = undefined;
       if (shutdownRequested) return;
       console.error(`MongoDB connection failed; retrying in ${databaseRetryDelayMs / 1000} seconds`, error);
-      await new Promise((resolve) => setTimeout(resolve, databaseRetryDelayMs));
+      await new Promise((resolve) => { setTimeout(resolve, databaseRetryDelayMs); });
     }
   }
 }
