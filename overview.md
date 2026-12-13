@@ -114,13 +114,14 @@ The root package uses npm workspaces to coordinate the client and server:
 ├── client/
 │   ├── public/
 │   │   ├── apple-touch-icon.png
-│   │   ├── brand-icon.png
+│   │   ├── brand-icons/  (metal.png, clay.png, glass.png, gold-rim.png)
 │   │   ├── favicon.ico, favicon-16x16.png, favicon-32x32.png
 │   │   ├── icon.svg
 │   │   ├── sw.js
 │   │   └── theme-init.js
 │   ├── test/
 │   │   ├── api.test.js
+│   │   ├── brandIcon.test.js
 │   │   ├── feeds.test.js
 │   │   ├── hooks.test.js
 │   │   ├── notificationSettings.test.js
@@ -134,6 +135,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   ├── src/
 │   │   ├── api.js
 │   │   ├── App.jsx
+│   │   ├── brandIcon.js
 │   │   ├── calendarDates.js
 │   │   ├── components/   (AgendaView, AuthScreen, BrandMark, CalendarView, NotificationSettings, TaskCard, TaskForm, ThemeFooter)
 │   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotificationSettings, useNotifications, useTasks)
@@ -225,7 +227,8 @@ The root package uses npm workspaces to coordinate the client and server:
 - `client/src/api.js` is the same-origin JSON API helper; it includes session cookies and normalizes network and server errors for the UI.
 - `client/src/viewPreferences.js` validates and stores the active section, Calendar month/selected date, and archived-list mode in `sessionStorage` so they can be restored after a reload in the same tab.
 - `client/src/main.jsx` mounts React.
-- `client/src/components/BrandMark.jsx` renders the app logo from `client/public/brand-icon.png`.
+- `client/src/components/BrandMark.jsx` renders the app logo from `client/public/brand-icons/`. Clicking the sidebar logo cycles through the four Blender styles (metal, clay, glass, gold rim); the sidebar name still links to My tasks.
+- `client/src/brandIcon.js` lists the logo styles and reads and saves the chosen one in `localStorage` (default metal), which the sidebar, sign-in card, and loading screen all use.
 - `client/src/userPreferences.js` saves and reads (in `localStorage`) whether the signed-in email address is shown.
 - `client/src/theme.js` reads, saves, and applies the theme preference (`data-theme` and theme-color metadata).
 - `client/src/sessionGuard.js` builds the `isCurrentSession` check that lets hooks ignore responses from a previous user or session.
