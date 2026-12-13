@@ -51,6 +51,11 @@ export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, 
                         Snoozed until {formatAgendaTime(occurrence.snoozed_until, occurrence.timezone)}
                       </p>
                     )}
+                    {!dueToday && (
+                      <p className="helper-text" id={`complete-help-${occurrence.id}`}>
+                        Can be completed on the due day
+                      </p>
+                    )}
                     {occurrence.date_adjusted && (
                       <p className="agenda-adjustment-note">Moved to this month’s last day.</p>
                     )}
@@ -60,6 +65,7 @@ export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, 
                       type="button"
                       className="secondary-button small-button"
                       aria-label={`Complete ${occurrence.title}`}
+                      aria-describedby={dueToday ? undefined : `complete-help-${occurrence.id}`}
                       onClick={() => onComplete(occurrence.id)}
                       disabled={busy || !dueToday}
                     >

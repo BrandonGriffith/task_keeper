@@ -12,6 +12,11 @@ import {
   localTimezone,
 } from '../lib/format.js';
 
+// Stable ref callback: runs once when the day view mounts, so focus moves to its heading.
+function focusOnMount(element) {
+  element?.focus();
+}
+
 export function CalendarView({
   month,
   occurrences,
@@ -81,7 +86,13 @@ export function CalendarView({
       <CalendarDayView
         date={selectedDay}
         occurrences={dayOccurrences}
-        onBack={() => setSelectedDate(null)}
+        onBack={() => {
+          setSelectedDate(null);
+          // Return focus to that day's button once the grid has rendered again.
+          window.setTimeout(() => {
+            document.querySelector(`.calendar-grid [data-date="${selectedDate}"]`)?.focus();
+          }, 0);
+        }}
         onEdit={onEdit}
         onComplete={onComplete}
         onSnooze={onSnooze}
@@ -143,6 +154,7 @@ export function CalendarView({
                 type="button"
                 className={`calendar-day ${inMonth ? '' : 'calendar-day-outside'} ${isToday ? 'calendar-day-today' : ''}`}
                 key={dateKey}
+                data-date={localDateString(day)}
                 aria-label={`View tasks for ${dayLabel}${dayOccurrences.length
                   ? `: ${dayOccurrences.map((occurrence) => occurrence.title).join(', ')}`
                   : ': no tasks'}`}
@@ -212,7 +224,7 @@ export function CalendarDayView({
       <div className="calendar-day-view-header">
         <div className="calendar-day-view-copy">
           <p className="eyebrow">Tasks for this day</p>
-          <h2>{label}</h2>
+          <h2 ref={focusOnMount} tabIndex={-1}>{label}</h2>
           <p className="muted">
             {occurrences.length} {occurrences.length === 1 ? 'task' : 'tasks'} scheduled
           </p>

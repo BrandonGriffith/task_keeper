@@ -498,7 +498,7 @@ export default function App() {
               aria-current={tab === 'tasks' ? 'page' : undefined}
               onClick={() => navigateToPage('tasks')}
             >
-              <span>○</span> My tasks
+              <span aria-hidden="true">○</span> My tasks
             </button>
             <div className="nav-group">
               <button
@@ -508,7 +508,7 @@ export default function App() {
                 aria-current={tab === 'agenda' && agendaSection === 'agenda' ? 'page' : undefined}
                 onClick={() => navigateToPage('agenda')}
               >
-                <span>▦</span> Agenda
+                <span aria-hidden="true">▦</span> Agenda
               </button>
               <button
                 className={tab === 'agenda' && agendaSection === 'calendar'
@@ -525,14 +525,14 @@ export default function App() {
               aria-current={tab === 'history' ? 'page' : undefined}
               onClick={() => navigateToPage('history')}
             >
-              <span>↺</span> History
+              <span aria-hidden="true">↺</span> History
             </button>
             <button
               className={tab === 'notifications' ? 'nav-item nav-notifications active' : 'nav-item nav-notifications'}
               aria-current={tab === 'notifications' ? 'page' : undefined}
               onClick={() => navigateToPage('notifications')}
             >
-              <span>♧</span> Notifications
+              <span aria-hidden="true">♧</span> Notifications
               {unreadCount > 0 && <span className="count-badge">{unreadCount}</span>}
             </button>
           </div>
@@ -573,7 +573,7 @@ export default function App() {
             </button>
             <span className="user-email" id="user-email-display" hidden={!showUserEmail}>{user.email}</span>
           </div>
-          <button className="nav-item signout-button" onClick={signOut}>↗ Sign out</button>
+          <button className="nav-item signout-button" onClick={signOut}><span aria-hidden="true">↗</span> Sign out</button>
         </div>
       </aside>
 
@@ -587,7 +587,7 @@ export default function App() {
             </span>
           </div>
           {tab === 'tasks' && !showArchived && (
-            <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
+            <button className="primary-button add-button" onClick={() => openNewTask()}><span aria-hidden="true">＋</span> New task</button>
           )}
         </header>
 
@@ -912,7 +912,9 @@ export default function App() {
         )}
         <ThemeFooter darkMode={darkMode} onThemeChange={setDarkMode} />
       </main>
-      {toast && <div className="toast" role="status">{toast}</div>}
+      <div className="toast-region" role="status">
+        {toast && <div className="toast">{toast}</div>}
+      </div>
       {modalTask !== undefined && (
         <TaskForm
           key={modalTask?.id ?? 'new'}

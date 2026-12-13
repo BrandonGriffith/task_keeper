@@ -2243,3 +2243,17 @@ h3,
   background: var(--surface);
   font-size: 0.78rem;
 }
+
+.helper-text {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.toast-region {
+  position: static;
+}
+
+.calendar-day-view-copy h2:focus {
+  outline: none;
+}
