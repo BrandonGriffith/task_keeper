@@ -107,7 +107,7 @@ export function useNotifications({
 
   // The poll body is rebuilt every render so it always sees the latest tab/settings,
   // while the interval below depends only on the signed-in user and never resets.
-  pollNotificationsRef.current = async (isActive) => {
+  pollNotificationsRef.current = async (isActive, { notificationsOnly = false } = {}) => {
     if (notificationPollInFlight.current) return;
     const token = {};
     notificationPollInFlight.current = token;
@@ -117,7 +117,7 @@ export function useNotifications({
       return;
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
-    try {
+    function refreshViews() {
       void refreshTasks().catch((error) => {
         if (active()) console.error('Task refresh failed; it will retry automatically.', error);
       });
@@ -137,6 +137,11 @@ export function useNotifications({
           if (active()) console.error('Notification settings refresh failed; it will retry automatically.', error);
         });
       }
+    }
+    try {
+      // A hidden tab only checks for new notifications (so browser alerts still fire);
+      // tasks, history and views reload once the tab is visible again.
+      if (!notificationsOnly) refreshViews();
       if (notificationLoadInFlight.current) return;
       const notificationRequest = ++notificationGeneration.current;
       const cursor = notificationCursor.current;
@@ -202,9 +207,13 @@ export function useNotifications({
     if (!user) return undefined;
     let active = true;
     const run = () => pollNotificationsRef.current?.(() => active);
-    // Skip scheduled polls in hidden tabs; catch up as soon as the tab or network returns.
+    // Hidden tabs poll notifications only; everything reloads when the tab or network returns.
     const runIfVisible = () => {
-      if (document.visibilityState !== 'hidden') run();
+      if (document.visibilityState === 'hidden') {
+        pollNotificationsRef.current?.(() => active, { notificationsOnly: true });
+      } else {
+        run();
+      }
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') run();
