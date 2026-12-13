@@ -350,7 +350,8 @@ export function useNotifications({
     if (!beginNotificationRequest(notification.id)) return;
     const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
-    refreshGeneration.current += 1;
+    // Only the notification slice is superseded; an in-flight combined refresh keeps the
+    // rest of its results (its stale notification page is dropped by this generation).
     notificationGeneration.current += 1;
     try {
       await api(`/notifications/${notification.id}`, { method: 'DELETE' });
