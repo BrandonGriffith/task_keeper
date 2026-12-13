@@ -27,7 +27,7 @@ export function useCalendar({ api, activeUserId }) {
       setCalendarOccurrences(result.occurrences);
       setCalendarLoaded(true);
     }
-  }, [api, calendarRange]);
+  }, [api, activeUserId, calendarRange]);
 
   function resetForActivation() {
     calendarGeneration.current += 1;

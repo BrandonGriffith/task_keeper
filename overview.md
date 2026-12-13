@@ -103,7 +103,7 @@ Email remains an optional server-side integration without UI controls. Backgroun
 
 Foreground polling uses transactionally assigned per-user sequence numbers to fetch new unread notifications without rescanning old unread pages. Deploy all API instances together when upgrading to this sequence-based feed.
 
-External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Retryable failures use exponential backoff: the delay doubles from 1 minute up to a 60-minute cap, and a delivery stops after 5 attempts. Missing email or push configuration, or a user with no registered browser, waits 5 minutes between checks without consuming an attempt; a configuration-waiting delivery becomes eligible again once that channel is configured. Email is retried only when nothing reached the SMTP server (DNS failure, rejected login, connection refused or unreachable network, per `isUnsentEmailError` in `scheduler.js`); any other SMTP error is treated as uncertain and the delivery is cancelled to avoid a duplicate email. An email send interrupted mid-send (stale claim after the send started) is not re-emailed. Stale `sending` records are reclaimed after five minutes while attempts remain; a stale record already at the attempt limit is marked failed without another send. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived, or if the user has disabled that channel, provided cancellation wins before the worker marks the send as started. An external provider call already started cannot be recalled and may finish after a task edit or archive. Push deliveries attempt other browsers even if one fails and record each successfully served subscription so a later retry skips it. Subscriptions that return HTTP 404 or 410 are deleted. If every attempted subscription is gone and none ever succeeded, the delivery is neither marked sent nor failed: like a user with no browser, it waits and retries every 5 minutes without using an attempt until a browser is registered or the reminder stops being actionable. A process crash between push-provider acceptance and recording success can still result in a duplicate push.
+External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Retryable failures use exponential backoff: the delay doubles from 1 minute up to a 60-minute cap, and a delivery stops after 5 attempts. Missing email or push configuration, or a user with no registered browser, waits 5 minutes between checks without consuming an attempt; a configuration-waiting delivery becomes eligible again once that channel is configured. Email is retried only when nothing reached the SMTP server (DNS failure, rejected login, connection refused or unreachable network, per `isUnsentEmailError` in `delivery.js`); any other SMTP error is treated as uncertain and the delivery is cancelled to avoid a duplicate email. An email send interrupted mid-send (stale claim after the send started) is not re-emailed. Stale `sending` records are reclaimed after five minutes while attempts remain; a stale record already at the attempt limit is marked failed without another send. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived, or if the user has disabled that channel, provided cancellation wins before the worker marks the send as started. An external provider call already started cannot be recalled and may finish after a task edit or archive. Push deliveries attempt other browsers even if one fails and record each successfully served subscription so a later retry skips it. Subscriptions that return HTTP 404 or 410 are deleted. If every attempted subscription is gone and none ever succeeded, the delivery is neither marked sent nor failed: like a user with no browser, it waits and retries every 5 minutes without using an attempt until a browser is registered or the reminder stops being actionable. A process crash between push-provider acceptance and recording success can still result in a duplicate push.
 
 ## Architecture and repository layout
 
@@ -114,13 +114,14 @@ The root package uses npm workspaces to coordinate the client and server:
 ├── client/
 │   ├── public/
 │   │   ├── apple-touch-icon.png
-│   │   ├── brand-icon.png
+│   │   ├── brand-icons/  (metal.png, clay.png, glass.png, gold-rim.png)
 │   │   ├── favicon.ico, favicon-16x16.png, favicon-32x32.png
 │   │   ├── icon.svg
 │   │   ├── sw.js
 │   │   └── theme-init.js
 │   ├── test/
 │   │   ├── api.test.js
+│   │   ├── brandIcon.test.js
 │   │   ├── feeds.test.js
 │   │   ├── hooks.test.js
 │   │   ├── notificationSettings.test.js
@@ -134,9 +135,10 @@ The root package uses npm workspaces to coordinate the client and server:
 │   ├── src/
 │   │   ├── api.js
 │   │   ├── App.jsx
+│   │   ├── brandIcon.js
 │   │   ├── calendarDates.js
 │   │   ├── components/   (AgendaView, AuthScreen, BrandMark, CalendarView, NotificationSettings, TaskCard, TaskForm, ThemeFooter)
-│   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotifications, useTasks)
+│   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotificationSettings, useNotifications, useTasks)
 │   │   ├── lib/format.js
 │   │   ├── feeds.js
 │   │   ├── main.jsx
@@ -156,14 +158,17 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── auth.js
 │   │   ├── config.js
 │   │   ├── db.js
+│   │   ├── delivery.js
 │   │   ├── deliveryRetry.js
 │   │   ├── errors.js
+│   │   ├── history.js
 │   │   ├── index.js
 │   │   ├── notifications.js
 │   │   ├── occurrences.js
 │   │   ├── pushDelivery.js
 │   │   ├── redis.js
 │   │   ├── recurrence.js
+│   │   ├── reminderRules.js
 │   │   ├── requestSecurity.js
 │   │   ├── scheduler.js
 │   │   ├── shutdown.js
@@ -215,14 +220,15 @@ The root package uses npm workspaces to coordinate the client and server:
 
 - `client/src/App.jsx` is the app shell: it owns the active page, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the components and hooks below. Email remains a server-side integration without UI controls.
 - `client/src/components/` holds the views: `AuthScreen`, `TaskForm` (new/edit dialog, timezone-aware, with an inert background while open), `TaskCard`, `AgendaView` (seven-day Agenda), `CalendarView` (monthly Calendar and the day view), `NotificationSettings` (reminder settings, foreground alerts, background push controls), and `ThemeFooter`.
-- `client/src/hooks/` holds state extracted from the shell: `useAuthSession` (sign-in/out, expiry, startup retry), `useNotifications` (the 15-second poll, toasts, foreground alerts, push), `useTasks`, `useAgenda`, `useCalendar`, and `useHistory`. Each data hook guards against stale responses with a generation counter, and the poll uses a ref plus a stable interval.
+- `client/src/hooks/` holds state extracted from the shell: `useAuthSession` (sign-in/out, expiry, startup retry), `useNotifications` (the 15-second poll, toasts, foreground alerts) with `useNotificationSettings` (preferences and browser/background push setup), `useTasks`, `useAgenda`, `useCalendar`, and `useHistory`. Each data hook guards against stale responses with a generation counter, and the poll uses a ref plus a stable interval.
 - `client/src/lib/format.js` and `client/src/calendarDates.js` contain shared date/format and Calendar grid helpers.
 - `client/public/theme-init.js` sets the theme before first paint without an inline script, and `client/public/sw.js` handles push and only opens same-origin relative notification URLs.
 - `client/src/feeds.js` loads cursor-paginated history and notification pages, including unread notifications used by foreground alerts.
 - `client/src/api.js` is the same-origin JSON API helper; it includes session cookies and normalizes network and server errors for the UI.
 - `client/src/viewPreferences.js` validates and stores the active section, Calendar month/selected date, and archived-list mode in `sessionStorage` so they can be restored after a reload in the same tab.
 - `client/src/main.jsx` mounts React.
-- `client/src/components/BrandMark.jsx` renders the app logo from `client/public/brand-icon.png`.
+- `client/src/components/BrandMark.jsx` renders the app logo from `client/public/brand-icons/`. Clicking the sidebar logo cycles through the four Blender styles (metal, clay, glass, gold rim); the sidebar name still links to My tasks.
+- `client/src/brandIcon.js` lists the logo styles and reads and saves the chosen one in `localStorage` (default metal), which the sidebar, sign-in card, and loading screen all use.
 - `client/src/userPreferences.js` saves and reads (in `localStorage`) whether the signed-in email address is shown.
 - `client/src/theme.js` reads, saves, and applies the theme preference (`data-theme` and theme-color metadata).
 - `client/src/sessionGuard.js` builds the `isCurrentSession` check that lets hooks ignore responses from a previous user or session.
@@ -251,13 +257,16 @@ The root package uses npm workspaces to coordinate the client and server:
 - `server/src/db.js` owns the MongoDB client lifecycle, selected database, and startup index creation.
 - `server/src/redis.js` owns the optional Redis client lifecycle, the shared rate-limit store used by all limiters, and the short-lived per-user read cache. Limiters fall back to process-local memory; cache failures bypass Redis and use MongoDB.
 - `server/src/tasks.js` implements task/occurrence APIs, including the user-scoped Calendar range endpoint, response mapping, ownership checks, and lifecycle updates.
+- `server/src/history.js` implements the History list (offset or cursor pages), clear-all, and single-entry delete routes; it is mounted on `/api/tasks` ahead of the task router so `/history` is never read as a task id.
 - `server/src/requestSecurity.js` validates the `Origin` of unsafe requests against the request host or a trusted `X-Forwarded-Host`.
 - `server/src/occurrences.js` inserts occurrences idempotently (upsert keyed by task and due instant) and creates schedule-adjustment notifications.
 - `server/src/recurrence.js` calculates timezone-aware first and subsequent occurrences and projects schedules into date ranges.
-- `server/src/scheduler.js` fills the occurrence schedule, creates initial, snooze-expiry, and 10-minute repeat reminders for open missed occurrences, revalidates missed-expiry timestamps, and processes email/push delivery documents.
+- `server/src/scheduler.js` fills the occurrence schedule, creates initial, snooze-expiry, and 10-minute repeat reminders for open missed occurrences, revalidates missed-expiry timestamps, and runs the delivery loop.
+- `server/src/delivery.js` claims, sends, retries, and records email and push delivery documents, re-checking each reminder just before sending.
+- `server/src/reminderRules.js` holds the reminder-eligibility and notification-preference defaults shared by the scheduler and delivery outbox.
 - `server/src/deliveryRetry.js` calculates notification delivery retry states and delays; `server/src/pushDelivery.js` tracks successful push subscriptions across retries.
 - `server/src/shutdown.js` runs ordered shutdown cleanup steps without skipping later resources after a failure.
-- `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`; server tests run serially (`--test-concurrency=1`) to limit resource use.
+- `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`; both run serially (`--test-concurrency=1`) to limit resource use.
 - `server/src/notifications.js` implements notification queries, read state, preferences, and push subscriptions.
 - `server/src/validation.js` validates task input and calendar constraints.
 - `server/src/config.js` loads `.env` and validates required/optional runtime configuration.
@@ -487,7 +496,7 @@ Run from the repository root:
 | `npm run docs:pdf` | Regenerates the architecture and dependencies PDF from the current project manifests |
 | `npm start` | Starts the API, MongoDB client, and reminder scheduler |
 
-Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Server tests intentionally use `--test-concurrency=1` to avoid high resource spikes; keep the tests serial when changing the test script. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
+Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Server and client tests intentionally use `--test-concurrency=1` to avoid high resource spikes; keep the tests serial when changing the test scripts. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
 
 On Windows, if PowerShell blocks the `npm.ps1` shim, run commands as `npm.cmd run dev`, `npm.cmd run build`, and similar.
 

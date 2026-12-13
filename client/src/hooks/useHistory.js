@@ -28,7 +28,7 @@ export function useHistory({
       setHistory(result.occurrences);
       setHistoryNextCursor(result.next_cursor);
     }
-  }, [api]);
+  }, [api, activeUserId]);
 
   // Used by the combined data refresh: begin() claims a generation, apply() commits it.
   function beginHistoryRefresh() {

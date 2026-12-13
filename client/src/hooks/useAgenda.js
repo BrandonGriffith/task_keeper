@@ -14,7 +14,7 @@ export function useAgenda({ api, activeUserId }) {
       setAgenda(result.occurrences);
       setAgendaLoaded(true);
     }
-  }, [api]);
+  }, [api, activeUserId]);
 
   function resetForActivation() {
     agendaGeneration.current += 1;

@@ -155,7 +155,7 @@ async function linkedOccurrenceNotificationIds(database, userId, occurrenceIds, 
   return linked.map((notification) => notification._id);
 }
 
-async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
+export async function deleteOccurrenceNotifications(database, userId, occurrenceIds, session) {
   const notificationIds = await linkedOccurrenceNotificationIds(
     database,
     userId,
@@ -199,63 +199,6 @@ export async function cancelOccurrenceNotificationDeliveries(
   );
 }
 
-export function historyClearFilter(userId) {
-  return {
-    userId,
-    status: { $in: ['completed', 'missed'] },
-    historyDeletedAt: { $exists: false },
-  };
-}
-
-export function historyCursorFilter(userId, dueAt, occurrenceId) {
-  return {
-    ...historyClearFilter(userId),
-    $or: [
-      { dueAt: { $lt: dueAt } },
-      { dueAt, _id: { $lt: occurrenceId } },
-    ],
-  };
-}
-
-export function parseHistoryPagination(query) {
-  const limit = Number(query.limit ?? 100);
-  const offset = Number(query.offset ?? 0);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-    throw new HttpError(400, 'History page size must be between 1 and 200');
-  }
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new HttpError(400, 'History offset must be a non-negative integer');
-  }
-  return { limit, offset };
-}
-
-export async function loadHistoryPage(query, limit, offset) {
-  const rows = await query.limit(limit + 1).toArray();
-  const occurrences = rows.slice(0, limit);
-  const hasMore = rows.length > limit;
-  const last = occurrences.at(-1);
-  return {
-    occurrences,
-    nextOffset: hasMore ? offset + occurrences.length : null,
-    next_cursor: hasMore ? { due_at: last.dueAt, id: last._id } : null,
-  };
-}
-
-export function historyDeletionPlan(occurrences) {
-  const retainedOccurrenceIds = occurrences
-    .filter((occurrence) => (
-      occurrence.status === 'missed' && !Object.hasOwn(occurrence, 'supersededAt')
-    ))
-    .map((occurrence) => occurrence._id);
-  const retainedIds = new Set(retainedOccurrenceIds);
-  return {
-    retainedOccurrenceIds,
-    deletedOccurrenceIds: occurrences
-      .filter((occurrence) => !retainedIds.has(occurrence._id))
-      .map((occurrence) => occurrence._id),
-  };
-}
-
 export async function cancelTaskNotificationDeliveries(database, userId, taskId, session) {
   const occurrences = await database.collection('occurrences').find(
     {
@@ -272,6 +215,21 @@ export async function cancelTaskNotificationDeliveries(database, userId, taskId,
 
 export function buildHistoryRestoreUpdate() {
   return { $unset: { historyDeletedAt: '' } };
+}
+
+// Brings a task's current missed occurrences back into History (clears any
+// historyDeletedAt) when the task is archived or restored.
+async function restoreMissedOccurrencesToHistory(database, userId, taskId, session) {
+  await database.collection('occurrences').updateMany(
+    {
+      taskId,
+      userId,
+      status: 'missed',
+      supersededAt: { $exists: false },
+    },
+    buildHistoryRestoreUpdate(),
+    { session },
+  );
 }
 
 export function buildSupersedeOccurrenceUpdate(now) {
@@ -690,121 +648,6 @@ router.patch('/:id', async (request, response) => {
   return response.json({ task: toApiTask(task) });
 });
 
-router.delete('/history', async (request, response) => {
-  const database = getDatabase();
-  const historyFilter = historyClearFilter(request.user.id);
-  await withMongoTransaction(async (session) => {
-    const history = await database.collection('occurrences').find(
-      historyFilter,
-      { projection: { _id: 1, status: 1, supersededAt: 1 }, session },
-    ).toArray();
-    const occurrenceIds = history.map((occurrence) => occurrence._id);
-    const { retainedOccurrenceIds, deletedOccurrenceIds } = historyDeletionPlan(history);
-    await deleteOccurrenceNotifications(
-      database,
-      request.user.id,
-      occurrenceIds,
-      session,
-    );
-    const occurrences = database.collection('occurrences');
-    if (retainedOccurrenceIds.length) {
-      await occurrences.updateMany(
-        { _id: { $in: retainedOccurrenceIds }, userId: request.user.id },
-        { $set: { historyDeletedAt: new Date() } },
-        { session },
-      );
-    }
-    if (deletedOccurrenceIds.length) {
-      await occurrences.deleteMany(
-        { _id: { $in: deletedOccurrenceIds }, userId: request.user.id },
-        { session },
-      );
-    }
-  });
-  await invalidateUserReadCache(request.user.id);
-  return response.status(204).end();
-});
-
-router.get('/history', async (request, response) => {
-  const { limit: parsedLimit, offset: parsedOffset } = parseHistoryPagination(request.query);
-  const beforeDueAt = request.query.before_due_at;
-  const beforeId = request.query.before_id;
-  const hasCursor = beforeDueAt !== undefined || beforeId !== undefined;
-  if (hasCursor && (
-    typeof beforeDueAt !== 'string'
-    || Number.isNaN(new Date(beforeDueAt).getTime())
-    || typeof beforeId !== 'string'
-    || !beforeId
-    || beforeId.length > 128
-  )) {
-    throw new HttpError(400, 'History cursor is invalid');
-  }
-  const cursorDueAt = hasCursor ? new Date(beforeDueAt) : null;
-  const responseKey = hasCursor
-    ? `history:${parsedLimit}:before:${cursorDueAt.toISOString()}:${beforeId}`
-    : `history:${parsedLimit}:offset:${parsedOffset}`;
-
-  const result = await getCachedJsonResponse(
-    request.user.id,
-    responseKey,
-    async () => {
-      const database = getDatabase();
-      let query = database.collection('occurrences')
-        .find(hasCursor
-          ? historyCursorFilter(request.user.id, cursorDueAt, beforeId)
-          : historyClearFilter(request.user.id))
-        .sort({ dueAt: -1, _id: -1 });
-      if (!hasCursor) query = query.skip(parsedOffset);
-      const historyPage = await loadHistoryPage(query, parsedLimit, parsedOffset);
-      const { occurrences } = historyPage;
-      const taskIds = [...new Set(occurrences.map((occurrence) => occurrence.taskId))];
-      const tasks = await database.collection('tasks')
-        .find({ _id: { $in: taskIds }, userId: request.user.id }, { projection: { _id: 1, timezone: 1 } })
-        .toArray();
-      const timezones = new Map(tasks.map((task) => [task._id, task.timezone]));
-      return {
-        occurrences: occurrences.map((occurrence) => (
-          toApiOccurrence(occurrence, occurrence.timezone ?? timezones.get(occurrence.taskId))
-        )),
-        nextOffset: historyPage.nextOffset,
-        next_cursor: historyPage.next_cursor,
-      };
-    },
-  );
-  return response.json(result);
-});
-
-router.delete('/history/:id', async (request, response) => {
-  const database = getDatabase();
-  await withMongoTransaction(async (session) => {
-    const occurrences = database.collection('occurrences');
-    const occurrence = await occurrences.findOne(
-      {
-        ...historyClearFilter(request.user.id),
-        _id: request.params.id,
-      },
-      { session },
-    );
-    if (!occurrence) throw new HttpError(404, 'History entry not found');
-    await deleteOccurrenceNotifications(database, request.user.id, [occurrence._id], session);
-    const { retainedOccurrenceIds } = historyDeletionPlan([occurrence]);
-    if (retainedOccurrenceIds.length) {
-      await occurrences.updateOne(
-        { _id: occurrence._id, userId: request.user.id },
-        { $set: { historyDeletedAt: new Date() } },
-        { session },
-      );
-    } else {
-      await occurrences.deleteOne(
-        { _id: occurrence._id, userId: request.user.id },
-        { session },
-      );
-    }
-  });
-  await invalidateUserReadCache(request.user.id);
-  return response.status(204).end();
-});
-
 router.delete('/:id', async (request, response) => {
   const database = getDatabase();
   await withMongoTransaction(async (session) => {
@@ -823,16 +666,7 @@ router.delete('/:id', async (request, response) => {
       task._id,
       session,
     );
-    await database.collection('occurrences').updateMany(
-      {
-        taskId: task._id,
-        userId: request.user.id,
-        status: 'missed',
-        supersededAt: { $exists: false },
-      },
-      buildHistoryRestoreUpdate(),
-      { session },
-    );
+    await restoreMissedOccurrencesToHistory(database, request.user.id, task._id, session);
   });
   await invalidateUserReadCache(request.user.id);
   return response.status(204).end();
@@ -868,130 +702,135 @@ router.post('/:id/restore', async (request, response) => {
     if (task.archived) {
       await restoreArchivedTask(database, task, new Date(), session);
     }
-    await database.collection('occurrences').updateMany(
-      {
-        taskId: task._id,
-        userId: request.user.id,
-        status: 'missed',
-        supersededAt: { $exists: false },
-      },
-      buildHistoryRestoreUpdate(),
-      { session },
-    );
+    await restoreMissedOccurrencesToHistory(database, request.user.id, task._id, session);
   });
   await invalidateUserReadCache(request.user.id);
   return response.status(204).end();
 });
 
-router.post('/occurrences/:id/complete', async (request, response) => {
-  const occurrences = getDatabase().collection('occurrences');
-  const now = new Date();
-  const updated = await withMongoTransaction(async (session) => {
-    const filter = {
-      _id: request.params.id,
-      userId: request.user.id,
-      status: { $in: ['pending', 'missed'] },
-      supersededAt: { $exists: false },
-    };
-    const occurrence = await occurrences.findOne(filter, { session });
-    if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
-    const task = await activeTaskForOccurrence(
-      getDatabase(), occurrence, request.user.id, now, session,
-    );
-    const timezone = occurrence.timezone ?? task.timezone;
-    if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
-    if (!occurrenceDayHasArrived(occurrence.dueAt, timezone, now)) {
-      throw new HttpError(409, 'Task occurrence cannot be completed before its due day');
-    }
-    if (!occurrenceHasNotExpired(occurrence, timezone, now)) {
-      throw new HttpError(
-        409,
-        occurrence.status === 'missed'
-          ? 'This missed task is no longer actionable'
-          : 'This task occurrence is no longer actionable',
-      );
-    }
-    if (occurrence.status === 'missed') {
-      if (occurrence.missedExpiresAt) {
-        filter.missedExpiresAt = occurrence.missedExpiresAt;
-      } else {
-        filter.missedExpiresAt = { $exists: false };
-      }
-    }
+function noLongerActionableError(occurrence) {
+  return new HttpError(
+    409,
+    occurrence.status === 'missed'
+      ? 'This missed task is no longer actionable'
+      : 'This task occurrence is no longer actionable',
+  );
+}
 
-    const completed = await occurrences.findOneAndUpdate(
+// Loads an open occurrence and its active task for complete/snooze, and returns
+// the filter the caller's update must use. For a missed occurrence the filter
+// also pins missedExpiresAt, so a concurrent expiry recalculation makes the
+// update miss instead of acting on stale state.
+async function loadOpenOccurrenceForAction(database, userId, occurrenceId, now, session, {
+  beforeTaskLookup = () => {},
+  ensureActionable,
+}) {
+  const filter = {
+    _id: occurrenceId,
+    userId,
+    status: { $in: ['pending', 'missed'] },
+    supersededAt: { $exists: false },
+  };
+  const occurrence = await database.collection('occurrences').findOne(filter, { session });
+  if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
+  beforeTaskLookup(occurrence);
+  const task = await activeTaskForOccurrence(database, occurrence, userId, now, session);
+  const timezone = occurrence.timezone ?? task.timezone;
+  if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
+  ensureActionable(occurrence, timezone);
+  if (occurrence.status === 'missed') {
+    filter.missedExpiresAt = occurrence.missedExpiresAt ?? { $exists: false };
+  }
+  return { occurrence, task, timezone, filter };
+}
+
+// Completes an open occurrence on or after its local due day and before it
+// expires. A one-time task records its completion; a repeat gets its next
+// occurrence. Returns the completed occurrence and its timezone.
+export async function completeOccurrence(userId, occurrenceId, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  ensureNext = ensureNextOpenOccurrence,
+  now = new Date(),
+} = {}) {
+  return transaction(async (session) => {
+    const { task, timezone, filter } = await loadOpenOccurrenceForAction(
+      database,
+      userId,
+      occurrenceId,
+      now,
+      session,
+      {
+        ensureActionable(occurrence, zone) {
+          if (!occurrenceDayHasArrived(occurrence.dueAt, zone, now)) {
+            throw new HttpError(409, 'Task occurrence cannot be completed before its due day');
+          }
+          if (!occurrenceHasNotExpired(occurrence, zone, now)) throw noLongerActionableError(occurrence);
+        },
+      },
+    );
+    const completed = await database.collection('occurrences').findOneAndUpdate(
       filter,
       buildCompletionUpdate(now),
       { returnDocument: 'after', session },
     );
     if (!completed) throw new HttpError(404, 'Open task occurrence not found');
     if (task.frequency === 'once') {
-      await getDatabase().collection('tasks').updateOne(
-        { _id: task._id, userId: request.user.id },
+      await database.collection('tasks').updateOne(
+        { _id: task._id, userId },
         { $set: { nextDueAt: null, oneTimeCompletedAt: now, updatedAt: now } },
         { session },
       );
     } else {
-      await ensureNextOpenOccurrence(task, session);
+      await ensureNext(task, session, { database });
     }
-    return completed;
+    return { completed, timezone };
   });
-  await invalidateUserReadCache(request.user.id);
-  return response.json({
-    occurrence: {
-      id: updated._id,
-      task_id: updated.taskId,
-      due_at: updated.dueAt,
-      status: updated.status,
-      date_adjusted: updated.dateAdjusted,
-      missed_at: updated.missedAt,
-      completed_at: updated.completedAt,
-    },
-  });
-});
+}
 
-router.post('/occurrences/:id/snooze', async (request, response) => {
-  const now = new Date();
-  const updated = await withMongoTransaction(async (session) => {
-    const occurrences = getDatabase().collection('occurrences');
-    const filter = {
-      _id: request.params.id,
-      userId: request.user.id,
-      status: { $in: ['pending', 'missed'] },
-      supersededAt: { $exists: false },
-    };
-    const occurrence = await occurrences.findOne(filter, { session });
-    if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
-    if (occurrence.status === 'pending' && occurrence.dueAt > now) {
-      throw new HttpError(409, 'Task occurrence cannot be snoozed before it is due');
-    }
-    const task = await activeTaskForOccurrence(
-      getDatabase(), occurrence, request.user.id, now, session,
+// Snoozes a due (or missed, still actionable) occurrence for 30 minutes.
+// Returns the updated occurrence.
+export async function snoozeOccurrence(userId, occurrenceId, {
+  database = getDatabase(),
+  transaction = withMongoTransaction,
+  now = new Date(),
+} = {}) {
+  const updated = await transaction(async (session) => {
+    const { filter } = await loadOpenOccurrenceForAction(
+      database,
+      userId,
+      occurrenceId,
+      now,
+      session,
+      {
+        beforeTaskLookup(occurrence) {
+          if (occurrence.status === 'pending' && occurrence.dueAt > now) {
+            throw new HttpError(409, 'Task occurrence cannot be snoozed before it is due');
+          }
+        },
+        ensureActionable(occurrence, zone) {
+          if (!occurrenceCanBeActedOn(occurrence, zone, now)) throw noLongerActionableError(occurrence);
+        },
+      },
     );
-    const timezone = occurrence.timezone ?? task.timezone;
-    if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
-    if (!occurrenceCanBeActedOn(occurrence, timezone, now)) {
-      throw new HttpError(
-        409,
-        occurrence.status === 'missed'
-          ? 'This missed task is no longer actionable'
-          : 'This task occurrence is no longer actionable',
-      );
-    }
-    if (occurrence.status === 'missed') {
-      if (occurrence.missedExpiresAt) {
-        filter.missedExpiresAt = occurrence.missedExpiresAt;
-      } else {
-        filter.missedExpiresAt = { $exists: false };
-      }
-    }
-    return occurrences.findOneAndUpdate(
+    return database.collection('occurrences').findOneAndUpdate(
       filter,
       buildSnoozeUpdate(now),
       { returnDocument: 'after', session },
     );
   });
   if (!updated) throw new HttpError(404, 'Open task occurrence not found');
+  return updated;
+}
+
+router.post('/occurrences/:id/complete', async (request, response) => {
+  const { completed, timezone } = await completeOccurrence(request.user.id, request.params.id);
+  await invalidateUserReadCache(request.user.id);
+  return response.json({ occurrence: toApiOccurrence(completed, timezone) });
+});
+
+router.post('/occurrences/:id/snooze', async (request, response) => {
+  const updated = await snoozeOccurrence(request.user.id, request.params.id);
   await invalidateUserReadCache(request.user.id);
   return response.json({
     occurrence: { id: request.params.id, snoozed_until: updated.snoozedUntil },

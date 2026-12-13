@@ -39,7 +39,10 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 ## Where things live
 
 - `server/src/tasks.js`: task/occurrence routes and lifecycle (create, edit, snooze, complete, archive, delete).
-- `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates and sends notifications.
+- `server/src/history.js`: History list, clear, and single-entry delete routes, mounted ahead of the task router.
+- `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates notifications; it also runs the delivery loop.
+- `server/src/delivery.js`: the delivery outbox that claims, sends, retries, and records email and push deliveries.
+- `server/src/reminderRules.js`: reminder eligibility and notification-preference defaults shared by the scheduler and delivery outbox.
 - `server/src/recurrence.js`: timezone-aware next-due calculations and Calendar range projections.
 - `server/src/deliveryRetry.js` and `server/src/pushDelivery.js`: notification delivery retry state and push progress tracking.
 - `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.
@@ -47,7 +50,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
 - `client/src/App.jsx`: the app shell. It owns the active tab, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the pieces below.
 - `client/src/components/`: presentational views (`TaskForm`, `TaskCard`, `AgendaView`, `CalendarView` with the day view, `AuthScreen`, `NotificationSettings`, `ThemeFooter`). `App.jsx` re-exports the ones `client/test/taskForm.test.js` imports from the App module.
-- `client/src/hooks/`: state slices extracted from `App()` (`useAuthSession`, `useNotifications`, `useTasks`, `useAgenda`, `useCalendar`, `useHistory`). Keep their generation counters and `isCurrentSession` guards; the notification poll uses a ref plus a stable interval, so do not put changing callbacks in its dependencies.
+- `client/src/hooks/`: state slices extracted from `App()` (`useAuthSession`, `useNotifications` with `useNotificationSettings`, `useTasks`, `useAgenda`, `useCalendar`, `useHistory`). Keep their generation counters and `isCurrentSession` guards; the notification poll uses a ref plus a stable interval, so do not put changing callbacks in its dependencies.
 - `client/src/lib/format.js` and `client/src/calendarDates.js`: shared date/format and Calendar grid helpers.
 - `client/public/theme-init.js`: CSP-safe pre-paint theme script (the server CSP forbids inline scripts).
 - `client/src/viewPreferences.js`: validated same-tab persistence for the active view, Calendar month/day, and archived-task mode.
@@ -74,7 +77,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 ## Verification notes
 
-- Run `npm test` for the server and client regression suites and `npm run build` for client build validation; use the browser-control skill for safe, user-visible workflow checks. The server test runner is serialized with `--test-concurrency=1` to keep resource use predictable; preserve this setting.
+- Run `npm test` for the server and client regression suites and `npm run build` for client build validation; use the browser-control skill for safe, user-visible workflow checks. The server and client test runners are serialized with `--test-concurrency=1` to keep resource use predictable; preserve this setting.
 - Editing server files restarts the API (`node --watch`); wait for "API listening" before checking API behavior.
 - Preserve key flows: register/login, create tasks of all four frequencies, edit after snooze or missed (no stale "snoozed until" or "missed occurrence"), keep missed tasks actionable until completion or the end of their scheduled local due day, repeated 30-minute snoozes, complete, clear history and notifications, and delete individual history/notifications/archived tasks.
 

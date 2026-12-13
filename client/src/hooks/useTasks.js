@@ -22,7 +22,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
       setTasks(result.tasks);
     }
-  }, [api]);
+  }, [api, activeUserId]);
 
   async function openArchivedTasks() {
     const requestUserId = activeUserId.current;
@@ -65,6 +65,8 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     if (!user || tab !== 'tasks' || archivedLoaded || archivedRestoreRequested.current) return;
     archivedRestoreRequested.current = true;
     void openArchivedTasks();
+    // openArchivedTasks is left out on purpose: it is recreated every render, and
+    // archivedRestoreRequested already limits this to one request.
   }, [user, tab, showArchived, archivedLoaded]);
 
   // Used by the combined data refresh: begin() claims a generation, apply() commits it.

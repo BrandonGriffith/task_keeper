@@ -31,6 +31,7 @@ import { TaskCard } from './components/TaskCard.jsx';
 import { TaskForm } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandMark.jsx';
+import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
@@ -54,6 +55,7 @@ function currentPageDetails(tab, agendaSection, showArchived) {
 
 export default function App() {
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
+  const [brandIcon, setBrandIcon] = useState(() => readBrandIcon());
   const [darkMode, setDarkMode] = useState(() => {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
@@ -145,6 +147,8 @@ export default function App() {
     applyHistoryRefresh(historyData, historyRefresh.request);
     applyNotificationRefresh(notificationData, notificationRefresh.request);
     setSettings(settingsData);
+    // Only api is a dependency on purpose: the slice helpers are recreated every
+    // render, and the generation counters above already reject stale results.
   }, [api]);
 
   const {
@@ -258,7 +262,7 @@ export default function App() {
     refreshData().catch((error) => {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     });
-  }, [user, refreshData]);
+  }, [user, refreshData, activeUserId, setPageError]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return undefined;
@@ -277,7 +281,7 @@ export default function App() {
       if (isCalendar && !cancelled) setCalendarRefreshing(false);
     });
     return () => { cancelled = true; };
-  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry]);
+  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, setPageError]);
 
   useEffect(() => {
     if (!user) return;
@@ -322,88 +326,83 @@ export default function App() {
     notify(modalTask?.id ? 'Task updated.' : 'Task added.');
   }
 
-  async function completeOccurrence(id) {
+  // Runs a task action for the signed-in user: call the API, refresh, then
+  // confirm. Errors are shown only if the same user is still signed in.
+  async function runTaskAction(request, successMessage, onSuccess = () => {}) {
     const requestUserId = activeUserId.current;
     try {
-      await api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' });
+      await request();
+      onSuccess();
       await refreshSavedData();
-      notify('Nice work. That occurrence is complete.');
+      notify(successMessage);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
-  async function snoozeOccurrence(id) {
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' });
-      await refreshSavedData();
-      notify('Reminder snoozed for 30 minutes.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+  function removeArchivedTask(id) {
+    setArchivedTasks((items) => items.filter((task) => task.id !== id));
   }
 
-  async function archiveTask(id) {
-    if (!window.confirm('Archive this task? Its history will be kept.')) return;
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/${id}`, { method: 'DELETE' });
-      await refreshSavedData();
-      notify('Task archived. Its history is still available.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+  function completeOccurrence(id) {
+    return runTaskAction(
+      () => api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' }),
+      'Nice work. That occurrence is complete.',
+    );
   }
 
-  async function restoreTask(id) {
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' });
-      setArchivedTasks((items) => items.filter((task) => task.id !== id));
-      await refreshSavedData();
-      notify('Task restored.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+  function snoozeOccurrence(id) {
+    return runTaskAction(
+      () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
+      'Reminder snoozed for 30 minutes.',
+    );
   }
 
-  async function deleteArchivedTask(task) {
+  function archiveTask(id) {
+    if (!window.confirm('Archive this task? Its history will be kept.')) return undefined;
+    return runTaskAction(
+      () => api(`/tasks/${id}`, { method: 'DELETE' }),
+      'Task archived. Its history is still available.',
+    );
+  }
+
+  function restoreTask(id) {
+    return runTaskAction(
+      () => api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' }),
+      'Task restored.',
+      () => removeArchivedTask(id),
+    );
+  }
+
+  function deleteArchivedTask(task) {
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
-      return;
+      return undefined;
     }
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/${task.id}/permanent`, { method: 'DELETE' });
-      setArchivedTasks((items) => items.filter((item) => item.id !== task.id));
-      await refreshSavedData();
-      notify('Archived task and its history deleted.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+    return runTaskAction(
+      () => api(`/tasks/${task.id}/permanent`, { method: 'DELETE' }),
+      'Archived task and its history deleted.',
+      () => removeArchivedTask(task.id),
+    );
   }
 
   function navigateToPage(page) {
-    if (page === 'calendar') {
-      setCalendarSelectedDate(null);
+    setCalendarSelectedDate(null);
+    if (page === 'calendar' || page === 'agenda') {
       setTab('agenda');
-      setAgendaSection('calendar');
-    } else if (page === 'agenda') {
-      setCalendarSelectedDate(null);
-      setTab('agenda');
-      setAgendaSection('agenda');
+      setAgendaSection(page);
     } else if (page === 'tasks' || page === 'history' || page === 'notifications') {
-      setCalendarSelectedDate(null);
       setTab(page);
     }
   }
 
+
   if (!authChecked) {
-    return <main className="loading-screen"><BrandMark /><p>Getting things ready…</p></main>;
+    return <main className="loading-screen"><BrandMark variant={brandIcon} /><p>Getting things ready…</p></main>;
   }
   if (!user) {
     return (
       <AuthScreen
+        brandIcon={brandIcon}
         onSignedIn={handleSignedIn}
         darkMode={darkMode}
         onThemeChange={setDarkMode}
@@ -420,21 +419,35 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a
-          className="brand"
-          href="/"
-          aria-label="task_keeper home"
-          onClick={(event) => {
-            event.preventDefault();
-            setCalendarSelectedDate(null);
-            setShowArchived(false);
-            setAgendaSection('agenda');
-            setTab('tasks');
-          }}
-        >
-          <BrandMark small />
-          <span>task_keeper</span>
-        </a>
+        <div className="brand">
+          <button
+            type="button"
+            className="brand-mark-button"
+            aria-label={`Logo style: ${brandIconLabel(brandIcon)}. Change logo style`}
+            title="Change logo style"
+            onClick={() => {
+              const next = nextBrandIcon(brandIcon);
+              setBrandIcon(next);
+              saveBrandIcon(next);
+            }}
+          >
+            <BrandMark small variant={brandIcon} />
+          </button>
+          <a
+            className="brand-name"
+            href="/"
+            aria-label="task_keeper home"
+            onClick={(event) => {
+              event.preventDefault();
+              setCalendarSelectedDate(null);
+              setShowArchived(false);
+              setAgendaSection('agenda');
+              setTab('tasks');
+            }}
+          >
+            task_keeper
+          </a>
+        </div>
         <p className="sidebar-caption">YOUR SPACE</p>
         <nav className="main-nav" aria-label="Main navigation">
           <div className="desktop-nav">

@@ -200,7 +200,7 @@ export function firstOccurrence(config, now = new Date()) {
   if (config.frequency === 'once') return dueForDate(config, config.dueDate);
 
   const today = dateString(localDateParts(now, config.timezone));
-  const { year, month, day } = parseDate(today);
+  const { year, month } = parseDate(today);
   let first;
 
   if (config.frequency === 'daily') {
