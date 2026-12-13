@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import * as webPush from 'web-push';
-import { emailConfigured, pushConfigured } from './config.js';
+import { emailConfigured, emailDailyLimit, pushConfigured } from './config.js';
 import {
   buildDeliveryFailureUpdate,
   maxDeliveryAttempts,
@@ -86,6 +86,9 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       console.error(`Notification delivery ${delivery._id} was interrupted mid-send; not resending email`);
       return false;
     }
+    if (await emailLimitReached(delivery.userId, database)) {
+      throw new PermanentDeliveryError('Daily email limit reached');
+    }
     if (!await markDeliverySendStarted(delivery, database)) return false;
     try {
       await withTimeout(emailTransport().sendMail({
@@ -162,6 +165,18 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       }
     },
   });
+}
+
+// Counts emails already sent (or started) for this user in the last 24 hours.
+export async function emailLimitReached(userId, database, now = new Date()) {
+  const since = new Date(now.getTime() - 24 * 60 * 60_000);
+  const count = await database.collection('notificationDeliveries').countDocuments({
+    userId,
+    channel: 'email',
+    updatedAt: { $gte: since },
+    $or: [{ status: 'sent' }, { sendStartedAt: { $exists: true } }],
+  });
+  return count >= emailDailyLimit();
 }
 
 async function markDeliverySendStarted(delivery, database) {

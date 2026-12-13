@@ -81,6 +81,12 @@ export async function connectToDatabase() {
           { unique: true },
         ),
         connectingDatabase.collection('notificationDeliveries').createIndex({
+          userId: 1,
+          channel: 1,
+          status: 1,
+          updatedAt: -1,
+        }),
+        connectingDatabase.collection('notificationDeliveries').createIndex({
           status: 1,
           retryAfter: 1,
           updatedAt: 1,

@@ -140,6 +140,18 @@ export function emailConfigured() {
   );
 }
 
+// Per-user cap on emails sent in any 24 hours. Positive integer; invalid values use the default.
+export function emailDailyLimit(env = process.env) {
+  const text = String(env.EMAIL_DAILY_LIMIT ?? '').trim();
+  const value = Number(text);
+  return /^\d+$/.test(text) && value > 0 && Number.isSafeInteger(value) ? value : 50;
+}
+
+// New sign-ups are allowed unless REGISTRATION_ENABLED is exactly 'false' (any case).
+export function registrationEnabled(env = process.env) {
+  return String(env.REGISTRATION_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+}
+
 export function pushConfigured() {
   return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 }

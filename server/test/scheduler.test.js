@@ -744,6 +744,7 @@ test('a delivery cancelled after eligibility is checked does not reach the email
             }
             return { matchedCount: 1 };
           },
+          countDocuments: async () => 0,
           updateOne: async (filter, update) => {
             assert.deepEqual(filter, {
               _id: delivery._id,
@@ -824,6 +825,7 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
       }
       if (name === 'notificationDeliveries') {
         return {
+          countDocuments: async () => 0,
           updateOne: async () => ({ matchedCount: 1 }),
         };
       }
@@ -880,7 +882,7 @@ test('an SMTP failure before the message reached the server is retried with back
     collection(name) {
       if (name === 'notifications') return { findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }) };
       if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test' }) };
-      if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
+      if (name === 'notificationDeliveries') return { countDocuments: async () => 0, updateOne: async () => ({ matchedCount: 1 }) };
       return assert.fail(`Unexpected collection: ${name}`);
     },
   };

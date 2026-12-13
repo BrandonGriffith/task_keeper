@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Router } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { registrationEnabled } from './config.js';
 import { getDatabase } from './db.js';
 import { HttpError } from './errors.js';
 import { createAuthRateLimitStore, createRateLimitStore } from './redis.js';
@@ -79,17 +80,21 @@ const meLimiter = rateLimit({
   message: { error: 'Too many requests; please wait a moment and try again' },
 });
 
+// Addresses are not verified, so email stays off until the user turns it on.
+export const newUserNotificationPreferences = Object.freeze({
+  inAppEnabled: true,
+  systemEnabled: true,
+  emailEnabled: false,
+});
+
 router.post('/register', authLimiter, async (request, response) => {
+  if (!registrationEnabled()) throw new HttpError(403, 'New sign-ups are closed.');
   const input = parseCredentials(request.body);
   const user = {
     _id: randomUUID(),
     email: input.email,
     passwordHash: await bcrypt.hash(input.password, 12),
-    notificationPreferences: {
-      inAppEnabled: true,
-      systemEnabled: true,
-      emailEnabled: true,
-    },
+    notificationPreferences: { ...newUserNotificationPreferences },
     createdAt: new Date(),
   };
 
