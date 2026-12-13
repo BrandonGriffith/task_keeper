@@ -34,6 +34,7 @@ export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, 
                 <article
                   className={`agenda-item ${isMissed ? 'agenda-item-missed' : ''}`}
                   key={occurrence.id}
+                  data-focus-item={occurrence.id}
                 >
                   <span className="agenda-indicator" aria-hidden="true" />
                   <div className="agenda-item-copy">

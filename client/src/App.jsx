@@ -449,18 +449,26 @@ export default function App() {
   }
 
   function completeOccurrence(id) {
+    if (pendingActionKeys.current.has(id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     return runTaskAction(
       id,
       () => api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' }),
       'Nice work. That occurrence is complete.',
+      undefined,
+      focusTarget,
     );
   }
 
   function snoozeOccurrence(id) {
+    if (pendingActionKeys.current.has(id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     return runTaskAction(
       id,
       () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
       'Reminder snoozed for 30 minutes.',
+      undefined,
+      focusTarget,
     );
   }
 

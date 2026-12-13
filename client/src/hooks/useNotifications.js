@@ -5,7 +5,7 @@ import {
   loadNewUnreadNotifications,
   loadNotificationPages,
 } from '../feeds.js';
-import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
+import { captureFocusTarget, focusHeadingIfLost, restoreFocus } from '../lib/focus.js';
 import { keepIfSame } from '../lib/equality.js';
 import { useNotificationSettings } from './useNotificationSettings.js';
 
@@ -367,6 +367,7 @@ export function useNotifications({
       if (activeUserId.current !== requestUserId) return;
       notificationPageCount.current = 1;
       if (await refreshSavedData()) notify('Notifications cleared.');
+      focusHeadingIfLost();
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
@@ -376,12 +377,15 @@ export function useNotifications({
 
   async function markRead(notification) {
     if (notification.read_at || !beginNotificationRequest(notification.id)) return;
+    // The row stays but its Mark as read button is disabled; move focus to its Delete button.
+    const focusTarget = captureFocusTarget(document.activeElement, { preferSelector: '.notification-delete' });
     const requestUserId = activeUserId.current;
     notificationGeneration.current += 1;
     try {
       await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
       if (activeUserId.current !== requestUserId) return;
       await refreshNotificationsOnly();
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {

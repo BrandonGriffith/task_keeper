@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { friendlyErrorMessage } from '../api.js';
 import { loadHistoryPages } from '../feeds.js';
-import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
+import { captureFocusTarget, focusHeadingIfLost, restoreFocus } from '../lib/focus.js';
 import { keepIfSame, sameData } from '../lib/equality.js';
 
 // Decides whether the History poll must reload the full list. History that has never
@@ -146,6 +146,7 @@ export function useHistory({
       if (activeUserId.current !== requestUserId) return;
       historyPageCount.current = 1;
       if (await refreshSavedData()) notify('History cleared.');
+      focusHeadingIfLost();
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
