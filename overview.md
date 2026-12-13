@@ -266,7 +266,7 @@ The root package uses npm workspaces to coordinate the client and server:
 - `server/src/reminderRules.js` holds the reminder-eligibility and notification-preference defaults shared by the scheduler and delivery outbox.
 - `server/src/deliveryRetry.js` calculates notification delivery retry states and delays; `server/src/pushDelivery.js` tracks successful push subscriptions across retries.
 - `server/src/shutdown.js` runs ordered shutdown cleanup steps without skipping later resources after a failure.
-- `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`; server tests run serially (`--test-concurrency=1`) to limit resource use.
+- `server/test/` contains the server regression suite; `client/test/` contains client utility tests. Both use the Node.js built-in test runner through `npm test`; both run serially (`--test-concurrency=1`) to limit resource use.
 - `server/src/notifications.js` implements notification queries, read state, preferences, and push subscriptions.
 - `server/src/validation.js` validates task input and calendar constraints.
 - `server/src/config.js` loads `.env` and validates required/optional runtime configuration.
@@ -496,7 +496,7 @@ Run from the repository root:
 | `npm run docs:pdf` | Regenerates the architecture and dependencies PDF from the current project manifests |
 | `npm start` | Starts the API, MongoDB client, and reminder scheduler |
 
-Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Server tests intentionally use `--test-concurrency=1` to avoid high resource spikes; keep the tests serial when changing the test script. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
+Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Server and client tests intentionally use `--test-concurrency=1` to avoid high resource spikes; keep the tests serial when changing the test scripts. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
 
 On Windows, if PowerShell blocks the `npm.ps1` shim, run commands as `npm.cmd run dev`, `npm.cmd run build`, and similar.
 
