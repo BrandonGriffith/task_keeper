@@ -8,13 +8,29 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskSearch, setTaskSearch] = useState('');
   const [archivedTasks, setArchivedTasks] = useState([]);
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchivedState] = useState(false);
   const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [loadingArchived, setLoadingArchived] = useState(false);
   const [archivedError, setArchivedError] = useState(false);
   const taskGeneration = useRef(0);
   const archivedGeneration = useRef(0);
   const archivedRestoreRequested = useRef(false);
+  // Claimed by each archived-list open; bumped when the user leaves the archived view or
+  // the Tasks page, so a slow response cannot reopen the list afterwards.
+  const archivedOpenGeneration = useRef(0);
+
+  function cancelArchivedOpen() {
+    archivedOpenGeneration.current += 1;
+    // Let the restore effect ask again when the user comes back to an unloaded list.
+    archivedRestoreRequested.current = false;
+    setLoadingArchived(false);
+  }
+
+  // Leaving the archived view also cancels an open that is still loading.
+  function setShowArchived(value) {
+    if (!value) cancelArchivedOpen();
+    setShowArchivedState(value);
+  }
 
   // Resolves true when the response was applied, false when it was superseded.
   const refreshTasks = useCallback(async () => {
@@ -31,21 +47,24 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   async function openArchivedTasks() {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
+    const request = ++archivedOpenGeneration.current;
+    const isCurrent = () => activeUserId.current === requestUserId
+      && archivedOpenGeneration.current === request;
     setLoadingArchived(true);
     setArchivedError(false);
     try {
       const result = await api('/tasks?archived=true');
-      if (activeUserId.current !== requestUserId) return;
+      if (!isCurrent()) return;
       setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
       setArchivedLoaded(true);
-      setShowArchived(true);
+      setShowArchivedState(true);
     } catch (error) {
-      if (activeUserId.current === requestUserId) {
+      if (isCurrent()) {
         setArchivedError(true);
         setPageError(friendlyErrorMessage(error));
       }
     } finally {
-      if (activeUserId.current === requestUserId) setLoadingArchived(false);
+      if (isCurrent()) setLoadingArchived(false);
     }
   }
 
@@ -61,6 +80,13 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     setArchivedLoaded(true);
     return true;
   }
+
+  // Navigating away from Tasks abandons an archived open that is still loading.
+  useEffect(() => {
+    if (tab !== 'tasks') cancelArchivedOpen();
+    // cancelArchivedOpen only touches refs and a state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
 
   useEffect(() => {
     if (!showArchived) {
@@ -89,6 +115,8 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   function resetForActivation() {
     taskGeneration.current += 1;
     archivedGeneration.current += 1;
+    archivedOpenGeneration.current += 1;
+    archivedRestoreRequested.current = false;
     setTasksLoaded(false);
     setArchivedError(false);
   }
@@ -101,6 +129,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     setArchivedError(false);
     setTaskSearch('');
     archivedGeneration.current += 1;
+    archivedOpenGeneration.current += 1;
   }
 
   return {
