@@ -131,6 +131,12 @@ async function ownedTask(userId, taskId, session, database = getDatabase()) {
   return task;
 }
 
+// Permanent delete runs in several transactions. Once the first one has marked the task
+// (deletingAt) it can no longer be edited, restored or re-archived, only deleted further.
+function assertNotBeingDeleted(task) {
+  if (task.deletingAt) throw new HttpError(409, 'This task is being deleted permanently');
+}
+
 export async function activeTaskForOccurrence(database, occurrence, userId, now, session) {
   const task = await database.collection('tasks').findOneAndUpdate(
     { _id: occurrence.taskId, userId, archived: false },
@@ -431,6 +437,7 @@ export async function saveTask(userId, taskId, input, {
 
     if (taskId) {
       const existing = await ownedTask(userId, taskId, session, database);
+      assertNotBeingDeleted(existing);
       if (existing.archived) throw new HttpError(409, 'Restore this task before editing it');
       if (!hasSameSchedule(existing, schedule)) assertOneTimeNotInPast(schedule, now);
       first = await firstOccurrenceForTaskEdit(database, existing, schedule, now, session);
@@ -635,6 +642,7 @@ router.delete('/:id', async (request, response) => {
   const database = getDatabase();
   await withMongoTransaction(async (session) => {
     const task = await ownedTask(request.user.id, request.params.id, session);
+    assertNotBeingDeleted(task);
     if (!task.archived) {
       const now = new Date();
       await database.collection('tasks').updateOne(
@@ -662,6 +670,16 @@ export const permanentDeleteBatchSize = 1000;
 export async function deleteArchivedTaskBatch(database, userId, taskId, session, batchSize = permanentDeleteBatchSize) {
   const task = await ownedTask(userId, taskId, session, database);
   if (!task.archived) throw new HttpError(409, 'Archive this task before deleting it permanently');
+  // Mark the task in the first batch's transaction; a retried delete finds the mark and simply
+  // continues with the remaining occurrences.
+  if (!task.deletingAt) {
+    const now = new Date();
+    await database.collection('tasks').updateOne(
+      { _id: task._id, userId, archived: true },
+      { $set: { deletingAt: now, updatedAt: now } },
+      { session },
+    );
+  }
 
   const occurrences = database.collection('occurrences');
   const batch = await occurrences.find(
@@ -700,6 +718,7 @@ router.post('/:id/restore', async (request, response) => {
   const database = getDatabase();
   await withMongoTransaction(async (session) => {
     const task = await ownedTask(request.user.id, request.params.id, session);
+    assertNotBeingDeleted(task);
     if (task.archived) {
       await restoreArchivedTask(database, task, new Date(), session);
     }

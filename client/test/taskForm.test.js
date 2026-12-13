@@ -111,7 +111,7 @@ test('calendar-created tasks default to one-time on the selected calendar date',
     }));
 
     assert.match(html, /<option value="once" selected="">Doesn&#x27;t repeat<\/option>/);
-    assert.match(html, /<input type="date" required="" value="2030-01-15"/);
+    assert.match(html, /<input type="date" required="" min="\d{4}-\d{2}-\d{2}" value="2030-01-15"/);
   });
 });
 
@@ -516,5 +516,26 @@ test('hasUnsavedChanges detects edits against the initial form values', async ()
     assert.equal(hasUnsavedChanges(initial, { ...initial }), false);
     assert.equal(hasUnsavedChanges(initial, { ...initial, title: 'x' }), true);
     assert.equal(hasUnsavedChanges(initial, { ...initial, dueDay: '5' }), false);
+  });
+});
+
+test('new task dates never start in the past', async () => {
+  await withAppModule(async ({ clampNewDueDate, CalendarDayView, TaskForm }) => {
+    assert.equal(clampNewDueDate('2020-01-01', '2030-01-01', '2030-01-05'), '2030-01-05');
+    assert.equal(clampNewDueDate('2030-02-01', '2030-01-01', '2030-01-05'), '2030-02-01');
+    assert.equal(clampNewDueDate(undefined, '2030-01-01', '2030-01-05'), '2030-01-01');
+    const html = renderToStaticMarkup(React.createElement(TaskForm, {
+      task: null, initialFrequency: 'once', initialDueDate: '2030-01-15', onClose: () => {}, onSave: async () => {},
+    }));
+    assert.match(html, /<input type="date" required="" min="\d{4}-\d{2}-\d{2}" value="2030-01-15"/);
+    const props = {
+      occurrences: [], onBack: () => {}, onCreateTask: () => {}, onEdit: () => {}, onComplete: () => {},
+      onSnooze: () => {}, onArchive: () => {}, onRestore: () => {}, onDelete: () => {},
+    };
+    const now = new Date(2030, 0, 15, 12);
+    const past = renderToStaticMarkup(React.createElement(CalendarDayView, { ...props, date: new Date(2030, 0, 14), now }));
+    assert.doesNotMatch(past, /New task/);
+    const today = renderToStaticMarkup(React.createElement(CalendarDayView, { ...props, date: new Date(2030, 0, 15), now }));
+    assert.match(today, /New task/);
   });
 });

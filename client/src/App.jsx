@@ -17,7 +17,9 @@ import { useCalendar } from './hooks/useCalendar.js';
 import { useHistory } from './hooks/useHistory.js';
 import { useNotifications } from './hooks/useNotifications.js';
 import { useTasks } from './hooks/useTasks.js';
+import { useNow } from './hooks/useNow.js';
 import { currentCalendarMonth } from './calendarDates.js';
+import { applySettled } from './lib/settle.js';
 
 import {
   notificationDateFormatter,
@@ -30,14 +32,14 @@ import {
 import { AgendaView } from './components/AgendaView.jsx';
 import { CalendarView, CalendarDayView } from './components/CalendarView.jsx';
 import { TaskCard } from './components/TaskCard.jsx';
-import { TaskForm, hasUnsavedChanges } from './components/TaskForm.jsx';
+import { TaskForm, hasUnsavedChanges, clampNewDueDate } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandMark.jsx';
 import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
-export { filterTasksByQuery, hasUnsavedChanges };
+export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate };
 export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
 
 function currentPageDetails(tab, agendaSection, showArchived) {
@@ -62,6 +64,7 @@ export default function App() {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
   });
+  const now = useNow();
   const [tab, setTab] = useState('tasks');
   const [agendaSection, setAgendaSection] = useState('agenda');
   const [modalTask, setModalTask] = useState(undefined);
@@ -140,22 +143,20 @@ export default function App() {
     const historyRefresh = beginHistoryRefresh();
     const taskRequest = beginTaskRefresh();
     const notificationRefresh = beginNotificationRefresh();
-    const [taskData, historyData, notificationData, settingsData] = await Promise.all([
-      api('/tasks'),
-      loadHistoryPages(api, historyRefresh.pageCount),
-      loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
-      api('/settings/notifications'),
-    ]);
-    if (
-      !requestUserId
-      || activeUserId.current !== requestUserId
-      || refreshGeneration.current !== requestGeneration
-    ) return;
-
-    applyTaskRefresh(taskData, taskRequest);
-    applyHistoryRefresh(historyData, historyRefresh.request);
-    applyNotificationRefresh(notificationData, notificationRefresh.request);
-    setSettings(settingsData);
+    // Each slice is applied on its own, so one failed request leaves only that slice
+    // unloaded (its Retry panel) instead of discarding everything.
+    await applySettled([
+      { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
+      {
+        request: loadHistoryPages(api, historyRefresh.pageCount),
+        apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
+      },
+      {
+        request: loadNotificationPages(api, { pageCount: notificationRefresh.pageCount }),
+        apply: (data) => applyNotificationRefresh(data, notificationRefresh.request),
+      },
+      { request: api('/settings/notifications'), apply: (data) => setSettings(data) },
+    ], () => activeUserId.current === requestUserId && refreshGeneration.current === requestGeneration);
     // Only api is a dependency on purpose: the slice helpers are recreated every
     // render, and the generation counters above already reject stale results.
   }, [api]);
@@ -209,6 +210,7 @@ export default function App() {
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
+    pendingHistoryIds,
     pollHistory,
     beginHistoryRefresh,
     applyHistoryRefresh,
@@ -236,6 +238,7 @@ export default function App() {
     settingsBusy,
     settingsNotice,
     clearingNotifications,
+    pendingNotificationIds,
     browserPermission,
     browserAlertsReady,
     backgroundPushReady,
@@ -264,6 +267,7 @@ export default function App() {
     setPageError,
     tab,
     agendaSection,
+    pageLabel: currentPageDetails(tab, agendaSection, showArchived).label,
     refreshTasks,
     pollHistory,
     refreshAgenda,
@@ -281,6 +285,19 @@ export default function App() {
     const message = loadErrorMessage.current;
     if (!message) return;
     loadErrorMessage.current = '';
+    setPageError((current) => (current === message ? '' : current));
+  }, [setPageError]);
+
+  // Same idea for a failed task action: it is cleared when the next action starts.
+  const actionErrorMessage = useRef('');
+  const showActionError = useCallback((message) => {
+    actionErrorMessage.current = message;
+    setPageError(message);
+  }, [setPageError]);
+  const clearActionError = useCallback(() => {
+    const message = actionErrorMessage.current;
+    if (!message) return;
+    actionErrorMessage.current = '';
     setPageError((current) => (current === message ? '' : current));
   }, [setPageError]);
 
@@ -318,6 +335,20 @@ export default function App() {
     return () => { cancelled = true; };
   }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, showLoadError, clearLoadError]);
 
+  // Move focus to the page heading when the user switches pages (not on first load), so
+  // keyboard and screen reader users land on the new content.
+  const focusedPageKey = useRef(null);
+  useEffect(() => {
+    if (!user) {
+      focusedPageKey.current = null;
+      return;
+    }
+    const key = `${tab}|${agendaSection}`;
+    const previous = focusedPageKey.current;
+    focusedPageKey.current = key;
+    if (previous !== null && previous !== key) document.querySelector('.main-area h1')?.focus();
+  }, [user, tab, agendaSection]);
+
   const pageAlertRef = useRef(null);
   // The alert sits at the top of the page. When the user has scrolled past it, repeat the
   // friendly message in the toast so a failed action is never silent.
@@ -345,12 +376,17 @@ export default function App() {
     setModalTask(null);
   }
 
+  // Reloads data after a successful change. Resolves true when everything reloaded; on
+  // failure it shows the "saved, but not loaded" warning and resolves false so callers
+  // skip their success toast instead of contradicting it.
   async function refreshSavedData() {
     const requestUserId = activeUserId.current;
+    let refreshed = true;
     const reportRefreshFailure = (error) => {
+      refreshed = false;
       if (activeUserId.current === requestUserId) {
         console.error('Could not refresh data after a successful change.', error);
-        setPageError('Your change was saved, but the latest data could not be loaded. Please refresh.');
+        showActionError('Your change was saved, but the latest data could not be loaded. Please refresh.');
       }
     };
     await refreshAfterMutation(refreshData, reportRefreshFailure);
@@ -360,16 +396,17 @@ export default function App() {
     } else if (tab === 'tasks' && showArchived) {
       await refreshAfterMutation(refreshArchivedTasks, reportRefreshFailure);
     }
+    return refreshed;
   }
 
   async function saveTask(payload) {
+    clearActionError();
     const path = modalTask?.id ? `/tasks/${modalTask.id}` : '/tasks';
     await api(path, {
       method: modalTask?.id ? 'PATCH' : 'POST',
       body: JSON.stringify(payload),
     });
-    await refreshSavedData();
-    notify(modalTask?.id ? 'Task updated.' : 'Task added.');
+    if (await refreshSavedData()) notify(modalTask?.id ? 'Task updated.' : 'Task added.');
   }
 
   // Runs a task action for the signed-in user: call the API, refresh, then
@@ -379,14 +416,14 @@ export default function App() {
     pendingActionKeys.current.add(key);
     setPendingActions(new Set(pendingActionKeys.current));
     const requestUserId = activeUserId.current;
+    clearActionError();
     try {
       await request();
       onSuccess();
-      await refreshSavedData();
-      notify(successMessage);
+      if (await refreshSavedData()) notify(successMessage);
       restoreFocus(focusTarget);
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
     } finally {
       pendingActionKeys.current.delete(key);
       setPendingActions(new Set(pendingActionKeys.current));
@@ -647,8 +684,8 @@ export default function App() {
           <div className="page-content">
             <div className="page-intro">
               <div>
-                <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(new Date())}</p>
-                <h1>{showArchived ? 'Archived tasks' : 'Your tasks'}</h1>
+                <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(now)}</p>
+                <h1 tabIndex={-1}>{showArchived ? 'Archived tasks' : 'Your tasks'}</h1>
                 <p className="muted">
                   {showArchived ? 'Past schedules stay here, with their history intact.' : 'One-time tasks and recurring routines, all in view.'}
                 </p>
@@ -703,6 +740,7 @@ export default function App() {
                         onArchive={archiveTask}
                         onRestore={restoreTask}
                         onDelete={deleteArchivedTask}
+                        now={now}
                         busy={pendingActions.has(task.id)
                           || (task.occurrence_id ? pendingActions.has(task.occurrence_id) : false)}
                       />
@@ -734,7 +772,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">Every attempt counts</p>
-                <h1>Task history</h1>
+                <h1 tabIndex={-1}>Task history</h1>
                 <p className="muted">Completed and missed occurrences stay here.</p>
               </div>
               {historyLoaded && history.length > 0 && (
@@ -756,7 +794,7 @@ export default function App() {
                         {item.missed_at ? '!' : '✓'}
                       </span>
                       <div className="history-main">
-                        <h3>{item.title}</h3>
+                        <h3 title={item.title}>{item.title}</h3>
                         <p>Due {formatDue(item.due_at, item.timezone)}</p>
                         {item.snooze_history.map((snoozedAt, index) => (
                           <p key={`${snoozedAt}-${index}`}>
@@ -776,6 +814,7 @@ export default function App() {
                         className="quiet-button danger-button history-delete"
                         aria-label={`Delete history entry for ${item.title}`}
                         onClick={() => deleteHistoryItem(item)}
+                        disabled={pendingHistoryIds.has(item.id)}
                       >
                         Delete
                       </button>
@@ -801,7 +840,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">{agendaSection === 'calendar' ? 'Plan the month ahead' : 'Plan the week ahead'}</p>
-                <h1>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
+                <h1 tabIndex={-1}>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
                 <p className="muted">
                   {agendaSection === 'calendar'
                     ? 'Browse scheduled tasks by month; times are shown in your time zone.'
@@ -816,6 +855,7 @@ export default function App() {
                   onComplete={completeOccurrence}
                   onSnooze={snoozeOccurrence}
                   pendingActions={pendingActions}
+                  now={now}
                 />
               ) : agendaError ? (
                 <div className="empty-state">
@@ -858,13 +898,14 @@ export default function App() {
                   ));
                 }}
                 onGoToToday={() => {
-                  const now = new Date();
-                  setCalendarMonth(localCalendarDate(now.getFullYear(), now.getMonth(), 1));
+                  const today = new Date();
+                  setCalendarMonth(localCalendarDate(today.getFullYear(), today.getMonth(), 1));
                 }}
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
                 busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
+                now={now}
               />
             ) : (
               <div className="empty-state" role="status">
@@ -879,7 +920,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">A gentle nudge</p>
-                <h1>Notifications</h1>
+                <h1 tabIndex={-1}>Notifications</h1>
                 <p className="muted">Reminders and schedule updates from your tasks.</p>
               </div>
               {notifications.length > 0 && (
@@ -917,7 +958,7 @@ export default function App() {
                         className="notification-content"
                         onClick={() => markRead(notification)}
                         aria-label={`${notification.read_at ? '' : 'Mark as read: '}${notification.title}. ${notification.body}`}
-                        disabled={Boolean(notification.read_at)}
+                        disabled={Boolean(notification.read_at) || pendingNotificationIds.has(notification.id)}
                       >
                         <span className="notification-indicator" />
                         <span className="notification-copy">
@@ -931,6 +972,7 @@ export default function App() {
                         className="quiet-button danger-button notification-delete"
                         aria-label={`Delete notification: ${notification.title}`}
                         onClick={() => deleteNotification(notification)}
+                        disabled={pendingNotificationIds.has(notification.id)}
                       >
                         Delete
                       </button>

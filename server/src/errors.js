@@ -5,6 +5,30 @@ export class HttpError extends Error {
   }
 }
 
+const unavailableMessage = 'The service is temporarily unavailable. Please try again in a moment';
+const retryAfterSeconds = '5';
+const databaseUnavailableErrorNames = new Set([
+  'MongoServerSelectionError',
+  'MongoNetworkError',
+  'MongoNetworkTimeoutError',
+  'MongoNotConnectedError',
+  'MongoTopologyClosedError',
+]);
+
+// 503 for "the database is not connected / unreachable" so clients retry instead of seeing a 500.
+export class DatabaseUnavailableError extends HttpError {
+  constructor(message = 'MongoDB is not connected') {
+    super(503, unavailableMessage);
+    this.name = 'DatabaseUnavailableError';
+    this.detail = message;
+  }
+}
+
+export function isDatabaseUnavailableError(error) {
+  return error instanceof DatabaseUnavailableError
+    || databaseUnavailableErrorNames.has(error?.name);
+}
+
 const fieldLabels = {
   email: 'email address',
   password: 'password',
@@ -37,6 +61,12 @@ export function errorHandler(error, _request, response, _next) {
   }
   if (error.type === 'entity.too.large') {
     return response.status(413).json({ error: 'Request body is too large' });
+  }
+  if (isDatabaseUnavailableError(error)) {
+    // One line, no stack: an outage would otherwise flood the log on every request.
+    console.error(`Database unavailable: ${error.detail ?? error.message}`);
+    response.set('Retry-After', retryAfterSeconds);
+    return response.status(503).json({ error: unavailableMessage });
   }
   if (error instanceof HttpError) {
     return response.status(error.statusCode).json({ error: error.message });

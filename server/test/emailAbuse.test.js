@@ -71,7 +71,7 @@ test('an email over the daily limit is cancelled permanently without sending', a
   });
   const database = {
     collection: (name) => (name === 'users'
-      ? { findOne: async () => ({ _id: 'u1', email: 'u@example.test' }) }
+      ? { findOne: async () => ({ _id: 'u1', email: 'u@example.test', notificationPreferences: { emailEnabled: true } }) }
       : { countDocuments: async () => 1 }),
   };
   try {

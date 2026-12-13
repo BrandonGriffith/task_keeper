@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { friendlyErrorMessage } from '../api.js';
-import { dateKeyInTimezone, localTimezone, weekdays } from '../lib/format.js';
+import { dateStringInTimezone, localTimezone, weekdays } from '../lib/format.js';
 
 export function defaultTaskSchedule(now = new Date()) {
   const suggested = new Date(now.getTime() + 10 * 60_000);
@@ -17,6 +17,12 @@ export function defaultTaskSchedule(now = new Date()) {
 
 export function hasUnsavedChanges(initial, current) {
   return Object.keys(initial).some((key) => String(initial[key]) !== String(current[key]));
+}
+
+// A prefilled date (for example from the Calendar) can never start in the past.
+export function clampNewDueDate(initialDueDate, fallback, today) {
+  if (!initialDueDate) return fallback;
+  return initialDueDate < today ? today : initialDueDate;
 }
 
 export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', initialDueDate }) {
@@ -86,7 +92,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     title: task?.title ?? '',
     description: task?.description ?? '',
     frequency: task?.frequency ?? initialFrequency,
-    dueDate: task?.due_date ?? initialDueDate ?? defaults.dueDate,
+    dueDate: task?.due_date ?? clampNewDueDate(initialDueDate, defaults.dueDate, dateStringInTimezone(now, localTimezone())),
     dueTime: task?.due_time?.slice(0, 5) ?? defaults.dueTime,
     timezone: task?.timezone ?? localTimezone(),
     weeklyDay: task?.weekly_day ?? defaults.weeklyDay,
@@ -101,7 +107,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     onClose();
   };
   const [error, setError] = useState('');
-  const today = dateKeyInTimezone(now, form.timezone);
+  const today = dateStringInTimezone(now, form.timezone);
   const yearDays = new Date(2000, form.yearlyMonth, 0).getDate();
   const allowedYearDays = form.yearlyMonth === 2 ? Math.min(yearDays, 28) : yearDays;
 
@@ -212,7 +218,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
                 <input
                   type="date"
                   required
-                  min={!task && !initialDueDate ? today : undefined}
+                  min={!task ? today : undefined}
                   value={form.dueDate}
                   onChange={(event) => setForm({ ...form, dueDate: event.target.value })}
                 />

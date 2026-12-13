@@ -34,13 +34,13 @@ const task = {
   dueTime: '11:59',
 };
 
-test('partial notification preferences default missing channels to enabled', () => {
+test('partial notification preferences default in-app and system on, email off', () => {
   assert.deepEqual(notificationPreferences({
     notificationPreferences: { inAppEnabled: false },
   }), {
     inAppEnabled: false,
     systemEnabled: true,
-    emailEnabled: true,
+    emailEnabled: false,
   });
 });
 
@@ -822,7 +822,7 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
       }
       if (name === 'users') {
         return {
-          findOne: async () => ({ _id: 'user-1', email: 'user@example.test' }),
+          findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }),
         };
       }
       if (name === 'notificationDeliveries') {
@@ -883,7 +883,7 @@ test('an SMTP failure before the message reached the server is retried with back
   const database = {
     collection(name) {
       if (name === 'notifications') return { findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }) };
-      if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test' }) };
+      if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
       if (name === 'notificationDeliveries') return { countDocuments: async () => 0, updateOne: async () => ({ matchedCount: 1 }) };
       return assert.fail(`Unexpected collection: ${name}`);
     },
@@ -1101,7 +1101,7 @@ test('sendDelivery cancels missed reminders made stale by snooze, edit, completi
 
 test('reminder rules handle a missing task or user and copy only schedule fields', () => {
   assert.equal(missedOccurrenceReminderEligible({ dueAt: new Date() }, null), false);
-  const allOn = { inAppEnabled: true, systemEnabled: true, emailEnabled: true };
+  const allOn = { inAppEnabled: true, systemEnabled: true, emailEnabled: false };
   assert.deepEqual(notificationPreferences(undefined), allOn);
   assert.deepEqual(notificationPreferences(null), allOn);
 

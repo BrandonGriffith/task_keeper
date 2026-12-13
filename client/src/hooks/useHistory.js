@@ -18,6 +18,10 @@ export function useHistory({
   const [historyNextCursor, setHistoryNextCursor] = useState(null);
   const [loadingOlderHistory, setLoadingOlderHistory] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
+  // Entry ids whose delete request is running: the ref blocks re-entry before React
+  // re-renders, the state disables the matching button.
+  const pendingDeleteIds = useRef(new Set());
+  const [pendingHistoryIds, setPendingHistoryIds] = useState(() => new Set());
   const historyLoadInFlight = useRef(false);
   const historyGeneration = useRef(0);
   const historyPageCount = useRef(1);
@@ -85,11 +89,15 @@ export function useHistory({
   }
 
   async function deleteHistoryItem(item) {
+    if (pendingDeleteIds.current.has(item.id)) return;
     if (!window.confirm(`Delete this history entry for "${item.title}"? Its linked notifications will also be deleted. Any active missed task will remain in My tasks.`)) {
       return;
     }
+    if (pendingDeleteIds.current.has(item.id)) return;
     const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
+    pendingDeleteIds.current.add(item.id);
+    setPendingHistoryIds(new Set(pendingDeleteIds.current));
     refreshGeneration.current += 1;
     historyGeneration.current += 1;
     historyLoadInFlight.current = false;
@@ -97,11 +105,13 @@ export function useHistory({
     try {
       await api(`/tasks/history/${item.id}`, { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
-      await refreshSavedData();
-      notify('History entry deleted.');
+      if (await refreshSavedData()) notify('History entry deleted.');
       restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+    } finally {
+      pendingDeleteIds.current.delete(item.id);
+      setPendingHistoryIds(new Set(pendingDeleteIds.current));
     }
   }
 
@@ -119,8 +129,7 @@ export function useHistory({
       await api('/tasks/history', { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
       historyPageCount.current = 1;
-      await refreshSavedData();
-      notify('History cleared.');
+      if (await refreshSavedData()) notify('History cleared.');
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
@@ -164,6 +173,7 @@ export function useHistory({
     historyNextCursor,
     loadingOlderHistory,
     clearingHistory,
+    pendingHistoryIds,
     refreshHistory,
     pollHistory,
     beginHistoryRefresh,

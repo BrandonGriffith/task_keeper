@@ -81,11 +81,22 @@ const healthLimiter = rateLimit({
   message: apiLimitMessage,
 });
 
-app.get('/api/health', healthLimiter, async (_request, response) => {
-  await getDatabase().command({ ping: 1 });
-  if (!await isSchedulerHealthy()) return response.status(503).json({ status: 'degraded' });
+// Reports degraded (503) when the database ping fails or the scheduler has stalled.
+export async function healthHandler(_request, response, {
+  ping = () => getDatabase().command({ ping: 1 }),
+  schedulerHealthy = isSchedulerHealthy,
+} = {}) {
+  try {
+    await ping();
+    if (!await schedulerHealthy()) return response.status(503).json({ status: 'degraded' });
+  } catch (error) {
+    console.error(`Health check failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    return response.status(503).json({ status: 'degraded' });
+  }
   return response.json({ status: 'ok' });
-});
+}
+
+app.get('/api/health', healthLimiter, (request, response) => healthHandler(request, response));
 
 app.use('/api/auth', authRouter);
 app.use('/api/tasks', requireAuth, apiLimiter, historyRouter, tasksRouter);

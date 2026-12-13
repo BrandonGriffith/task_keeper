@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { DatabaseUnavailableError } from './errors.js';
 import { maxDeliveryAttempts } from './deliveryRetry.js';
 
 let client;
@@ -14,8 +15,9 @@ export function databaseForUri(mongoClient, uri, explicitName) {
 const day = 24 * 60 * 60;
 
 // Extra indexes for lookups by source occurrence / notification, plus retention (TTL) rules.
-// Delivery TTLs only match terminal states (equality filters keep them valid on every MongoDB
-// version), so deliveries that are pending, waiting, sending or still retrying are never expired.
+// Delivery TTLs use equality partial filters (valid on every MongoDB version; $in is not). They
+// match terminal states plus pending/waiting deliveries untouched for 30 days; sending and
+// still-retrying (failed, attempts left) deliveries are never expired.
 export const retentionIndexes = [
   { collection: 'notifications', key: { userId: 1, sourceOccurrenceId: 1 }, options: { name: 'userId_sourceOccurrenceId' } },
   { collection: 'notificationDeliveries', key: { userId: 1, notificationId: 1 }, options: { name: 'userId_notificationId' } },
@@ -28,12 +30,41 @@ export const retentionIndexes = [
     ['sent', { status: 'sent' }],
     ['cancelled', { status: 'cancelled' }],
     ['failed_exhausted', { status: 'failed', attempts: { $gte: maxDeliveryAttempts } }],
+    // Deliveries nothing has picked up for 30 days (a channel that was never configured, or a
+    // backlog from before channels were checked) are dropped; live ones are touched far sooner.
+    ['pending', { status: 'pending' }],
+    ['waiting_for_configuration', { status: 'waiting_for_configuration' }],
   ].map(([name, partialFilterExpression]) => ({
     collection: 'notificationDeliveries',
     key: { updatedAt: 1 },
     options: { name: `updatedAt_ttl_30d_${name}`, expireAfterSeconds: 30 * day, partialFilterExpression },
   })),
 ];
+
+export const reminderUniqueIndex = {
+  key: { userId: 1, sourceOccurrenceId: 1 },
+  options: {
+    name: 'userId_sourceOccurrenceId_reminder_unique',
+    unique: true,
+    partialFilterExpression: { kind: 'reminder' },
+  },
+};
+
+// Older versions inserted a new reminder on every snooze expiry, so existing data can hold
+// several reminders per occurrence. Building the unique index would then fail and block startup.
+// Instead of deleting user data at boot, try to build it and, on a duplicate-key failure, log a
+// warning and carry on: the scheduler refreshes (never inserts) once a reminder exists, so no new
+// duplicates appear, and the index is built on a later start after the old rows expire (90 days).
+export async function ensureReminderUniqueIndex(collection, logger = console) {
+  try {
+    await collection.createIndex(reminderUniqueIndex.key, reminderUniqueIndex.options);
+    return true;
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    logger.warn('Skipped the unique reminder index because duplicate reminder notifications already exist; it will be created once they expire.');
+    return false;
+  }
+}
 
 export function isLegacyActiveOccurrenceIndex(index) {
   return index.unique
@@ -113,6 +144,7 @@ export async function connectToDatabase() {
             partialFilterExpression: { occurrenceId: { $type: 'string' } },
           },
         ),
+        ensureReminderUniqueIndex(connectingDatabase.collection('notifications')),
         connectingDatabase.collection('pushSubscriptions').createIndex({ endpoint: 1 }, { unique: true }),
         connectingDatabase.collection('pushSubscriptions').createIndex({ userId: 1 }),
         connectingDatabase.collection('notificationDeliveries').createIndex(
@@ -156,12 +188,12 @@ export async function connectToDatabase() {
 }
 
 export function getDatabase() {
-  if (!database) throw new Error('MongoDB is not connected');
+  if (!database) throw new DatabaseUnavailableError();
   return database;
 }
 
 export function getMongoClient() {
-  if (!client) throw new Error('MongoDB is not connected');
+  if (!client) throw new DatabaseUnavailableError();
   return client;
 }
 

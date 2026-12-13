@@ -18,6 +18,20 @@ import { withTimeout } from './shutdown.js';
 const sendTimeoutMs = 30_000;
 // A claim is stale after five minutes without an update; renew well before that.
 const claimRenewIntervalMs = 40_000;
+export const deliveryConcurrency = 5;
+
+// Runs worker over items with at most `limit` in flight. Workers handle their own errors.
+export async function runWithConcurrency(items, limit, worker) {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next];
+      next += 1;
+      await worker(item);
+    }
+  });
+  await Promise.all(lanes);
+}
 
 export function emailTransport() {
   const secure = process.env.EMAIL_SMTP_SECURE === 'true';
@@ -320,8 +334,7 @@ export async function processDeliveryOutbox({
     ],
   }).sort({ updatedAt: 1 }).limit(50).toArray();
 
-  for (const delivery of deliveries) {
-    if (!isActive()) break;
+  const handle = async (delivery) => {
     const stale = delivery.status === 'sending';
     const filter = stale
       ? {
@@ -352,7 +365,7 @@ export async function processDeliveryOutbox({
       },
       { returnDocument: 'after' },
     );
-    if (!claimed) continue;
+    if (!claimed) return;
 
     const heartbeat = setInterval(() => {
       void collection.updateOne(
@@ -368,5 +381,18 @@ export async function processDeliveryOutbox({
     } finally {
       clearInterval(heartbeat);
     }
+  };
+  // Different users are delivered concurrently (bounded); one user's deliveries stay in order so
+  // the per-user daily email limit check is never racing its own sends.
+  const byUser = new Map();
+  for (const delivery of deliveries) {
+    const key = delivery.userId ?? delivery._id;
+    byUser.set(key, [...(byUser.get(key) ?? []), delivery]);
   }
+  await runWithConcurrency([...byUser.values()], deliveryConcurrency, async (group) => {
+    for (const delivery of group) {
+      if (!isActive()) return;
+      await handle(delivery);
+    }
+  });
 }

@@ -148,6 +148,12 @@ export function calendarDaysForMonth(month) {
   );
 }
 
+// YYYY-MM-DD for an instant in a timezone (the format date inputs use).
+export function dateStringInTimezone(instant, timezone) {
+  const key = String(dateKeyInTimezone(instant, timezone)).padStart(8, '0');
+  return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+}
+
 export function localDateKey(date) {
   return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
 }

@@ -7,6 +7,7 @@ import { registrationEnabled } from './config.js';
 import { getDatabase } from './db.js';
 import { HttpError } from './errors.js';
 import { createAuthRateLimitStore, createRateLimitStore } from './redis.js';
+import { defaultNotificationPreferences } from './reminderRules.js';
 import { parseCredentials, parseLoginCredentials } from './validation.js';
 
 const router = Router();
@@ -112,11 +113,7 @@ const meLimiter = rateLimit({
 });
 
 // Addresses are not verified, so email stays off until the user turns it on.
-export const newUserNotificationPreferences = Object.freeze({
-  inAppEnabled: true,
-  systemEnabled: true,
-  emailEnabled: false,
-});
+export const newUserNotificationPreferences = defaultNotificationPreferences;
 
 router.post('/register', authLimiter, async (request, response) => {
   if (!registrationEnabled()) throw new HttpError(403, 'New sign-ups are closed.');

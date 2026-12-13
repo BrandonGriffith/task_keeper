@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MongoClient } from 'mongodb';
-import { assertTransactionCapable, databaseForUri, transactionOptions, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
+import { ensureReminderUniqueIndex, assertTransactionCapable, databaseForUri, transactionOptions, isLegacyActiveOccurrenceIndex, retentionIndexes } from '../src/db.js';
 
 test('database selection supports replica-set URIs and preserves the documented default', () => {
   for (const [uri, explicitName, expected] of [
@@ -44,11 +44,11 @@ test('retention indexes expire only finished data and never in-progress deliveri
   assert.equal(notificationTtl.options.expireAfterSeconds, 90 * day);
 
   const deliveryTtl = ttl.filter(({ collection }) => collection === 'notificationDeliveries');
-  assert.equal(deliveryTtl.length, 3);
+  assert.equal(deliveryTtl.length, 5);
   for (const { key, options } of deliveryTtl) {
     assert.deepEqual(key, { updatedAt: 1 });
     assert.equal(options.expireAfterSeconds, 30 * day);
-    assert.ok(['sent', 'cancelled', 'failed'].includes(options.partialFilterExpression.status));
+    assert.ok(['sent', 'cancelled', 'failed', 'pending', 'waiting_for_configuration'].includes(options.partialFilterExpression.status));
   }
   const failed = deliveryTtl.find(({ options }) => options.partialFilterExpression.status === 'failed');
   assert.deepEqual(failed.options.partialFilterExpression.attempts, { $gte: 5 });
@@ -67,4 +67,15 @@ test('startup check accepts replica sets and mongos but rejects standalone serve
 test('transactions use majority durability', () => {
   assert.equal(transactionOptions.writeConcern.w, 'majority');
   assert.equal(transactionOptions.readConcern.level, 'snapshot');
+});
+
+test('the unique reminder index tolerates existing duplicates without crashing startup', async () => {
+  const warnings = [];
+  const logger = { warn: (message) => warnings.push(message) };
+  const duplicates = { createIndex: async () => { throw Object.assign(new Error('dup'), { code: 11000 }); } };
+  assert.equal(await ensureReminderUniqueIndex(duplicates, logger), false);
+  assert.equal(warnings.length, 1);
+  assert.equal(await ensureReminderUniqueIndex({ createIndex: async () => 'ok' }, logger), true);
+  const broken = { createIndex: async () => { throw Object.assign(new Error('boom'), { code: 1 }); } };
+  await assert.rejects(ensureReminderUniqueIndex(broken, logger), /boom/);
 });

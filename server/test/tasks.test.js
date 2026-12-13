@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { HttpError } from '../src/errors.js';
 import {
   clearHistoryBatch,
   historyClearFilter,
@@ -1339,6 +1340,7 @@ function batchDatabase(state) {
         },
       }),
       findOne: async () => state.task,
+      updateOne: async (filter, update) => { Object.assign(state.task, update.$set); },
       updateMany: async (filter) => { state.retained.push(...filter._id.$in); state.rows = state.rows.filter((row) => !filter._id.$in.includes(row._id)); },
       deleteMany: async (filter) => { if (name === 'occurrences') { state.deleted.push(filter._id.$in.length); taken(filter._id.$in); } },
       deleteOne: async () => { state.taskDeleted = true; },
@@ -1374,8 +1376,31 @@ test('permanent delete removes occurrences in batches and the task last', async 
   assert.deepEqual(results, [false, false, true]);
   assert.deepEqual(state.deleted, [2, 1]);
   assert.equal(state.taskDeleted, true);
+  assert.ok(state.task.deletingAt instanceof Date);
   state.task = { _id: 't1', userId: 'u1', archived: false };
   await assert.rejects(deleteArchivedTaskBatch(database, 'u1', 't1', {}, 2), /Archive this task/);
+});
+
+test('a retried permanent delete of a task already marked deleting continues without re-marking', async () => {
+  const deletingAt = new Date('2026-01-01T00:00:00Z');
+  const state = {
+    rows: [{ _id: 'o0' }], deleted: [], retained: [],
+    task: { _id: 't1', userId: 'u1', archived: true, deletingAt },
+  };
+  const database = batchDatabase(state);
+  assert.equal(await deleteArchivedTaskBatch(database, 'u1', 't1', {}, 2), false);
+  assert.equal(await deleteArchivedTaskBatch(database, 'u1', 't1', {}, 2), true);
+  assert.equal(state.task.deletingAt, deletingAt);
+});
+
+test('editing a task that is being deleted permanently is rejected', async () => {
+  const database = { collection: () => ({ findOne: async () => ({ _id: 't1', userId: 'u1', archived: true, deletingAt: new Date() }) }) };
+  await assert.rejects(
+    saveTask('u1', 't1', { frequency: 'daily', dueTime: '09:00', timezone: 'UTC', title: 'x' }, {
+      database, transaction: (callback) => callback({}),
+    }),
+    (error) => error instanceof HttpError && error.statusCode === 409 && /being deleted/.test(error.message),
+  );
 });
 
 test('one-time tasks cannot be scheduled in the past beyond a one-minute grace', () => {

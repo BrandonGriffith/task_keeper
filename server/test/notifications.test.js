@@ -11,7 +11,7 @@ const subscription = {
   keys: { p256dh: 'public-key', auth: 'auth-key' },
 };
 
-test('push subscription registration scopes updates to the current account', async () => {
+test('push subscription registration reassigns the endpoint to the current account', async () => {
   let update;
   const collection = {
     async findOne() { return null; },
@@ -24,48 +24,26 @@ test('push subscription registration scopes updates to the current account', asy
 
   await upsertPushSubscription(collection, 'user-2', subscription, now);
 
-  assert.deepEqual(update[0], { endpoint: subscription.endpoint, userId: 'user-2' });
-  assert.deepEqual(update[1].$set, { subscription });
-  assert.deepEqual(update[1].$setOnInsert, {
-    _id: update[1].$setOnInsert._id,
-    userId: 'user-2',
-    createdAt: now,
-  });
+  assert.deepEqual(update[0], { endpoint: subscription.endpoint });
+  assert.deepEqual(update[1].$set, { subscription, userId: 'user-2', updatedAt: now });
+  assert.deepEqual(update[1].$setOnInsert, { _id: update[1].$setOnInsert._id, createdAt: now });
   assert.equal(typeof update[1].$setOnInsert._id, 'string');
   assert.deepEqual(update[2], { upsert: true });
 });
 
-test('push subscription registration reports endpoints owned by another account as a conflict', async () => {
+test('push subscription registration retries once after a concurrent insert of the same endpoint', async () => {
+  let writes = 0;
   const collection = {
     async countDocuments() { return 0; },
+    async findOne() { return null; },
     async updateOne() {
-      throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
-    },
-    async findOne(filter) {
-      return filter.userId ? null : { userId: 'user-1' };
-    },
-  };
-
-  await assert.rejects(
-    upsertPushSubscription(collection, 'user-2', subscription),
-    (error) => error instanceof HttpError && error.statusCode === 409,
-  );
-});
-
-test('push subscription registration treats a concurrent insert by the same account as success', async () => {
-  const collection = {
-    async updateOne() {
-      throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
-    },
-    async countDocuments() { return 0; },
-    async findOne(filter) {
-      if (filter.userId) return null;
-      assert.deepEqual(filter, { endpoint: subscription.endpoint });
-      return { userId: 'user-2' };
+      writes += 1;
+      if (writes === 1) throw Object.assign(new Error('duplicate endpoint'), { code: 11000 });
     },
   };
 
   await assert.doesNotReject(upsertPushSubscription(collection, 'user-2', subscription));
+  assert.equal(writes, 2);
 });
 
 test('push subscription endpoints must use an allowed secure notification host', () => {

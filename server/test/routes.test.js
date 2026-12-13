@@ -3,7 +3,7 @@ import test from 'node:test';
 
 const originalRedisUrl = process.env.REDIS_URL;
 process.env.REDIS_URL = '';
-const { default: app } = await import('../src/app.js');
+const { default: app, healthHandler } = await import('../src/app.js');
 const { default: historyRouter } = await import('../src/history.js');
 const { default: tasksRouter } = await import('../src/tasks.js');
 if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
@@ -29,4 +29,27 @@ test('history routes are mounted before the task router so /history is never a t
     routes(historyRouter).sort(),
     ['delete /history', 'delete /history/:id', 'get /history'],
   );
+});
+
+test('health reports degraded instead of throwing when the database ping fails', async () => {
+  const original = console.error;
+  console.error = () => {};
+  const reply = () => ({
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+  });
+  try {
+    const failed = reply();
+    await healthHandler({}, failed, { ping: async () => { throw new Error('down'); }, schedulerHealthy: async () => true });
+    assert.deepEqual([failed.statusCode, failed.body], [503, { status: 'degraded' }]);
+    const stale = reply();
+    await healthHandler({}, stale, { ping: async () => {}, schedulerHealthy: async () => false });
+    assert.deepEqual([stale.statusCode, stale.body], [503, { status: 'degraded' }]);
+    const ok = reply();
+    await healthHandler({}, ok, { ping: async () => {}, schedulerHealthy: async () => true });
+    assert.deepEqual([ok.statusCode, ok.body], [200, { status: 'ok' }]);
+  } finally {
+    console.error = original;
+  }
 });

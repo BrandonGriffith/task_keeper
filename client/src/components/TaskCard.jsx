@@ -15,20 +15,21 @@ export function TaskCard({
   onDelete,
   showDisabledComplete = false,
   busy = false,
+  now = new Date(),
 }) {
   const isOpen = Boolean(task.occurrence_id);
-  const dueNow = task.due_at && new Date(task.due_at) <= new Date();
+  const dueNow = task.due_at && new Date(task.due_at) <= now;
   const dueDay = task.due_at && task.timezone
     ? dateKeyInTimezone(new Date(task.due_at), task.timezone)
     : null;
   const canComplete = dueDay !== null
-    && dueDay === dateKeyInTimezone(new Date(), task.timezone);
+    && dueDay === dateKeyInTimezone(now, task.timezone);
   const completeHelpId = `complete-help-${task.id}-${task.occurrence_id ?? task.due_at ?? 'none'}`;
   const completeHelp = task.archived || canComplete && isOpen ? null
     : isOpen ? 'Can be completed on the due day'
       : showDisabledComplete ? 'Only the current occurrence can be completed' : null;
   const isMissed = task.occurrence_status === 'missed';
-  const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > new Date();
+  const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > now;
   const dueLabel = isSnoozed
     ? 'Snoozed until'
     : isMissed ? 'Missed occurrence'

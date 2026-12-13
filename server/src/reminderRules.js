@@ -1,3 +1,4 @@
+import { emailConfigured, pushConfigured } from './config.js';
 import { missedOccurrenceExpiresAt } from './recurrence.js';
 
 // Small rules shared by the scheduler (which creates reminders) and the
@@ -22,11 +23,32 @@ export function missedOccurrenceReminderEligible(occurrence, task, now = new Dat
   return expiresAt > now;
 }
 
+// Single source of defaults for notification preferences. Addresses are not verified, so email
+// stays off (for new and legacy accounts alike) until the user turns it on.
+export const defaultNotificationPreferences = Object.freeze({
+  inAppEnabled: true,
+  systemEnabled: true,
+  emailEnabled: false,
+});
+
 export function notificationPreferences(user) {
   const preferences = user?.notificationPreferences ?? {};
   return {
-    inAppEnabled: preferences.inAppEnabled ?? true,
-    systemEnabled: preferences.systemEnabled ?? true,
-    emailEnabled: preferences.emailEnabled ?? true,
+    inAppEnabled: preferences.inAppEnabled ?? defaultNotificationPreferences.inAppEnabled,
+    systemEnabled: preferences.systemEnabled ?? defaultNotificationPreferences.systemEnabled,
+    emailEnabled: preferences.emailEnabled ?? defaultNotificationPreferences.emailEnabled,
   };
+}
+
+// Delivery channels a reminder should create rows for. Channels whose transport is not
+// configured are skipped so they cannot pile up forever, and 10-minute repeats skip email.
+export function reminderDeliveryChannels(preferences, {
+  repeated = false,
+  emailAvailable = emailConfigured(),
+  pushAvailable = pushConfigured(),
+} = {}) {
+  const channels = [];
+  if (preferences.systemEnabled && pushAvailable) channels.push('system');
+  if (preferences.emailEnabled && emailAvailable && !repeated) channels.push('email');
+  return channels;
 }

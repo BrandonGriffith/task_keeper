@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { errorHandler, HttpError } from '../src/errors.js';
+import { DatabaseUnavailableError, errorHandler, HttpError } from '../src/errors.js';
 
 function responseRecorder() {
   return {
@@ -8,6 +8,11 @@ function responseRecorder() {
     body: null,
     status(statusCode) {
       this.statusCode = statusCode;
+      return this;
+    },
+    headers: {},
+    set(name, value) {
+      this.headers[name] = value;
       return this;
     },
     json(body) {
@@ -86,5 +91,28 @@ test('validationMessage names each user-fixable field and falls back safely', as
   }
   for (const error of [{}, { issues: [] }, { issues: [{ path: [] }] }, { issues: [{ path: ['constructor'] }] }, { issues: [{ path: [0] }] }]) {
     assert.equal(validationMessage(error), 'Request validation failed');
+  }
+});
+
+test('database outages become a 503 with Retry-After and a one-line log', () => {
+  const original = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    for (const error of [
+      new DatabaseUnavailableError(),
+      Object.assign(new Error('Server selection timed out'), { name: 'MongoServerSelectionError' }),
+      Object.assign(new Error('socket closed'), { name: 'MongoNetworkError' }),
+      Object.assign(new Error('not connected'), { name: 'MongoNotConnectedError' }),
+    ]) {
+      const response = handle(error);
+      assert.equal(response.statusCode, 503);
+      assert.equal(response.headers['Retry-After'], '5');
+      assert.match(response.body.error, /temporarily unavailable/);
+    }
+    assert.equal(logged.length, 4);
+    assert.ok(logged.every(([message, ...rest]) => typeof message === 'string' && rest.length === 0));
+  } finally {
+    console.error = original;
   }
 });

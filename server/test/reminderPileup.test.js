@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { insertReminder } from '../src/scheduler.js';
+import { reminderDeliveryChannels } from '../src/reminderRules.js';
 
-function mockDatabase(events, { existingNotification = null } = {}) {
+function mockDatabase(events, { existingNotification = null, title = 'Task still missed' } = {}) {
   return {
     collection: (name) => ({
       findOneAndUpdate: async (filter, update) => {
@@ -11,7 +12,7 @@ function mockDatabase(events, { existingNotification = null } = {}) {
           events.push('refresh notification');
           assert.equal(filter.userId, 'u1');
           assert.equal(filter.sourceOccurrenceId, 'o1');
-          assert.equal(update.$set.title, 'Task still missed');
+          assert.equal(update.$set.title, title);
           assert.equal(update.$set.readAt, null);
           assert.equal(update.$set.sequence, 7);
           return existingNotification;
@@ -43,26 +44,64 @@ const occurrence = { _id: 'o1', userId: 'u1', dueAt: new Date('2026-01-01T09:00:
 const task = { _id: 't1', title: 'Water plants', frequency: 'daily', timezone: 'UTC', dueTime: '09:00' };
 const user = { _id: 'u1', notificationPreferences: { emailEnabled: true, systemEnabled: true } };
 const now = new Date('2026-01-01T09:30:00Z');
+const transports = { emailAvailable: true, pushAvailable: true };
 
 test('a repeat reminder refreshes the existing notification instead of inserting another', async () => {
   const events = [];
   const database = mockDatabase(events, { existingNotification: { _id: 'old-notification' } });
-  const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database });
+  const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database, ...transports });
   assert.equal(ok, true);
   assert.deepEqual(events, [
-    'cancel', 'refresh notification', 'clear finished deliveries', 'create delivery', 'create delivery',
+    'cancel', 'refresh notification', 'clear finished deliveries', 'create delivery',
   ]);
 });
 
 test('a repeat reminder inserts a notification when none exists yet', async () => {
   const events = [];
-  const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database: mockDatabase(events) });
+  const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database: mockDatabase(events), ...transports });
   assert.equal(ok, true);
-  assert.deepEqual(events, ['cancel', 'refresh notification', 'insert notification', 'create delivery', 'create delivery']);
+  assert.deepEqual(events, ['cancel', 'refresh notification', 'insert notification', 'create delivery']);
 });
 
-test('the first reminder does not cancel anything', async () => {
+test('the first reminder does not cancel or look up anything', async () => {
   const events = [];
-  await insertReminder(occurrence, task, user, {}, { now, database: mockDatabase(events) });
+  await insertReminder(occurrence, task, user, {}, { now, refresh: false, database: mockDatabase(events), ...transports });
   assert.ok(!events.includes('cancel'));
+  assert.ok(!events.includes('refresh notification'));
+  assert.ok(events.includes('insert notification'));
+});
+
+test('a snooze-expiry reminder refreshes the existing notification with the due wording', async () => {
+  const events = [];
+  const database = mockDatabase(events, { existingNotification: { _id: 'old-notification' }, title: 'Task due' });
+  await insertReminder(occurrence, task, user, {}, { now, database, ...transports });
+  assert.ok(!events.includes('insert notification'));
+  assert.deepEqual(events.slice(0, 3), ['cancel', 'refresh notification', 'clear finished deliveries']);
+});
+
+test('repeat reminders create only the system delivery while snooze expiry also emails', async () => {
+  const channels = async (options) => {
+    const created = [];
+    const base = mockDatabase([], { title: options.repeated ? 'Task still missed' : 'Task due' });
+    const database = {
+      collection: (name) => ({
+        ...base.collection(name),
+        updateOne: async (filter) => created.push(filter.channel),
+      }),
+    };
+    await insertReminder(occurrence, task, user, {}, { now, database, ...transports, ...options });
+    return created;
+  };
+  assert.deepEqual(await channels({ repeated: true }), ['system']);
+  assert.deepEqual(await channels({}), ['system', 'email']);
+});
+
+test('channels without a configured transport get no delivery rows', () => {
+  const preferences = { systemEnabled: true, emailEnabled: true };
+  const both = { emailAvailable: true, pushAvailable: true };
+  assert.deepEqual(reminderDeliveryChannels(preferences, both), ['system', 'email']);
+  assert.deepEqual(reminderDeliveryChannels(preferences, { ...both, emailAvailable: false }), ['system']);
+  assert.deepEqual(reminderDeliveryChannels(preferences, { ...both, pushAvailable: false }), ['email']);
+  assert.deepEqual(reminderDeliveryChannels(preferences, { emailAvailable: false, pushAvailable: false }), []);
+  assert.deepEqual(reminderDeliveryChannels(preferences, { ...both, repeated: true }), ['system']);
 });
