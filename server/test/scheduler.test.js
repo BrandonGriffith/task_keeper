@@ -939,7 +939,7 @@ test('an SMTP failure before the message reached the server is retried with back
       assert.equal(updates.length, 1);
       assert.equal(updates[0][1].$set.status, 'failed');
       assert.ok(updates[0][1].$set.retryAfter instanceof Date);
-      assert.deepEqual(updates[0][1].$unset, { sendStartedAt: '', priorSendStartedAt: '' });
+      assert.deepEqual(updates[0][1].$unset, { sendStartedAt: '' });
       assert.equal(sendLog.size, 0, 'a send that never reached the server is not counted');
     }
 

@@ -264,18 +264,20 @@ async function recordDeliveryFailure(claimed, collection, error, missingConfigur
     errorMessage: message,
     missingConfiguration,
   });
+  // priorSendStartedAt stays: it records that an earlier claim may already have sent this email,
+  // and only a requested resend (which queues a fresh delivery) may clear it.
   await collection.updateOne(
     deliveryClaimFilter(claimed),
     {
       ...update,
-      $unset: { ...update.$unset, sendStartedAt: '', priorSendStartedAt: '' },
+      $unset: { ...update.$unset, sendStartedAt: '' },
     },
   );
 }
 
 export async function processClaimedDelivery(
   claimed,
-  { database, collection, send = sendDelivery },
+  { database, collection, send = (delivery) => sendDelivery(delivery, database) },
 ) {
   let notification;
   try {
@@ -401,22 +403,36 @@ export async function processDeliveryOutbox({
         attempts: { $lt: maxDeliveryAttempts },
         retryAfter: { $lte: now },
       };
-    // Remember that a stale claim had begun sending so the new claim does not blindly resend.
-    const priorSendStartedAt = stale ? delivery.sendStartedAt : undefined;
-    const claimed = await collection.findOneAndUpdate(
-      filter,
-      {
-        $set: {
-          status: 'sending',
-          claimId: randomUUID(),
-          updatedAt: new Date(),
-          ...(priorSendStartedAt ? { priorSendStartedAt } : {}),
+    const claimId = randomUUID();
+    // A stale claim may have begun sending: carry its sendStartedAt (or an earlier claim's marker)
+    // into priorSendStartedAt in the same atomic write, so the new claim never blindly resends.
+    // Other claims leave priorSendStartedAt untouched for the same reason.
+    const claimed = stale
+      ? await collection.findOneAndUpdate(
+        filter,
+        [
+          {
+            $set: {
+              status: 'sending',
+              claimId,
+              updatedAt: new Date(),
+              priorSendStartedAt: { $ifNull: ['$sendStartedAt', '$priorSendStartedAt'] },
+              attempts: { $add: [{ $ifNull: ['$attempts', 0] }, 1] },
+            },
+          },
+          { $unset: ['sendStartedAt'] },
+        ],
+        { returnDocument: 'after' },
+      )
+      : await collection.findOneAndUpdate(
+        filter,
+        {
+          $set: { status: 'sending', claimId, updatedAt: new Date() },
+          $unset: { sendStartedAt: '' },
+          $inc: { attempts: 1 },
         },
-        $unset: { sendStartedAt: '', ...(priorSendStartedAt ? {} : { priorSendStartedAt: '' }) },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after' },
-    );
+        { returnDocument: 'after' },
+      );
     if (!claimed) return;
 
     const heartbeat = setInterval(() => {
