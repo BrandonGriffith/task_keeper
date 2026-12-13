@@ -4,7 +4,7 @@
 
 `task_keeper` is a personal-first task manager. It helps people schedule one-time tasks and daily, weekly, monthly, and yearly routines, records whether individual scheduled occurrences were completed or missed, and creates reminders when an occurrence becomes due.
 
-The application is written in JavaScript and Node.js. It consists of a React browser client, an Express API, MongoDB persistence, and optional Redis-backed authentication rate limiting and short-lived API read caching. The API process also runs the background scheduler that creates occurrences and dispatches notifications.
+The application is written in JavaScript and Node.js. It consists of a React browser client, an Express API, MongoDB persistence, and optional Redis-backed rate limiting and short-lived API read caching. The API process also runs the background scheduler that creates occurrences and dispatches notifications.
 
 ## Contents
 
@@ -17,6 +17,7 @@ The application is written in JavaScript and Node.js. It consists of a React bro
 - [Dependencies](#dependencies)
 - [Configuration](#configuration)
 - [Local development and production](#local-development-and-production)
+- [Continuous integration](#continuous-integration)
 - [Scripts](#scripts)
 - [Known gotchas](#known-gotchas)
 - [Product scope](#product-scope)
@@ -25,12 +26,12 @@ The application is written in JavaScript and Node.js. It consists of a React bro
 
 - Node.js 22.12 or newer and npm.
 - A MongoDB replica set, either MongoDB Atlas or a local replica-set deployment. The application uses multi-document transactions.
-- Redis is optional; when available it shares authentication rate limits across API instances and caches per-user task lists, history, notifications, and notification settings for up to 10 seconds.
+- Redis is optional; when available it shares all rate limits (registration/sign-in, failed sign-in per account, `/api/auth/me`, signed-in API, and health) across API instances and caches per-user task lists, Agenda, Calendar ranges, history, notifications, and notification settings for up to 10 seconds. Without Redis each limiter uses process memory and reads go to MongoDB.
 - React 19 and Vite 8 for the browser client.
 - Express 5 for the API.
 - MongoDB Node.js driver 7 for persistence.
 
-Vite 8 and `concurrently` 10 require Node.js 22.12 or later (MongoDB driver 7 alone needs 20.19). A standalone local `mongod` is not sufficient for the app's transaction-based task and reminder operations.
+The project requires Node.js 22.12 or newer (`engines` in every `package.json`): `concurrently` 10 needs Node.js 22+, and on Node.js 22 Vite 8 needs 22.12+ (Vite accepts 20.19+ or 22.12+). MongoDB driver 7 alone needs 20.19+. A standalone local `mongod` is not sufficient for the app's transaction-based task and reminder operations.
 
 ## Features and behavior
 
@@ -41,8 +42,8 @@ Vite 8 and `concurrently` 10 require Node.js 22.12 or later (MongoDB driver 7 al
 - New passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's effective input limit; they are stored as bcrypt hashes. Sign-in also accepts legacy passwords up to 128 characters, although bcrypt only verifies their first 72 UTF-8 bytes.
 - Authentication uses a signed JSON Web Token in an HTTP-only cookie. The cookie is `SameSite=Lax`, valid for seven days, and marked `Secure` in production.
 - Unsafe HTTP methods require a valid `Origin` header whose host (including port) matches the request host or the first `X-Forwarded-Host` supplied by a proxy trusted by Express, providing CSRF protection in addition to the cookie's `SameSite` setting. Reverse proxies must overwrite `X-Forwarded-Host` with the original host.
-- Registration and login are limited to 10 requests per minute per client IP as reported by Express, and failed sign-ins are additionally limited to 10 per 15 minutes per account (keyed on a hash of the email), so spreading guesses over many IPs does not help; `/api/auth/me` is limited to 120 per minute per IP. Session JWTs are signed and verified with HS256 only. Startup rejects a `JWT_SECRET` shorter than 32 characters or with less than 128 estimated bits of entropy. Responses carry a strict CSP, COOP/CORP, `Cache-Control: no-store` on `/api`, and (in production over HTTPS) HSTS. Production requests that Express does not recognize as secure are rejected; the reverse proxy must redirect HTTP to HTTPS, set trusted forwarded headers, and keep the app listener private. Push subscriptions are capped at 20 per account, require base64url keys, and reject endpoints with embedded credentials or fragments. At startup the server warns about serving the build without `NODE_ENV=production` and `TRUST_PROXY=true`. Signed-in API routes are limited to 600 requests per minute per user (`API_RATE_LIMIT`) and `/api/health` to 60 per minute per IP. Logout bumps a per-user `tokenVersion`, which invalidates the account's sessions on every device; login always performs a password hash comparison so unknown emails take the same time. `npm run dev` trusts loopback proxies, and Vite replaces client-supplied forwarding headers with the connection details. An explicit `TRUST_PROXY` overrides this default (an empty value disables proxy trust). Otherwise, set `TRUST_PROXY` to trusted proxy addresses or CIDR ranges when running behind a proxy that overwrites forwarded headers; direct connections leave it unset. Loopback trust assumes local processes are trusted. `REDIS_URL` enables a shared Redis store across API instances; if Redis is unavailable, the limiter falls back to process-local memory.
-- Redis-backed API read caching is scoped by user ID, expires after 10 seconds, and is invalidated after task, history, notification, preference, and scheduler writes. If Redis is not configured or a cache read fails, requests read from MongoDB; if invalidation fails, the 10-second expiry bounds how long a cached response can remain stale. Caching is intended to reduce repeated database reads, not guarantee lower latency in every deployment.
+- Registration and sign-in are limited to 10 requests per minute per client IP as reported by Express, and failed sign-ins are additionally limited to 10 per 15 minutes per account (keyed on a hash of the email), so spreading guesses over many IPs does not help; `/api/auth/me` is limited to 120 per minute per IP. Session JWTs are signed and verified with HS256 only. Startup rejects a `JWT_SECRET` shorter than 32 characters, with fewer than 10 distinct characters, with a run of 8 or more sequential ascending or descending characters, made of a repeated block, containing a placeholder word (`secret`, `password`, `example`, `qwerty`, `change-me`, `0123456789`, the alphabet), or with less than 128 estimated bits of entropy. Responses carry a strict CSP, COOP/CORP, `Cache-Control: no-store` on `/api`, and HSTS (`max-age=15552000`; `includeSubDomains` only in production when Express sees the request as secure). In production, requests that Express does not recognize as secure (including `/api/health`) get HTTP 426 `HTTPS is required`; the reverse proxy must redirect HTTP to HTTPS, set trusted forwarded headers, and keep the app listener private. Push subscriptions are capped at 20 per account, require base64url keys, and reject endpoints with embedded credentials or fragments. At startup the server warns about a weak or placeholder `JWT_SECRET`, serving the build without `NODE_ENV=production` (skipped under `npm run dev`), and `TRUST_PROXY=true`. Signed-in API routes are limited to 600 requests per minute (`API_RATE_LIMIT`), applied after authentication and keyed per user; it does not cover `/api/auth/*` or `/api/health`, which has its own limit of 60 per minute per IP. Unknown `/api` paths require authentication, so they return 401 before 404. Logout bumps a per-user `tokenVersion`, which invalidates the account's sessions on every device; login always performs a password hash comparison so unknown emails take the same time. `npm run dev` trusts loopback proxies, and Vite replaces client-supplied forwarding headers with the connection details. An explicit `TRUST_PROXY` overrides this default: a digit string is a hop count, `true` trusts every forwarded header (and triggers a startup warning), and `false` or an empty value disables proxy trust. Otherwise, set `TRUST_PROXY` to trusted proxy addresses or CIDR ranges when running behind a proxy that overwrites forwarded headers; direct connections leave it unset. Loopback trust assumes local processes are trusted. `REDIS_URL` enables a shared Redis store across API instances for every limiter; if Redis is unavailable, the limiters fall back to process-local memory.
+- Redis-backed API read caching is scoped by user ID, expires after 10 seconds, and is invalidated after task, Agenda, Calendar, history, notification, preference, and scheduler writes. If Redis is not configured or a cache read fails, requests read from MongoDB; if invalidation fails, the 10-second expiry bounds how long a cached response can remain stale. Caching is intended to reduce repeated database reads, not guarantee lower latency in every deployment.
 - Authenticated user-data access is scoped to the current user ID; system-wide scheduler operations use separate coordination records.
 - Each user document stores their in-app, system-push, and email notification preferences.
 
@@ -67,7 +68,7 @@ Additional scheduling behavior:
 - Monthly dates unavailable in a particular month are clamped to that month's final day. For example, a task scheduled on the 31st occurs on February's final day. The app records the adjustment and creates a schedule-adjustment notification.
 - February 29 is excluded from yearly schedules.
 - Scheduled local dates and times use the schedule's IANA timezone. Recurrences keep the local due hour stable across daylight-saving transitions; if a scheduled local time falls in a clock gap, it shifts forward by the gap (for example, 02:30 becomes 03:30), including a skipped calendar date. A repeated local time uses its first occurrence.
-- Users can create, edit, complete, snooze, archive, and restore tasks. The active and archived task lists can be searched by task title or notes.
+- Users can create, edit, complete, snooze, archive, and restore tasks. An account can hold at most 500 tasks, active and archived combined; creating more returns 409. The active and archived task lists can be searched by task title or notes.
 - The Agenda view groups open occurrences due within the next seven days by the viewer's local date, shows scheduled times in each task's timezone, and includes still-actionable occurrences from their current local due day. Its Complete and Snooze actions follow the same rules as task cards. A separate, indented Calendar item appears directly below Agenda in the sidebar; it displays scheduled one-time and recurring task dates in a navigable month grid, with due times shown in each task's saved timezone. Recurring projections begin when the current schedule took effect, so an edited schedule is not projected onto earlier dates. The Today button opens the current day's task list, and selecting any date opens task cards with the same available actions, plus a New task action prefilled as a one-time task for that date. The selected section, calendar month/day, and archived-task view are restored after reloads in the same browser tab.
 - Task dialogs keep keyboard focus inside, close with Escape, and restore focus to the opening control. Their fields and close controls are disabled while a save is in progress.
 - Editing a task clears snoozes, supersedes obsolete open occurrences, and replaces future occurrences for the old schedule while preserving completed history. An unchanged schedule preserves an actionable missed occurrence and does not recreate a completed slot, even if its history was deleted.
@@ -83,7 +84,7 @@ A task is the schedule; an occurrence is one scheduled instance. A one-time sche
 - Open missed occurrences generate another reminder every 10 minutes from the last reminder. Snoozing pauses repeats until the snooze expires; the snooze-expiry reminder restarts the interval. The scheduler checks every 15 seconds, so reminders can arrive just after the 10-minute boundary. Completing the occurrence stops reminders.
 - A missed occurrence remains in history and its notifications remain available, but it stops blocking the active task and repeat reminders when its own local due day ends. The scheduler recalculates the boundary from the task's current schedule and timezone, correcting missing or stale persisted expiries before superseding; this also protects restart recovery from outdated timestamps. Backlog recovery does not recreate later occurrences that were already generated or completed, including entries removed from history.
 - Pending or missed occurrences can be completed on or after their due day in the occurrence's timezone, but not early. Completing a recurring occurrence advances the task to its next open occurrence; completing a one-time occurrence closes its schedule.
-- Each snooze click adds 30 minutes to the later of the existing snooze deadline or the current time. The task card shows the updated deadline, and the scheduler creates a follow-up reminder when it arrives.
+- A pending occurrence cannot be snoozed before it is due (409). Each snooze click adds 30 minutes to the later of the existing snooze deadline or the current time; the last 50 snooze times are kept. The task card shows the updated deadline, and the scheduler creates a follow-up reminder when it arrives.
 - History shows each recorded snooze time and the completion time for completed occurrences. Snooze times are recorded from the change that introduced this field onward; older occurrences have no snooze event times to display.
 - Editing a task clears snoozes and retains an actionable missed occurrence when the schedule is unchanged. Otherwise, already-due open occurrences are superseded, with missed occurrences retained in history. Future occurrences for the old schedule are removed and replaced with the edited schedule.
 - The history view lists completed and missed occurrences newest first and uses a stable `(dueAt, _id)` cursor for pagination. The API continues to accept offset pagination for compatibility. Deleting an active missed entry hides it from history without changing the occurrence that keeps its task actionable.
@@ -98,11 +99,11 @@ The application supports three notification channels:
 2. **Email:** Optional delivery through SMTP using Nodemailer.
 3. **Background browser push:** Optional Web Push delivery using VAPID, the browser Push API, and a service worker. The Reminders panel manages the account preference and current browser subscription. Signing out removes that browser's subscription from the account and unsubscribes it locally. This can deliver while the app tab is closed.
 
-Email remains an optional server-side integration without UI controls. Background push is available in the Reminders panel when VAPID keys are configured: users can toggle the account preference and register or remove the current browser. Missing server configuration leaves delivery waiting until it is available; retryable failures use backoff. An SMTP failure after dispatch begins is cancelled rather than retried if the server's acceptance is uncertain, to avoid duplicate email. In-app reminders remain available either way. Foreground browser alerts require notification permission, a service worker, and In-app reminders enabled. Background browser push requires HTTPS (localhost is allowed), browser notification permission, a service worker, a registered subscription, and configured VAPID keys. Push endpoints are validated against supported secure browser notification services, and an endpoint already registered to an account cannot be claimed by another account.
+Email remains an optional server-side integration without UI controls. Background push is available in the Reminders panel when VAPID keys are configured: users can toggle the account preference and register or remove the current browser. Missing server configuration leaves delivery waiting until it is available; retryable failures use backoff (details below). In-app reminders remain available either way. When In-app reminders are turned off, new reminder and schedule-adjustment notifications are stored as already read, `GET /api/notifications` returns an empty list with `unread_count` 0, and turning the preference off marks existing unread notifications as read. Foreground browser alerts require notification permission, a service worker, and In-app reminders enabled. Background browser push requires HTTPS (localhost is allowed), browser notification permission, a service worker, a registered subscription, and configured VAPID keys. Push endpoints are validated against supported secure browser notification services, and an endpoint already registered to an account cannot be claimed by another account.
 
 Foreground polling uses transactionally assigned per-user sequence numbers to fetch new unread notifications without rescanning old unread pages. Deploy all API instances together when upgrading to this sequence-based feed.
 
-External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Missing email or push configuration leaves a delivery waiting without consuming an attempt; it becomes eligible again when that channel is configured. Retryable failures use exponential backoff and stop after five attempts. SMTP failures after dispatch starts are cancelled rather than retried when acceptance is uncertain, to avoid duplicate email. Stale `sending` records are reclaimed after five minutes while attempts remain; a stale record already at the attempt limit is marked failed without another send. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived, provided cancellation wins before the worker marks the send as started. An external provider call already started cannot be recalled and may finish after a task edit or archive. Push deliveries attempt other browsers even if one fails and record each successfully served subscription so a later retry skips it. If all attempted subscriptions have expired and none previously succeeded, the delivery fails rather than being marked sent. A process crash between push-provider acceptance and recording success can still result in a duplicate push. Expired subscriptions that return HTTP 404 or 410 are removed.
+External notification deliveries use separate MongoDB documents with `pending`, `waiting_for_configuration`, `sending`, `sent`, `failed`, or `cancelled` state, retry time, attempt count, and last error. Retryable failures use exponential backoff: the delay doubles from 1 minute up to a 60-minute cap, and a delivery stops after 5 attempts. Missing email or push configuration, or a user with no registered browser, waits 5 minutes between checks without consuming an attempt; a configuration-waiting delivery becomes eligible again once that channel is configured. Email is retried only when nothing reached the SMTP server (DNS failure, rejected login, connection refused or unreachable network, per `isUnsentEmailError` in `scheduler.js`); any other SMTP error is treated as uncertain and the delivery is cancelled to avoid a duplicate email. An email send interrupted mid-send (stale claim after the send started) is not re-emailed. Stale `sending` records are reclaimed after five minutes while attempts remain; a stale record already at the attempt limit is marked failed without another send. Deliveries are cancelled if their reminder occurrence is no longer actionable or its task is archived, or if the user has disabled that channel, provided cancellation wins before the worker marks the send as started. An external provider call already started cannot be recalled and may finish after a task edit or archive. Push deliveries attempt other browsers even if one fails and record each successfully served subscription so a later retry skips it. Subscriptions that return HTTP 404 or 410 are deleted. If every attempted subscription is gone and none ever succeeded, the delivery is neither marked sent nor failed: like a user with no browser, it waits and retries every 5 minutes without using an attempt until a browser is registered or the reminder stops being actionable. A process crash between push-provider acceptance and recording success can still result in a duplicate push.
 
 ## Architecture and repository layout
 
@@ -113,6 +114,7 @@ The root package uses npm workspaces to coordinate the client and server:
 ├── client/
 │   ├── public/
 │   │   ├── apple-touch-icon.png
+│   │   ├── brand-icon.png
 │   │   ├── favicon.ico, favicon-16x16.png, favicon-32x32.png
 │   │   ├── icon.svg
 │   │   ├── sw.js
@@ -133,7 +135,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── api.js
 │   │   ├── App.jsx
 │   │   ├── calendarDates.js
-│   │   ├── components/   (AgendaView, AuthScreen, CalendarView, NotificationSettings, TaskCard, TaskForm, ThemeFooter)
+│   │   ├── components/   (AgendaView, AuthScreen, BrandMark, CalendarView, NotificationSettings, TaskCard, TaskForm, ThemeFooter)
 │   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotifications, useTasks)
 │   │   ├── lib/format.js
 │   │   ├── feeds.js
@@ -146,7 +148,8 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── viewPreferences.js
 │   │   └── styles.css
 │   ├── index.html
-│   └── package.json
+│   ├── package.json
+│   └── vite.config.js
 ├── server/
 │   ├── src/
 │   │   ├── app.js
@@ -186,7 +189,14 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── tasks.test.js
 │   │   └── validation.test.js
 │   └── package.json
-├── .github/workflows/ci.yml
+├── scripts/
+│   └── generate-architecture-pdf.mjs
+├── assets/icons/     (design sources: Blender scripts, renders, favicon sets; not bundled)
+├── .github/
+│   ├── workflows/ci.yml
+│   ├── dependabot.yml
+│   └── skills/       (agent workflow skills)
+├── build/            (git-ignored client build output served by Express)
 ├── .gitignore
 ├── .nvmrc
 ├── AGENTS.md
@@ -194,10 +204,12 @@ The root package uses npm workspaces to coordinate the client and server:
 ├── package.json
 ├── package-lock.json
 ├── README.md
-└── overview.md
+├── overview.md
+├── switch-to-windows.cmd
+└── task_keeper_architecture_dependencies.pdf
 ```
 
-`AGENTS.md` is the quick-start for AI coding agents (commands, conventions, pitfalls). `overview.md` is the full reference.
+`AGENTS.md` is the quick-start for AI coding agents (commands, conventions, pitfalls). `overview.md` is the full reference. `task_keeper_architecture_dependencies.pdf` is generated by `npm run docs:pdf` (`scripts/generate-architecture-pdf.mjs`). `switch-to-windows.cmd` removes WSL workspace links and reinstalls dependencies with `npm ci` so a WSL checkout can be used from Windows.
 
 ### Client
 
@@ -210,6 +222,11 @@ The root package uses npm workspaces to coordinate the client and server:
 - `client/src/api.js` is the same-origin JSON API helper; it includes session cookies and normalizes network and server errors for the UI.
 - `client/src/viewPreferences.js` validates and stores the active section, Calendar month/selected date, and archived-list mode in `sessionStorage` so they can be restored after a reload in the same tab.
 - `client/src/main.jsx` mounts React.
+- `client/src/components/BrandMark.jsx` renders the app logo from `client/public/brand-icon.png`.
+- `client/src/userPreferences.js` saves and reads (in `localStorage`) whether the signed-in email address is shown.
+- `client/src/theme.js` reads, saves, and applies the theme preference (`data-theme` and theme-color metadata).
+- `client/src/sessionGuard.js` builds the `isCurrentSession` check that lets hooks ignore responses from a previous user or session.
+- `client/src/notificationSettings.js` holds the predicates that decide when the browser-alert setup and background-push controls are shown.
 - `client/src/push.js` converts the server's base64url VAPID key for the browser Push API; `client/test/` covers the conversion.
 - `client/src/styles.css` contains the responsive application styling and light/dark color palettes.
 - Dark mode is the default when no browser theme preference is saved. The theme toggle appears at the bottom of the sign-in/sign-up screen and each signed-in page; the selection is saved in browser local storage (`theme`), applied as `data-theme` on `<html>`, and reflected in the browser's theme-color metadata.
@@ -219,7 +236,7 @@ The root package uses npm workspaces to coordinate the client and server:
 #### Design system (`styles.css`)
 
 - Colors are CSS custom properties on `:root`, with dark overrides under `:root[data-theme='dark']`. Base tokens: `--green`, `--ink`, `--muted`, `--line`, `--paper`, `--canvas`, `--surface`.
-- Accent tokens: `--accent-teal`, `--accent-blue`, `--accent-violet`, `--accent-amber`, `--accent-coral` plus `*-soft` backgrounds. Task cards cycle teal/blue/violet/amber through `--task-accent`; missed tasks use coral. History and Notifications nav tabs use blue and violet.
+- Accent tokens: `--accent-teal`, `--accent-blue`, `--accent-violet`, `--accent-amber`, `--accent-coral` plus `--accent-blue-soft`, `--accent-violet-soft`, and `--accent-amber-soft` backgrounds (teal and coral have no soft variant). Task cards cycle teal/blue/violet/amber through `--task-accent`; missed tasks use coral. History and Notifications nav tabs use blue and violet.
 - Prefer these tokens (with `color-mix`) over hard-coded hex values so both themes stay consistent.
 - Dark mode uses a near-black canvas and gray (not white) text, while keeping colored accents.
 - The mobile layout is a single column at `max-width: 740px` with a compact header (brand and sign-out on one row, nav on the next). Avoid shrinking it into a narrow "box".
@@ -228,12 +245,14 @@ The root package uses npm workspaces to coordinate the client and server:
 
 ### Server
 
-- `server/src/index.js` checks runtime configuration, opens the HTTP listener, retries the MongoDB connection until available, starts the scheduler after MongoDB connects, and drains an active scheduler tick before closing services on shutdown.
-- `server/src/app.js` configures Express, JSON parsing, cookies, the database health check, API routers, and production static-file serving.
+- `server/src/index.js` checks runtime configuration, logs startup security warnings, opens the HTTP listener, then connects to Redis and retries the MongoDB connection until available, and starts the scheduler after MongoDB connects. On `SIGINT`/`SIGTERM` it stops the scheduler, closes the HTTP server and idle keep-alive connections, then runs cleanup steps in order: scheduler, Redis, Redis connection, MongoDB. Each step is bounded to 30 seconds except the scheduler step (65 seconds; `stopScheduler` waits up to 60 seconds for active ticks). A hard-exit timer fires after about 195 seconds, and a second signal exits immediately.
+- `server/src/app.js` configures Express: proxy trust, security headers and CSP, the production HTTPS check (HTTP 426), a 32 KB JSON body limit, cookies, the `Origin` check for unsafe methods, the per-user API limiter and the health limiter, `/api/health`, the API routers, and static serving of the `build/` folder (with SPA fallback for non-API paths) when it exists.
 - `server/src/auth.js` implements registration/login/logout/session lookup, password hashing, signed cookies, authentication middleware, and rate limiting.
 - `server/src/db.js` owns the MongoDB client lifecycle, selected database, and startup index creation.
-- `server/src/redis.js` owns the optional Redis client lifecycle, shared authentication rate-limit store, and short-lived per-user read cache. Authentication limits fall back to process-local memory; cache failures bypass Redis and use MongoDB.
+- `server/src/redis.js` owns the optional Redis client lifecycle, the shared rate-limit store used by all limiters, and the short-lived per-user read cache. Limiters fall back to process-local memory; cache failures bypass Redis and use MongoDB.
 - `server/src/tasks.js` implements task/occurrence APIs, including the user-scoped Calendar range endpoint, response mapping, ownership checks, and lifecycle updates.
+- `server/src/requestSecurity.js` validates the `Origin` of unsafe requests against the request host or a trusted `X-Forwarded-Host`.
+- `server/src/occurrences.js` inserts occurrences idempotently (upsert keyed by task and due instant) and creates schedule-adjustment notifications.
 - `server/src/recurrence.js` calculates timezone-aware first and subsequent occurrences and projects schedules into date ranges.
 - `server/src/scheduler.js` fills the occurrence schedule, creates initial, snooze-expiry, and 10-minute repeat reminders for open missed occurrences, revalidates missed-expiry timestamps, and processes email/push delivery documents.
 - `server/src/deliveryRetry.js` calculates notification delivery retry states and delays; `server/src/pushDelivery.js` tracks successful push subscriptions across retries.
@@ -252,27 +271,24 @@ The server uses the official MongoDB Node.js driver directly. Documents use UUID
 
 | Collection | Purpose |
 | --- | --- |
-| `users` | Email, password hash, user ID, creation time, and embedded notification preferences |
-| `tasks` | User-owned schedule definitions (including a one-time local due date and completion timestamp when applicable), timezone, next due instant, and archive state |
-| `occurrences` | Scheduled task instances, task-title snapshot, status, due time, completion/missed/superseded and missed-expiry timestamps, snooze state and snooze event times, and last-reminder time |
-| `notifications` | In-app notifications and read state; optionally linked to an occurrence |
+| `users` | Email, password hash, user ID, creation time, embedded notification preferences, `tokenVersion` (session revocation), `notificationSequence` (per-user notification counter), and `taskQuotaCheckedAt` (serializes concurrent task creation for the 500-task cap) |
+| `tasks` | User-owned schedule definitions (including a one-time local due date and completion timestamp when applicable), timezone, next due instant, archive state and `archivedAt`, and `scheduleChangedAt` (when the current schedule took effect) |
+| `occurrences` | Scheduled task instances: task-title snapshot, status, due time, `activeSlot` (`active` while open; a unique value once superseded), `dateAdjusted`, `initialNotifiedAt`, `lastReminderAt`, completion/missed/`supersededAt`/`missedExpiresAt`/`historyDeletedAt` timestamps, and snooze state with `snoozeHistory` (capped at 50 entries) |
+| `notifications` | In-app notifications with `kind`, read state, and a per-user `sequence`; linked to an occurrence through `sourceOccurrenceId` (reminders) or `occurrenceId` (schedule adjustments) |
 | `pushSubscriptions` | Browser subscriptions keyed by endpoint and owner |
-| `notificationDeliveries` | Retryable per-channel email/push outbox records |
-| `schedulerLocks` | Lease used to coordinate a scheduler tick across API instances |
+| `notificationDeliveries` | Retryable per-channel outbox records: `channel` (`email` or `system` for push), `status`, `attempts`, `retryAfter`, `lastError`, `claimId`, `sendStartedAt`, and `deliveredSubscriptionIds` |
+| `schedulerLocks` | Single `reminder-scheduler` document (`owner`, `leaseUntil`) used to coordinate a scheduler tick across API instances |
 
 ### Indexes
 
-`connectToDatabase()` creates the following indexes:
+`connectToDatabase()` first drops any legacy unique occurrence index on `taskId` and `dueAt` that lacks `activeSlot`, then creates:
 
-- Unique normalized user email.
-- Task lookup by owner, archive state, and next due time.
-- Global scheduler lookup by archive state and next due time.
-- At most one open occurrence per task and due instant; completed history may coexist with a newly scheduled occurrence at the same instant after a task edit.
-- Occurrence lookup by task/status/due time; by user/history ordering; by status/due/notification state; by status/missed-expiry time; and by status/snooze time.
-- Notification lookup by owner and creation time.
-- Unique occurrence/kind notification for records linked through `occurrenceId` (schedule-adjustment notifications). Task reminders use `sourceOccurrenceId` and are coordinated by the scheduler lease instead.
-- Unique push endpoint and push subscriptions by owner.
-- Unique notification/channel delivery and delivery queue lookup by status/retry/update times.
+- `users`: unique `email`.
+- `tasks`: `userId, archived, nextDueAt`; and `archived, nextDueAt` (global scheduler lookup).
+- `occurrences`: unique `taskId, dueAt, activeSlot`, restricted to `pending` and `missed` documents, so at most one open occurrence exists per task and due instant while completed or superseded history may coexist with a newly scheduled occurrence; `taskId, status, dueAt`; `userId, dueAt (desc), _id (desc)`; `status, dueAt, initialNotifiedAt`; `status, missedExpiresAt`; `status, snoozedUntil`; and `status, lastReminderAt`.
+- `notifications`: `userId, createdAt (desc)`; `userId, createdAt (desc), _id (desc)`; `userId, readAt, createdAt (desc), _id (desc)`; unique `userId, sequence` where `sequence` is a number (partial); and unique `occurrenceId, kind` where `occurrenceId` is a string (partial; schedule-adjustment notifications). Task reminders use `sourceOccurrenceId` and are coordinated by the scheduler lease instead.
+- `pushSubscriptions`: unique `endpoint`; and `userId`.
+- `notificationDeliveries`: unique `notificationId, channel`; and `status, retryAfter, updatedAt` (queue lookup).
 
 MongoDB does not use relational foreign keys. The API scopes documents by `userId`, and the scheduler uses explicit lookups between user, task, occurrence, notification, and delivery documents. Task archival is logical: it does not delete related documents.
 
@@ -287,7 +303,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 | `GET` | `/api/health` | Pings MongoDB |
 | `POST` | `/api/auth/register` | Creates an account and session |
 | `POST` | `/api/auth/login` | Authenticates and starts a session |
-| `POST` | `/api/auth/logout` | Clears the session cookie |
+| `POST` | `/api/auth/logout` | Clears the session cookie and revokes the account's sessions on all devices (increments `tokenVersion`); returns 204 |
 | `GET` | `/api/auth/me` | Returns the signed-in user |
 
 ### Tasks and occurrences
@@ -319,21 +335,22 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 | `DELETE` | `/api/notifications/:id` | Deletes a notification and its associated delivery records |
 | `GET` | `/api/settings/notifications` | Reads preferences and channel availability |
 | `PUT` | `/api/settings/notifications` | Updates notification preferences |
-| `POST` | `/api/push-subscriptions` | Registers or updates a browser subscription |
-| `DELETE` | `/api/push-subscriptions` | Removes the signed-in user's browser subscription |
+| `POST` | `/api/push-subscriptions` | Registers or updates a browser subscription; returns 201, 503 when VAPID keys are not configured, and 409 beyond 20 browsers or for an endpoint registered to another account. The endpoint must be `https` on an allowlisted push service, with no credentials or fragment |
+| `DELETE` | `/api/push-subscriptions` | Removes the signed-in user's browser subscription; the JSON body must contain `{ "endpoint": ... }`; returns 204 |
 
 ## Background scheduler
 
-The API process runs the reminder scheduler and delivery worker; neither needs a separate process. Each runs once at startup and then every 15 seconds. A MongoDB lease in `schedulerLocks` prevents concurrent scheduler ticks across API instances; the lease is refreshed while a tick is running and released when the tick finishes. Delivery claims are coordinated separately, so a slow provider does not block scheduling. A tick stops if it loses its lease. A failing task or occurrence is logged and skipped for about five minutes instead of blocking other records. Email and push sends time out after 30 seconds, and each shutdown step is bounded to 30 seconds. A delivery interrupted mid-send is not re-emailed, a push reminder with no registered browser waits and retries without using attempts, and a delivery whose recipient no longer exists is cancelled. Recurring catch-up skips slots whose missed window has already ended.
+The API process runs the reminder scheduler and the delivery worker; neither needs a separate process. They are two independent 15-second intervals in the same process, each also run once at startup. A MongoDB lease in the single `reminder-scheduler` document of `schedulerLocks` prevents concurrent scheduler ticks across API instances; the lease lasts 2 minutes, is renewed every 40 seconds while a tick runs, and is released when the tick finishes. A tick stops if it loses its lease. A failing task or occurrence is logged and skipped for about five minutes instead of blocking other records. Email and push sends time out after 30 seconds. A delivery whose recipient no longer exists is cancelled. On shutdown the scheduler stops ticking and waits up to 60 seconds for active ticks (see `server/src/index.js` above).
 
-Each scheduler tick:
+Each scheduler tick (`runSchedulerTick`) processes records in batches of 100 and runs these phases in order:
 
-1. Creates and extends occurrences for recurring tasks through the rolling seven-day schedule horizon, even when an earlier future occurrence is already open. One-time tasks are created with their sole occurrence and are not advanced.
-2. Marks due, unnotified occurrences as missed and creates reminders plus delivery records for enabled external channels.
-3. Creates a reminder when a snooze expires. If the occurrence remains missed and open, it gets another reminder every 10 minutes; snoozing pauses that interval and expiry starts it over.
-4. Supersedes a missed occurrence when its own local due day ends and ensures that the next scheduled occurrence exists for recurring tasks. A one-time task is closed instead of advanced. The missed history entry and its notifications remain, but the old occurrence no longer blocks the current task or receives repeat reminders. Before superseding, the scheduler reconciles missing or stale expiry timestamps against the task's current schedule and timezone.
+1. `createUpcomingOccurrences` creates and extends occurrences for recurring tasks through the rolling seven-day horizon, even when an earlier future occurrence is already open. Slots whose missed window has already ended are skipped without creating occurrences. One-time tasks are skipped here: their single occurrence is created when the task is saved, and they are never advanced. Caches of changed users are then invalidated.
+2. `expireMissedOccurrences` supersedes a missed occurrence when its own local due day ends and ensures that the next scheduled occurrence exists for recurring tasks; a one-time task is closed instead of advanced. The missed history entry and its notifications remain, but the old occurrence no longer blocks the current task or receives repeat reminders. Before superseding, it reconciles missing or stale expiry timestamps against the task's current schedule and timezone. Caches are invalidated again.
+3. `createDueReminders` marks due, unnotified pending occurrences as missed and creates the initial reminder plus delivery records for enabled external channels; creates a reminder when a snooze expires; and creates another reminder every 10 minutes for occurrences that remain missed and open. Snoozing pauses that interval and expiry restarts it.
 
-The independent delivery worker claims eligible email/push records atomically, dispatches them, and records success or retry state. Active claims are renewed while delivery is in progress and an individual claim ID prevents an old worker from updating a reclaimed delivery.
+After the phases, the tick invalidates the caches of any remaining changed users and releases the lease.
+
+The delivery worker is claim-based: each pass atomically claims up to 50 eligible email/push records, dispatches them, and records success or retry state. Active claims are renewed while delivery is in progress and an individual claim ID prevents an old worker from updating a reclaimed delivery. Delivery claims are coordinated separately from the scheduler lease, so a slow provider does not block scheduling. Retry, backoff, and cancellation rules are described under [Notifications](#notifications).
 
 The API process must remain running for scheduler reminders to be processed. When the app is open and signed in, the browser checks for in-app reminders every 15 seconds. Email and push delivery requires the corresponding server configuration and enabled user preference. Unique task/occurrence and notification/delivery indexes protect their respective records; reminder creation is coordinated by the scheduler lease. Local deployments need replica-set mode for transactions; MongoDB Atlas clusters provide replica-set transaction support.
 
@@ -354,9 +371,9 @@ The root `package-lock.json` captures exact resolutions. Versions below are the 
 | `server` | `bcryptjs` | 3.0.3 | Password hashing and verification |
 | `server` | `jsonwebtoken` | 9.0.3 | Session JWT signing and verification |
 | `server` | `cookie-parser` | 1.4.7 | Reads the session cookie |
-| `server` | `express-rate-limit` | 8.7.6 | Limits account registration and login rates |
+| `server` | `express-rate-limit` | 8.7.6 | Rate limits for authentication, signed-in API, and health requests |
 | `server` | `redis` | 6.4.0 | Optional Redis client for shared rate limits and short-lived API read caching |
-| `server` | `rate-limit-redis` | 6.0.2 | Redis store for authentication rate limits |
+| `server` | `rate-limit-redis` | 6.0.2 | Redis store for the rate limiters |
 | `server` | `zod` | 4.6.7 | API input validation |
 | `server` | `dotenv` | 18.0.10 | Loads local environment variables |
 | `server` | `nodemailer` | 10.6.6 | SMTP email delivery |
@@ -379,7 +396,7 @@ Create a private `.env` file in the project root; `.env` is local configuration 
 | Variable | Purpose |
 | --- | --- |
 | `MONGODB_URI` | MongoDB connection URI, such as an Atlas SRV URI |
-| `JWT_SECRET` | High-entropy session-signing secret of at least 32 characters and 128 estimated bits |
+| `JWT_SECRET` | High-entropy session-signing secret of at least 32 characters and 128 estimated bits; weak patterns and placeholders are rejected (see Accounts and sessions) |
 
 ### General settings
 
@@ -389,19 +406,19 @@ Create a private `.env` file in the project root; `.env` is local configuration 
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection pool size |
 | `PORT` | `3001` | API port |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine |
-| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges, `loopback`, or a hop count such as `1` for Express client IP detection; an empty value or `false` disables trust |
-| `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute; `/api/health` is limited to 60 per minute per IP |
-| `NODE_ENV` | unset | `production` enables secure-only session cookies and rejects requests Express does not recognize as HTTPS |
+| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges, `loopback`, or a hop count such as `1` (digit strings are hop counts) for Express client IP detection; `true` trusts all forwarded headers and is warned about; an empty value or `false` disables trust |
+| `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute, applied after authentication; does not cover `/api/auth/*`. `/api/health` is limited separately to 60 per minute per IP |
+| `NODE_ENV` | unset | `production` enables secure-only session cookies and rejects requests Express does not recognize as HTTPS with HTTP 426 |
 | `ENV_FILE` | project `.env` | Optional environment file location |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching; leave it empty to disable Redis, or use process-local limits and uncached MongoDB reads when Redis is unavailable |
+| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared rate limits and short-lived API read caching; leave it empty to disable Redis, or use process-local limits and uncached MongoDB reads when Redis is unavailable |
 
 ### Optional email settings
 
-`EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_SECURE`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASSWORD`, and `EMAIL_FROM` configure SMTP. Email is considered configured when host, a valid port, and sender are supplied; a password is required if a username is set. When `EMAIL_SMTP_SECURE` is `true`, SMTP uses implicit TLS (typically port 465); otherwise it requires STARTTLS and fails if encryption is unavailable.
+`EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_SECURE`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASSWORD`, and `EMAIL_FROM` configure SMTP. Email is considered configured when host, a valid port, and sender are supplied; SMTP username and password must be set together or both omitted. When `EMAIL_SMTP_SECURE` is `true`, SMTP uses implicit TLS (typically port 465); otherwise it requires STARTTLS and fails if encryption is unavailable.
 
 ### Optional browser push settings
 
-`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` configure Web Push. The private key must remain secret. Generate a key pair with `npx web-push generate-vapid-keys`.
+`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` configure Web Push. Push needs both the public and private key; `VAPID_SUBJECT` defaults to `mailto:admin@example.com`. The private key must remain secret. Generate a key pair with `npx web-push generate-vapid-keys`.
 
 ## Local development and production
 
@@ -453,6 +470,10 @@ npm start
 ```
 
 The production client is built into the repository-root `build/` folder, which Express serves with the API on the configured `PORT` (default `3001`) when the build exists. This folder is ignored by Git and must be generated with `npm run build` on the deployment host or included as a deployment artifact alongside the server. Provide `MONGODB_URI` and `JWT_SECRET` through the server environment or a secret manager. Terminate TLS at a trusted reverse proxy, redirect HTTP to HTTPS, set `TRUST_PROXY` to the proxy's exact address or CIDR range, and keep the app listener private; production requests that Express does not recognize as secure are rejected. Production deployments should also use persistent MongoDB Atlas, restricted network access, backups, and monitoring for the API and scheduler.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request with read-only `contents` permission: `npm ci`, `npm test`, then `npm run build`, using the Node.js version in `.nvmrc`. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for npm and GitHub Actions. The default branch is `master`; develop on a feature branch and merge through a pull request.
 
 ## Scripts
 

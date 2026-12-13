@@ -12,14 +12,14 @@ A personal task manager with one-time schedules, recurring daily/weekly/monthly/
 | --- | --- |
 | Install | `npm install` |
 | Start Redis before running the app | `docker compose -f compose.redis.yml up -d` |
-| Run everything (API :3001 + web :5173), after starting Redis | `npm run dev` |
+| Run everything (API :3001 + web :5173), after starting Redis | `npm run dev` (the Vite proxy in `client/vite.config.js` targets port 3001) |
 | Production build | `npm run build` |
 | Run automated tests | `npm test` |
 | Run production server (after build, with `NODE_ENV=production`) | `npm start` |
 
 On Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked. PowerShell has no `&&`; chain with `;`.
 
-For production, build the client first, set `NODE_ENV=production` in the server environment, then run `npm start`. Express serves the frontend from the Git-ignored repository-root `build/` folder when present. Generate this folder on the deployment host or include it as a build artifact. Production requests must arrive over HTTPS through a trusted proxy: redirect HTTP to HTTPS, set `TRUST_PROXY` to the proxy's exact address or CIDR range, and keep the app listener private. See [README.md](./README.md) for platform-specific commands and deployment requirements.
+For production, build the client first, set `NODE_ENV=production` in the server environment, then run `npm start`. Express serves the frontend from the Git-ignored repository-root `build/` folder when present. Generate this folder on the deployment host or include it as a build artifact. Production requests must arrive over HTTPS through a trusted proxy: redirect HTTP to HTTPS, set `TRUST_PROXY` to the proxy hop count (for example `1`) or its exact address or CIDR range (never `true`), and keep the app listener private. See [README.md](./README.md) for platform-specific commands and deployment requirements.
 
 ## Git
 
@@ -27,7 +27,7 @@ The default branch is `master`, not `main`. Develop on a feature branch and merg
 
 ## Before you start
 
-1. `.env` must exist with `MONGODB_URI` and a high-entropy `JWT_SECRET` (at least 32 characters and 128 estimated bits); never print, log, commit, or paste it.
+1. `.env` must exist with `MONGODB_URI` and a high-entropy `JWT_SECRET` (at least 32 characters and 128 estimated bits, with no repeated, sequential, or placeholder patterns; `openssl rand -base64 48` works); never print, log, commit, or paste it.
 2. Check whether the app is already running: `curl http://localhost:3001/api/health` should return `{"status":"ok"}`.
 3. Run `git status` and `git log` to see the current state. Commit meaningful changes.
 4. Development Vite and API servers bind to all interfaces by default; use them only on a trusted network. Set `HOST=127.0.0.1` before starting them to restrict both servers to the local machine. In PowerShell, use `$env:HOST='127.0.0.1'; npm.cmd run dev`.

@@ -20,7 +20,7 @@ python3 -m venv .venv-blender
 .venv-blender/bin/python assets/icons/blender/gold-rim.py
 ```
 
-`bpy` is large (several hundred MB), so keep the virtual environment out of Git (`.venv-blender/` is ignored). Each script takes optional arguments: output path, size in pixels, and the glyph SVG. Defaults write to `renders/` and read `source/t-glyph.svg`.
+`bpy` is large (several hundred MB), so keep the virtual environment out of Git (`.venv-blender/` is ignored). Each script takes optional arguments: output path, size in pixels, and the glyph SVG. `glass.py` also accepts a fourth argument, the Cycles sample count (default 100). Defaults write to `renders/` and read `source/t-glyph.svg`.
 
 ## Styles
 

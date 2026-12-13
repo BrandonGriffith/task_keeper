@@ -16,7 +16,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
 endobj
 6 0 obj
-<< /Length 2735 >>
+<< /Length 2754 >>
 stream
 q 0.1 0.24 0.2 rg 0 0 612 792 re f Q
 q 0.22 0.49 0.47 rg 0 0 9 792 re f Q
@@ -27,7 +27,7 @@ BT /F2 39 Tf 1 1 1 rg 1 0 0 1 42 637 Tm (Architecture) Tj ET
 BT /F2 39 Tf 1 1 1 rg 1 0 0 1 42 593 Tm (& dependencies) Tj ET
 BT /F1 12 Tf 0.84 0.89 0.86 rg 1 0 0 1 42 562 Tm (A current system guide to the recurring-task app: how the browser, API,) Tj ET
 BT /F1 12 Tf 0.84 0.89 0.86 rg 1 0 0 1 42 544 Tm (MongoDB, Redis, scheduler, and notification channels fit together.) Tj ET
-BT /F2 8.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 499.5 Tm (SYSTEM GUIDE  /  UPDATED 2026-12-12) Tj ET
+BT /F2 8.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 499.5 Tm (SYSTEM GUIDE  /  UPDATED 2026-12-13) Tj ET
 BT /F2 8 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 437 Tm (THE APPLICATION AT A GLANCE) Tj ET
 q 0.14 0.28 0.24 rg 42 339 148 79 re f Q
 q 0.27 0.41 0.36 RG 0.7 w 42 339 148 79 re S Q
@@ -51,30 +51,30 @@ q 0.51 0.73 0.66 rg 408 383 m 415 379 l 408 375 l h f Q
 q 0.14 0.28 0.24 rg 42 244 243 70 re f Q
 q 0.27 0.41 0.36 RG 0.7 w 42 244 243 70 re S Q
 BT /F2 8 Tf 0.61 0.8 0.75 rg 1 0 0 1 56 291 Tm (OPTIONAL REDIS) Tj ET
-BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 56 272.5 Tm (Shared auth limits and short-lived per-user read) Tj ET
+BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 56 272.5 Tm (Shared rate limits and short-lived per-user read) Tj ET
 BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 56 260.5 Tm (cache.) Tj ET
 q 0.14 0.28 0.24 rg 303 244 267 70 re f Q
 q 0.27 0.41 0.36 RG 0.7 w 303 244 267 70 re S Q
 BT /F2 8 Tf 0.69 0.76 0.89 rg 1 0 0 1 317 291 Tm (BACKGROUND WORK) Tj ET
-BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 272.5 Tm (A leased scheduler creates reminders; a separate worker) Tj ET
-BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 260.5 Tm (delivers them.) Tj ET
+BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 272.5 Tm (A leased scheduler creates reminders; a delivery loop in the) Tj ET
+BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 260.5 Tm (same API process sends them.) Tj ET
 q 0.27 0.41 0.36 RG 0.7 w 42 82 m 570 82 l S Q
 BT /F2 7.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 58.5 Tm (PERSONAL RECURRING TASKS  /  DESIGN, DATA, API, OPERATIONS) Tj ET
-BT /F1 7 Tf 0.61 0.71 0.66 rg 1 0 0 1 503 59 Tm (EDITION 2026-12-12) Tj ET
+BT /F1 7 Tf 0.61 0.71 0.66 rg 1 0 0 1 503 59 Tm (EDITION 2026-12-13) Tj ET
 endstream
 endobj
 7 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
 endobj
 8 0 obj
-<< /Length 5763 >>
+<< /Length 5839 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-12) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (2 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Architecture & request flow) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (A single Node.js API serves authenticated JSON routes and owns the scheduler; the React client calls it through) Tj ET
@@ -117,9 +117,10 @@ BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 54 371.6 Tm (a replica set.) Tj ET
 q 0.92 0.95 0.93 rg 222 332 168 112 re f Q
 q 0.86 0.89 0.87 RG 0.7 w 222 332 168 112 re S Q
 BT /F2 9 Tf 0.16 0.33 0.27 rg 1 0 0 1 234 423 Tm (Redis \(optional\)) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 404 Tm (Shared auth rate limits and a) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 393.2 Tm (10-second per-user response cache.) Tj ET
-BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 382.4 Tm (Reads bypass Redis when unavailable.) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 404 Tm (Shared rate limits and a 10-second) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 393.2 Tm (per-user read cache. Without Redis,) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 382.4 Tm (limits are per-process and reads go to) Tj ET
+BT /F1 8 Tf 0.15 0.21 0.18 rg 1 0 0 1 234 371.6 Tm (MongoDB.) Tj ET
 q 0.92 0.95 0.93 rg 402 332 168 112 re f Q
 q 0.86 0.89 0.87 RG 0.7 w 402 332 168 112 re S Q
 BT /F2 9 Tf 0.16 0.33 0.27 rg 1 0 0 1 414 423 Tm (External channels) Tj ET
@@ -161,7 +162,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-12) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (3 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Data model & task lifecycle) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (MongoDB documents use UUID string IDs and camelCase fields. API responses map fields to the client contract; task) Tj ET
@@ -237,14 +238,14 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
 endobj
 12 0 obj
-<< /Length 6813 >>
+<< /Length 6913 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-12) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (4 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (API surface & scheduler) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (All routes are under /api. Authentication uses the task_keeper_session cookie; task and notification data is scoped) Tj ET
@@ -309,7 +310,7 @@ BT /F1 7.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 357 415.6 Tm (subscriptions.) Tj ET
 BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 383.8 Tm (BACKGROUND SCHEDULER  /  EVERY 15 SECONDS) Tj ET
 q 0.16 0.33 0.27 rg 42 346.8 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 356.8 Tm (1) Tj ET
-BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 360 Tm (Fill a rolling seven-day occurrence horizon for active schedules.) Tj ET
+BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 360 Tm (Fill a rolling seven-day occurrence horizon; skip slots whose missed window already ended.) Tj ET
 q 0.22 0.49 0.47 rg 42 301.8 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 311.8 Tm (2) Tj ET
 BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 315 Tm (Reconcile expiry at the end of each occurrence's local due day and advance the task.) Tj ET
@@ -321,30 +322,30 @@ BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 221.8 Tm (4) Tj ET
 BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 225 Tm (Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.) Tj ET
 q 0.22 0.49 0.47 rg 42 166.8 24 24 re f Q
 BT /F2 9 Tf 1 1 1 rg 1 0 0 1 50 176.8 Tm (5) Tj ET
-BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 180 Tm (An independent worker claims and delivers email/push outbox rows.) Tj ET
+BT /F1 8.8 Tf 0.15 0.21 0.18 rg 1 0 0 1 80 180 Tm (A delivery loop \(same process, no lease\) claims email/push outbox rows one by one and delivers them.) Tj ET
 q 0.97 0.95 0.91 rg 42 70.8 528 61 re f Q
 q 0.9 0.84 0.76 RG 0.7 w 42 70.8 528 61 re S Q
 BT /F2 7.7 Tf 0.68 0.47 0.26 rg 1 0 0 1 55 113.1 Tm (DELIVERY SAFETY) Tj ET
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 95.7 Tm (Leases and uniqueness constraints prevent duplicate scheduler work and open occurrences. Push retries skip successful) Tj ET
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 84.9 Tm (subscriptions; an uncertain SMTP send is cancelled, not retried, to avoid duplicate email.) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 95.7 Tm (Leases, claims, and unique indexes prevent duplicate work. Delivery retries back off up to 5 attempts. Push skips subscriptions) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 84.9 Tm (already served and deletes 404/410 ones. Email is retried only when definitely unsent; an uncertain send is cancelled.) Tj ET
 endstream
 endobj
 13 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
 endobj
 14 0 obj
-<< /Length 8248 >>
+<< /Length 9615 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-12) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (5 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Dependencies & toolchain) Tj ET
-BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (The project is JavaScript-only and uses npm workspaces. This table is generated from the current package) Tj ET
-BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 676.4 Tm (manifests; versions are declared semver ranges, not lockfile resolutions.) Tj ET
+BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (The project is JavaScript-only and uses npm workspaces. This table is generated from the dependencies and) Tj ET
+BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 676.4 Tm (devDependencies of every workspace; versions are declared semver ranges, not lockfile resolutions.) Tj ET
 q 0.1 0.24 0.2 rg 42 636 526 24 re f Q
 BT /F2 8 Tf 1 1 1 rg 1 0 0 1 49 645 Tm (WORKSPACE) Tj ET
 BT /F2 8 Tf 1 1 1 rg 1 0 0 1 114 645 Tm (PACKAGE) Tj ET
@@ -364,91 +365,110 @@ BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 605.8 Tm (^19.1.0) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 605.8 Tm (Mount React into the browser DOM) Tj ET
 q 1 1 1 rg 42 581.4 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 581.4 m 568 581.4 l S Q
-BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 587.6 Tm (root dev) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 587.6 Tm (concurrently) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 587.6 Tm (^10.1.0) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 587.6 Tm (Run API and web development processes together) Tj ET
+BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 587.6 Tm (client dev) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 587.6 Tm (@vitejs/plugin-react) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 587.6 Tm (^6.3.1) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 587.6 Tm (React support in the Vite toolchain) Tj ET
 q 0.94 0.95 0.94 rg 42 563.2 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 563.2 m 568 563.2 l S Q
-BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 569.4 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 569.4 Tm (bcryptjs) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 569.4 Tm (^3.0.2) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 569.4 Tm (Password hashing and verification) Tj ET
+BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 569.4 Tm (client dev) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 569.4 Tm (vite) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 569.4 Tm (^8.4.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 569.4 Tm (Development server and production bundler) Tj ET
 q 1 1 1 rg 42 545 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 545 m 568 545 l S Q
-BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 551.2 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 551.2 Tm (cookie-parser) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 551.2 Tm (^1.4.7) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 551.2 Tm (Read the session cookie) Tj ET
+BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 551.2 Tm (root dev) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 551.2 Tm (concurrently) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 551.2 Tm (^10.1.0) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 551.2 Tm (Run API and web development processes together) Tj ET
 q 0.94 0.95 0.94 rg 42 526.8 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 526.8 m 568 526.8 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 533 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 533 Tm (dotenv) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 533 Tm (^18.0.10) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 533 Tm (Load local environment configuration) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 533 Tm (bcryptjs) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 533 Tm (^3.0.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 533 Tm (Password hashing and verification) Tj ET
 q 1 1 1 rg 42 508.6 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 508.6 m 568 508.6 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 514.8 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 514.8 Tm (express) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 514.8 Tm (^5.1.0) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 514.8 Tm (HTTP API and routing) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 514.8 Tm (cookie-parser) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 514.8 Tm (^1.4.7) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 514.8 Tm (Read the session cookie) Tj ET
 q 0.94 0.95 0.94 rg 42 490.4 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 490.4 m 568 490.4 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 496.6 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 496.6 Tm (express-rate-limit) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 496.6 Tm (^8.7.6) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 496.6 Tm (Registration and login rate limits) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 496.6 Tm (dotenv) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 496.6 Tm (^18.0.10) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 496.6 Tm (Load local environment configuration) Tj ET
 q 1 1 1 rg 42 472.2 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 472.2 m 568 472.2 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 478.4 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 478.4 Tm (jsonwebtoken) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 478.4 Tm (^9.0.2) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 478.4 Tm (Sign and verify session tokens) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 478.4 Tm (express) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 478.4 Tm (^5.1.0) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 478.4 Tm (HTTP API and routing) Tj ET
 q 0.94 0.95 0.94 rg 42 454 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 454 m 568 454 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 460.2 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 460.2 Tm (mongodb) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 460.2 Tm (^7.10.0) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 460.2 Tm (MongoDB driver and connection pool) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 460.2 Tm (express-rate-limit) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 460.2 Tm (^8.7.6) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 460.2 Tm (Rate limits for sign-in, session check, health, and per-user API) Tj ET
 q 1 1 1 rg 42 435.8 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 435.8 m 568 435.8 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 442 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 442 Tm (nodemailer) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 442 Tm (^10.6.6) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 442 Tm (Optional SMTP email delivery) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 442 Tm (jsonwebtoken) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 442 Tm (^9.0.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 442 Tm (Sign and verify session tokens) Tj ET
 q 0.94 0.95 0.94 rg 42 417.6 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 417.6 m 568 417.6 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 423.8 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 423.8 Tm (rate-limit-redis) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 423.8 Tm (^6.0.2) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 423.8 Tm (Redis-backed auth limiter store) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 423.8 Tm (mongodb) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 423.8 Tm (^7.10.0) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 423.8 Tm (MongoDB driver and connection pool) Tj ET
 q 1 1 1 rg 42 399.4 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 399.4 m 568 399.4 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 405.6 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 405.6 Tm (redis) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 405.6 Tm (^6.4.0) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 405.6 Tm (Optional shared limits and response cache) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 405.6 Tm (nodemailer) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 405.6 Tm (^10.6.6) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 405.6 Tm (Optional SMTP email delivery) Tj ET
 q 0.94 0.95 0.94 rg 42 381.2 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 381.2 m 568 381.2 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 387.4 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 387.4 Tm (web-push) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 387.4 Tm (^4.0.0) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 387.4 Tm (Optional VAPID browser push) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 387.4 Tm (rate-limit-redis) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 387.4 Tm (^6.0.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 387.4 Tm (Redis-backed shared rate-limit store) Tj ET
 q 1 1 1 rg 42 363 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 363 m 568 363 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 369.2 Tm (server) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 369.2 Tm (zod) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 369.2 Tm (^4.6.7) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 369.2 Tm (Request input validation) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 335 Tm (PLATFORM AND REQUIREMENTS) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 314.5 Tm (Runtime) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 314.6 Tm (Node.js 22.12+ and npm. Vite 8 and concurrently 10 require Node.js 22.12 or newer.) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 294.5 Tm (Database) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 294.6 Tm (MongoDB Atlas or another replica set; multi-document transactions are required.) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 274.5 Tm (Browser APIs) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 274.6 Tm (Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 254.5 Tm (Optional services) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 254.6 Tm (Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 369.2 Tm (redis) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 369.2 Tm (^6.4.0) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 369.2 Tm (Optional shared rate limits and read cache) Tj ET
+q 0.94 0.95 0.94 rg 42 344.8 526 18.2 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 344.8 m 568 344.8 l S Q
+BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 351 Tm (server) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 351 Tm (web-push) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 351 Tm (^4.0.0) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 351 Tm (Optional VAPID browser push) Tj ET
+q 1 1 1 rg 42 326.6 526 18.2 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 326.6 m 568 326.6 l S Q
+BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 332.8 Tm (server) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 332.8 Tm (zod) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 332.8 Tm (^4.6.7) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 332.8 Tm (Request input validation) Tj ET
+q 0.94 0.95 0.94 rg 42 308.4 526 18.2 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 308.4 m 568 308.4 l S Q
+BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 314.6 Tm (server dev) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 314.6 Tm (vite) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 314.6 Tm (^8.4.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 314.6 Tm (Development server and production bundler) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 280.4 Tm (PLATFORM AND REQUIREMENTS) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 259.9 Tm (Runtime) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 260 Tm (Node.js 22.12+ and npm \(the project engines floor: concurrently 10 needs Node 22, and on Node 22 Vite 8) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 249 Tm (needs 22.12+\).) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 228.9 Tm (Database) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 229 Tm (MongoDB Atlas or another replica set; multi-document transactions are required.) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 208.9 Tm (Browser APIs) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 209 Tm (Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 188.9 Tm (Optional services) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 189 Tm (Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.) Tj ET
 q 0.92 0.95 0.93 rg 42 53 528 39 re f Q
 q 0.86 0.89 0.87 RG 0.7 w 42 53 528 39 re S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 54 73 Tm (Source of truth) Tj ET
@@ -459,14 +479,14 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
 endobj
 16 0 obj
-<< /Length 7537 >>
+<< /Length 7733 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-12) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (6 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Configuration, security & operations) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets private, require HTTPS in production,) Tj ET
@@ -480,88 +500,89 @@ q 0.86 0.89 0.87 RG 0.45 w 42 616.2 m 568 616.2 l S Q
 BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 623.1 Tm (MONGODB_URI) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 623.1 Tm (required) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 623.1 Tm (MongoDB connection string; keep credentials private.) Tj ET
-q 0.94 0.95 0.94 rg 42 586.6 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 586.6 m 568 586.6 l S Q
+q 0.94 0.95 0.94 rg 42 576.8 526 39.4 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 576.8 m 568 576.8 l S Q
 BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 603.3 Tm (JWT_SECRET) Tj ET
 BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 603.3 Tm (required \(32+ chars\)) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 603.3 Tm (At least 128 estimated bits; generate with openssl rand) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 593.5 Tm (-base64 48.) Tj ET
-q 1 1 1 rg 42 566.8 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 566.8 m 568 566.8 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 573.7 Tm (MONGODB_DATABASE) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 573.7 Tm (URI name / task_keeper) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 573.7 Tm (Database selected by the API.) Tj ET
-q 0.94 0.95 0.94 rg 42 547 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 547 m 568 547 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 553.9 Tm (DB_POOL_MAX) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 553.9 Tm (10) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 553.9 Tm (MongoDB maximum connection-pool size.) Tj ET
-q 1 1 1 rg 42 527.2 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 527.2 m 568 527.2 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 534.1 Tm (PORT) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 534.1 Tm (3001) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 534.1 Tm (API listen port.) Tj ET
-q 0.94 0.95 0.94 rg 42 497.6 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 497.6 m 568 497.6 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 514.3 Tm (HOST) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 514.3 Tm (all interfaces) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 514.3 Tm (Optional bind address for API and Vite. Use 127.0.0.1 for) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 504.5 Tm (loopback only.) Tj ET
-q 1 1 1 rg 42 477.8 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 477.8 m 568 477.8 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 484.7 Tm (REDIS_URL) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 484.7 Tm (redis://localhost:6379) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 484.7 Tm (Optional shared auth limits and short-lived response cache.) Tj ET
-q 0.94 0.95 0.94 rg 42 458 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 458 m 568 458 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 464.9 Tm (ENV_FILE) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 464.9 Tm (project .env) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 464.9 Tm (Optional path to the private server environment file.) Tj ET
-q 1 1 1 rg 42 428.4 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 428.4 m 568 428.4 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 445.1 Tm (NODE_ENV) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 445.1 Tm (unset) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 445.1 Tm (production enables Secure cookies and rejects untrusted) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 435.3 Tm (HTTP requests.) Tj ET
-q 0.94 0.95 0.94 rg 42 398.8 526 29.6 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 398.8 m 568 398.8 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 415.5 Tm (TRUST_PROXY) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 415.5 Tm (unset) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 415.5 Tm (Set the trusted proxy IP/CIDR so Express can verify) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 405.7 Tm (forwarded HTTPS.) Tj ET
-q 1 1 1 rg 42 379 526 19.8 re f Q
-q 0.86 0.89 0.87 RG 0.45 w 42 379 m 568 379 l S Q
-BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 385.9 Tm (EMAIL_SMTP_SECURE) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 385.9 Tm (false \(STARTTLS\)) Tj ET
-BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 385.9 Tm (true uses implicit TLS; otherwise STARTTLS is required.) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 354 Tm (RUN LOCALLY) Tj ET
-q 0.1 0.24 0.2 rg 42 262 254 79 re f Q
-q 0.1 0.24 0.2 RG 0.7 w 42 262 254 79 re S Q
-BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 55 322.5 Tm (WSL / POSIX) Tj ET
-BT /F1 7.1 Tf 1 1 1 rg 1 0 0 1 55 302.9 Tm (docker compose -f compose.redis.yml up -d) Tj ET
-BT /F2 8 Tf 1 1 1 rg 1 0 0 1 55 285 Tm (HOST=127.0.0.1 npm run dev) Tj ET
-q 0.1 0.24 0.2 rg 316 262 254 79 re f Q
-q 0.1 0.24 0.2 RG 0.7 w 316 262 254 79 re S Q
-BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 329 322.5 Tm (WINDOWS POWERSHELL) Tj ET
-BT /F1 8 Tf 1 1 1 rg 1 0 0 1 329 302 Tm ($env:HOST = '127.0.0.1') Tj ET
-BT /F2 8 Tf 1 1 1 rg 1 0 0 1 329 285 Tm (npm.cmd run dev) Tj ET
-BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 235 Tm (SECURITY BOUNDARIES) Tj ET
-q 0.22 0.49 0.47 rg 42 213 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 214.9 Tm (Production: terminate TLS at the trusted proxy, redirect HTTP to HTTPS, set TRUST_PROXY, and keep the app listener private.) Tj ET
-q 0.22 0.49 0.47 rg 42 196.3 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 198.2 Tm (Production requests must be HTTPS as seen by Express; session cookies are HTTP-only, SameSite=Lax, and Secure.) Tj ET
-q 0.22 0.49 0.47 rg 42 179.6 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 181.5 Tm (SMTP uses implicit TLS or requires STARTTLS; uncertain email send outcomes are cancelled to avoid duplicate messages.) Tj ET
-q 0.22 0.49 0.47 rg 42 162.9 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 164.8 Tm (Zod input validation and user-ID-scoped database operations protect application routes.) Tj ET
-q 0.22 0.49 0.47 rg 42 146.2 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 148.1 Tm (Push subscription endpoints are restricted to supported secure providers and owned by one account.) Tj ET
-q 0.22 0.49 0.47 rg 42 129.5 5 5 re f Q
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 131.4 Tm (Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks) Tj ET
-BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 120.7 Tm (otherwise.) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 603.3 Tm (At least 128 estimated bits, no) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 593.5 Tm (repeated/sequential/placeholder patterns; use openssl rand) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 583.7 Tm (-base64 48.) Tj ET
+q 1 1 1 rg 42 557 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 557 m 568 557 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 563.9 Tm (MONGODB_DATABASE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 563.9 Tm (URI name / task_keeper) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 563.9 Tm (Database selected by the API.) Tj ET
+q 0.94 0.95 0.94 rg 42 537.2 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 537.2 m 568 537.2 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 544.1 Tm (DB_POOL_MAX) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 544.1 Tm (10) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 544.1 Tm (MongoDB maximum connection-pool size.) Tj ET
+q 1 1 1 rg 42 517.4 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 517.4 m 568 517.4 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 524.3 Tm (PORT) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 524.3 Tm (3001) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 524.3 Tm (API listen port; the Vite dev proxy targets 3001.) Tj ET
+q 0.94 0.95 0.94 rg 42 487.8 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 487.8 m 568 487.8 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 504.5 Tm (HOST) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 504.5 Tm (all interfaces) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 504.5 Tm (Optional bind address for API and Vite. Use 127.0.0.1 for) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 494.7 Tm (loopback only.) Tj ET
+q 1 1 1 rg 42 468 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 468 m 568 468 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 474.9 Tm (REDIS_URL) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 474.9 Tm (redis://localhost:6379) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 474.9 Tm (Optional shared rate limits and short-lived read cache.) Tj ET
+q 0.94 0.95 0.94 rg 42 448.2 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 448.2 m 568 448.2 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 455.1 Tm (ENV_FILE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 455.1 Tm (project .env) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 455.1 Tm (Optional path to the private server environment file.) Tj ET
+q 1 1 1 rg 42 418.6 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 418.6 m 568 418.6 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 435.3 Tm (NODE_ENV) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 435.3 Tm (unset) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 435.3 Tm (production enables Secure cookies and HSTS; non-HTTPS) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 425.5 Tm (requests get 426.) Tj ET
+q 0.94 0.95 0.94 rg 42 389 526 29.6 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 389 m 568 389 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 405.7 Tm (TRUST_PROXY) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 405.7 Tm (unset \(loopback in dev\)) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 405.7 Tm (Proxy hop count \(for example 1\) or IP/CIDR list so Express can) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 395.9 Tm (verify forwarded HTTPS. Avoid true.) Tj ET
+q 1 1 1 rg 42 369.2 526 19.8 re f Q
+q 0.86 0.89 0.87 RG 0.45 w 42 369.2 m 568 369.2 l S Q
+BT /F2 7.9 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 376.1 Tm (EMAIL_SMTP_SECURE) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 194 376.1 Tm (false \(STARTTLS\)) Tj ET
+BT /F1 7.9 Tf 0.15 0.21 0.18 rg 1 0 0 1 324 376.1 Tm (true uses implicit TLS; otherwise STARTTLS is required.) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 344.2 Tm (RUN LOCALLY) Tj ET
+q 0.1 0.24 0.2 rg 42 252.2 254 79 re f Q
+q 0.1 0.24 0.2 RG 0.7 w 42 252.2 254 79 re S Q
+BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 55 312.7 Tm (WSL / POSIX) Tj ET
+BT /F1 7.1 Tf 1 1 1 rg 1 0 0 1 55 293.1 Tm (docker compose -f compose.redis.yml up -d) Tj ET
+BT /F2 8 Tf 1 1 1 rg 1 0 0 1 55 275.2 Tm (HOST=127.0.0.1 npm run dev) Tj ET
+q 0.1 0.24 0.2 rg 316 252.2 254 79 re f Q
+q 0.1 0.24 0.2 RG 0.7 w 316 252.2 254 79 re S Q
+BT /F2 7.5 Tf 0.66 0.79 0.73 rg 1 0 0 1 329 312.7 Tm (WINDOWS POWERSHELL) Tj ET
+BT /F1 8 Tf 1 1 1 rg 1 0 0 1 329 292.2 Tm ($env:HOST = '127.0.0.1') Tj ET
+BT /F2 8 Tf 1 1 1 rg 1 0 0 1 329 275.2 Tm (npm.cmd run dev) Tj ET
+BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 225.2 Tm (SECURITY BOUNDARIES) Tj ET
+q 0.22 0.49 0.47 rg 42 203.2 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 205.1 Tm (Production: terminate TLS at the trusted proxy, redirect HTTP to HTTPS, set TRUST_PROXY, and keep the app listener private.) Tj ET
+q 0.22 0.49 0.47 rg 42 186.5 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 188.4 Tm (Production requests must be HTTPS as seen by Express; session cookies are HTTP-only, SameSite=Lax, and Secure.) Tj ET
+q 0.22 0.49 0.47 rg 42 169.8 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 171.7 Tm (SMTP uses implicit TLS or requires STARTTLS; uncertain email send outcomes are cancelled to avoid duplicate messages.) Tj ET
+q 0.22 0.49 0.47 rg 42 153.1 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 155 Tm (Zod input validation and user-ID-scoped database operations protect application routes.) Tj ET
+q 0.22 0.49 0.47 rg 42 136.4 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 138.3 Tm (Push subscription endpoints are restricted to supported secure providers and owned by one account.) Tj ET
+q 0.22 0.49 0.47 rg 42 119.7 5 5 re f Q
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 121.6 Tm (Development servers bind all interfaces by default. HOST=127.0.0.1 keeps both on loopback; develop only on trusted networks) Tj ET
+BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 110.9 Tm (otherwise.) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 81 m 570 81 l S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 62 Tm (BUILD  npm run build     TEST  npm test     DOCS  npm run docs:pdf) Tj ET
-BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-12-12) Tj ET
+BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-12-13) Tj ET
 endstream
 endobj
 xref
@@ -573,18 +594,18 @@ xref
 0000000224 00000 n 
 0000000299 00000 n 
 0000000435 00000 n 
-0000003221 00000 n 
-0000003357 00000 n 
-0000009171 00000 n 
-0000009308 00000 n 
-0000015082 00000 n 
-0000015220 00000 n 
-0000022085 00000 n 
-0000022223 00000 n 
-0000030523 00000 n 
-0000030661 00000 n 
+0000003240 00000 n 
+0000003376 00000 n 
+0000009266 00000 n 
+0000009403 00000 n 
+0000015177 00000 n 
+0000015315 00000 n 
+0000022280 00000 n 
+0000022418 00000 n 
+0000032085 00000 n 
+0000032223 00000 n 
 trailer
 << /Size 17 /Root 1 0 R >>
 startxref
-38250
+40008
 %%EOF
