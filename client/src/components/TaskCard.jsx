@@ -39,13 +39,18 @@ export function TaskCard({
     <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`}>
       <div className="task-card-top">
         <div className="task-title-wrap">
-          <span className={`status-dot ${isMissed ? 'status-dot-missed' : ''}`} />
+          <span className={`status-dot ${isMissed ? 'status-dot-missed' : ''}`} aria-hidden="true" />
           <div>
             <h3>{task.title}</h3>
             <p className="task-meta">{frequencyLabel(task)}</p>
           </div>
         </div>
-        <button className="quiet-button" onClick={() => onEdit(task)} disabled={task.archived}>
+        <button
+          className="quiet-button"
+          aria-label={`Edit ${task.title}`}
+          onClick={() => onEdit(task)}
+          disabled={task.archived}
+        >
           Edit
         </button>
       </div>
@@ -63,13 +68,18 @@ export function TaskCard({
             <>
               <button
                 className="secondary-button small-button"
+                aria-label={`Complete ${task.title}`}
                 onClick={() => onComplete(task.occurrence_id)}
                 disabled={!isOpen || !canComplete}
               >
                 Complete
               </button>
               {isOpen && (isMissed || dueNow) && canComplete && (
-                <button className="quiet-button" onClick={() => onSnooze(task.occurrence_id)}>
+                <button
+                  className="quiet-button"
+                  aria-label={`Snooze ${task.title} for 30 minutes`}
+                  onClick={() => onSnooze(task.occurrence_id)}
+                >
                   Snooze 30m
                 </button>
               )}
@@ -77,10 +87,28 @@ export function TaskCard({
           )}
           {task.archived ? (
             <>
-              <button className="quiet-button" onClick={() => onRestore(task.id)}>Restore</button>
-              <button className="quiet-button danger-button" onClick={() => onDelete(task)}>Delete permanently</button>
+              <button
+                className="quiet-button"
+                aria-label={`Restore ${task.title}`}
+                onClick={() => onRestore(task.id)}
+              >
+                Restore
+              </button>
+              <button
+                className="quiet-button danger-button"
+                aria-label={`Delete ${task.title} permanently`}
+                onClick={() => onDelete(task)}
+              >
+                Delete permanently
+              </button>
             </>
-          ) : <button className="quiet-button danger-button" onClick={() => onArchive(task.id)}>Archive</button>}
+          ) : <button
+            className="quiet-button danger-button"
+            aria-label={`Archive ${task.title}`}
+            onClick={() => onArchive(task.id)}
+          >
+            Archive
+          </button>}
         </div>
       </div>
     </article>
