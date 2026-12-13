@@ -29,11 +29,19 @@ export function localTimezone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
+export const monthNames = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 export function frequencyLabel(task) {
   if (task.frequency === 'once') return 'One time';
   if (task.frequency === 'weekly') return `Weekly · ${weekdays[task.weekly_day]}`;
   if (task.frequency === 'monthly') return `Monthly · day ${task.monthly_day}`;
-  if (task.frequency === 'yearly') return `Yearly · ${task.yearly_month}/${task.yearly_day}`;
+  if (task.frequency === 'yearly') {
+    const month = monthNames[task.yearly_month - 1];
+    return month ? `Yearly · ${month} ${task.yearly_day}` : `Yearly · ${task.yearly_month}/${task.yearly_day}`;
+  }
   return 'Daily';
 }
 
