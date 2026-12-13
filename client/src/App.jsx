@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { friendlyErrorMessage, refreshAfterMutation } from './api.js';
+import { friendlyErrorMessage, refreshAfterMutation, savedButNotLoadedMessage } from './api.js';
 import { loadHistoryPages, loadNotificationPages } from './feeds.js';
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
@@ -408,7 +408,7 @@ export default function App() {
       refreshed = false;
       if (activeUserId.current === requestUserId) {
         console.error('Could not refresh data after a successful change.', error);
-        showActionError('Your change was saved, but the latest data could not be loaded. Please refresh.');
+        showActionError(savedButNotLoadedMessage);
       }
     };
     await refreshAfterMutation(refreshData, reportRefreshFailure);

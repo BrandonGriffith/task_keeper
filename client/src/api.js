@@ -7,6 +7,8 @@ export class ApiError extends Error {
 }
 
 export const genericErrorMessage = 'Something went wrong. Please try again.';
+// Shown when a change succeeded but reloading the data afterwards failed.
+export const savedButNotLoadedMessage = 'Your change was saved, but the latest data could not be loaded. Please refresh.';
 
 export function friendlyErrorMessage(error, fallback = genericErrorMessage) {
   return error instanceof ApiError && error.message ? error.message : fallback;

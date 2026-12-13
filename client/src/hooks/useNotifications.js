@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { friendlyErrorMessage } from '../api.js';
+import { friendlyErrorMessage, savedButNotLoadedMessage } from '../api.js';
 import {
   foregroundReminderToast,
   loadNewUnreadNotifications,
@@ -371,6 +371,18 @@ export function useNotifications({
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
+  // Reloads the list after a successful mark-read or delete. A failed reload must not look
+  // like a failed action, so it shows the "saved, but not loaded" warning instead.
+  async function refreshAfterNotificationChange(requestUserId) {
+    try {
+      await refreshNotificationsOnly();
+    } catch (error) {
+      if (activeUserId.current !== requestUserId) return;
+      console.error('Could not refresh notifications after a successful change.', error);
+      setPageError(savedButNotLoadedMessage);
+    }
+  }
+
   // Reloads only the notification list (used after mark-read and delete). Resolves true
   // when the response was applied, false when it was superseded.
   async function refreshNotificationsOnly() {
@@ -410,13 +422,18 @@ export function useNotifications({
     // rest of its results (its stale notification page is dropped by this generation).
     notificationGeneration.current += 1;
     try {
-      await api(`/notifications/${notification.id}`, { method: 'DELETE' });
+      try {
+        await api(`/notifications/${notification.id}`, { method: 'DELETE' });
+      } catch (error) {
+        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+        return;
+      }
       if (activeUserId.current !== requestUserId) return;
-      await refreshNotificationsOnly();
+      // The delete succeeded, so confirm it even if the reload afterwards failed.
+      await refreshAfterNotificationChange(requestUserId);
+      if (activeUserId.current !== requestUserId) return;
       notify('Notification deleted.');
       restoreFocus(focusTarget);
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
       endNotificationRequest(notification.id);
     }
@@ -452,12 +469,15 @@ export function useNotifications({
     const requestUserId = activeUserId.current;
     notificationGeneration.current += 1;
     try {
-      await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
+      try {
+        await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
+      } catch (error) {
+        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+        return;
+      }
       if (activeUserId.current !== requestUserId) return;
-      await refreshNotificationsOnly();
-      restoreFocus(focusTarget);
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      await refreshAfterNotificationChange(requestUserId);
+      if (activeUserId.current === requestUserId) restoreFocus(focusTarget);
     } finally {
       endNotificationRequest(notification.id);
     }
