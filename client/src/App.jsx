@@ -36,7 +36,6 @@ import { ThemeFooter } from './components/ThemeFooter.jsx';
 
 export { filterTasksByQuery };
 export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
-const authRetryDelaysMs = [250, 500, 1000, 2000, 4000];
 
 function currentPageDetails(tab, agendaSection, showArchived) {
   if (tab === 'tasks') {
@@ -63,6 +62,10 @@ export default function App() {
   const [agendaSection, setAgendaSection] = useState('agenda');
   const [modalTask, setModalTask] = useState(undefined);
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
+  const [agendaError, setAgendaError] = useState(false);
+  const [calendarError, setCalendarError] = useState(false);
+  const [calendarRefreshing, setCalendarRefreshing] = useState(false);
+  const [viewRetry, setViewRetry] = useState(0);
   const {
     user,
     authChecked,
@@ -154,8 +157,10 @@ export default function App() {
     setShowArchived,
     archivedLoaded,
     loadingArchived,
+    archivedError,
     setLoadingArchived,
     refreshTasks,
+    refreshArchivedTasks,
     openArchivedTasks,
     beginTaskRefresh,
     applyTaskRefresh,
@@ -178,7 +183,6 @@ export default function App() {
     setCalendarSelectedDate,
     calendarOccurrences,
     calendarLoaded,
-    setCalendarLoaded,
     refreshCalendar,
     resetForActivation: resetCalendarForActivation,
   } = useCalendar({ api, activeUserId });
@@ -257,19 +261,23 @@ export default function App() {
   }, [user, refreshData]);
 
   useEffect(() => {
-    if (!user || tab !== 'agenda') return;
+    if (!user || tab !== 'agenda') return undefined;
     const requestUserId = user.id;
-    if (agendaSection === 'calendar') {
-      setCalendarLoaded(false);
-      refreshCalendar().catch((error) => {
-        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-      });
-    } else {
-      refreshAgenda().catch((error) => {
-        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-      });
-    }
-  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar]);
+    let cancelled = false;
+    const isCalendar = agendaSection === 'calendar';
+    const setError = isCalendar ? setCalendarError : setAgendaError;
+    setError(false);
+    if (isCalendar) setCalendarRefreshing(true);
+    const request = isCalendar ? refreshCalendar() : refreshAgenda();
+    request.catch((error) => {
+      if (activeUserId.current !== requestUserId) return;
+      setError(true);
+      setPageError(friendlyErrorMessage(error));
+    }).finally(() => {
+      if (isCalendar && !cancelled) setCalendarRefreshing(false);
+    });
+    return () => { cancelled = true; };
+  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry]);
 
   useEffect(() => {
     if (!user) return;
@@ -299,6 +307,8 @@ export default function App() {
     if (tab === 'agenda') {
       const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
       await refreshAfterMutation(refresh, reportRefreshFailure);
+    } else if (tab === 'tasks' && showArchived) {
+      await refreshAfterMutation(refreshArchivedTasks, reportRefreshFailure);
     }
   }
 
@@ -313,44 +323,48 @@ export default function App() {
   }
 
   async function completeOccurrence(id) {
+    const requestUserId = activeUserId.current;
     try {
       await api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' });
       await refreshSavedData();
       notify('Nice work. That occurrence is complete.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
   async function snoozeOccurrence(id) {
+    const requestUserId = activeUserId.current;
     try {
       await api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' });
       await refreshSavedData();
       notify('Reminder snoozed for 30 minutes.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
   async function archiveTask(id) {
     if (!window.confirm('Archive this task? Its history will be kept.')) return;
+    const requestUserId = activeUserId.current;
     try {
       await api(`/tasks/${id}`, { method: 'DELETE' });
       await refreshSavedData();
       notify('Task archived. Its history is still available.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
   async function restoreTask(id) {
+    const requestUserId = activeUserId.current;
     try {
       await api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' });
       setArchivedTasks((items) => items.filter((task) => task.id !== id));
       await refreshSavedData();
       notify('Task restored.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -358,13 +372,14 @@ export default function App() {
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
       return;
     }
+    const requestUserId = activeUserId.current;
     try {
       await api(`/tasks/${task.id}/permanent`, { method: 'DELETE' });
       setArchivedTasks((items) => items.filter((item) => item.id !== task.id));
       await refreshSavedData();
       notify('Archived task and its history deleted.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -551,7 +566,7 @@ export default function App() {
                 </button>
               </div>
             </div>
-            {showArchived && loadingArchived ? (
+            {showArchived && (loadingArchived || (!archivedLoaded && !archivedError)) ? (
               <div className="empty-state" role="status">
                 <h2>Loading archived tasks…</h2>
               </div>
@@ -709,6 +724,14 @@ export default function App() {
                   onComplete={completeOccurrence}
                   onSnooze={snoozeOccurrence}
                 />
+              ) : agendaError ? (
+                <div className="empty-state">
+                  <h2>Your agenda could not be loaded</h2>
+                  <p>Check your connection and try again.</p>
+                  <button className="secondary-button" onClick={() => setViewRetry((n) => n + 1)}>
+                    Retry
+                  </button>
+                </div>
               ) : (
                 <div className="empty-state" role="status">
                   <h2>Loading your agenda…</h2>
@@ -727,7 +750,6 @@ export default function App() {
                 onDelete={deleteArchivedTask}
                 onCreateTask={(dueDate) => openNewTask({ frequency: 'once', dueDate })}
                 onMonthChange={(offset) => {
-                  setCalendarLoaded(false);
                   setCalendarMonth((current) => localCalendarDate(
                     current.getFullYear(),
                     current.getMonth() + offset,
@@ -736,12 +758,20 @@ export default function App() {
                 }}
                 onGoToToday={() => {
                   const now = new Date();
-                  setCalendarLoaded(false);
                   setCalendarMonth(localCalendarDate(now.getFullYear(), now.getMonth(), 1));
                 }}
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
+                busy={calendarRefreshing}
               />
+            ) : calendarError ? (
+              <div className="empty-state">
+                <h2>Your calendar could not be loaded</h2>
+                <p>Check your connection and try again.</p>
+                <button className="secondary-button" onClick={() => setViewRetry((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
             ) : (
               <div className="empty-state" role="status">
                 <h2>Loading your calendar…</h2>
@@ -779,7 +809,7 @@ export default function App() {
                       <button
                         className="notification-content"
                         onClick={() => markRead(notification)}
-                        aria-label={notification.read_at ? notification.title : `Mark ${notification.title} as read`}
+                        aria-label={`${notification.read_at ? '' : 'Mark as read: '}${notification.title}. ${notification.body}`}
                         disabled={Boolean(notification.read_at)}
                       >
                         <span className="notification-indicator" />

@@ -202,3 +202,47 @@ test('a hung shutdown step times out and later steps still run', async () => {
   assert.equal(failures[0][0], 'Hung');
   assert.match(failures[0][1], /timed out/);
 });
+
+test('backfilling a stale task skips slots whose missed window already ended', async () => {
+  const now = new Date('2030-03-10T12:00:00.000Z');
+  const task = {
+    _id: 'stale',
+    userId: 'user-1',
+    archived: false,
+    frequency: 'daily',
+    dueTime: '09:00',
+    timezone: 'UTC',
+    nextDueAt: new Date('2029-01-01T09:00:00.000Z'),
+  };
+  const updates = [];
+  const database = {
+    collection: () => ({
+      find: () => ({ sort() { return this; }, limit() { return this; }, toArray: async () => [task] }),
+      findOne: async () => task,
+      updateOne: async (...args) => { updates.push(args); return {}; },
+    }),
+  };
+  const inserted = [];
+  await createUpcomingOccurrences(new Set(), {
+    database,
+    now,
+    transaction: async (callback) => callback({}),
+    insert: async (_task, dueAt) => {
+      inserted.push(dueAt.toISOString());
+      return { occurrence: {}, created: true };
+    },
+    insertAdjustment: async () => {},
+  });
+  // Today's 09:00 slot is missed but still actionable until the end of the local day.
+  assert.deepEqual(inserted, [
+    '2030-03-10T09:00:00.000Z',
+    '2030-03-11T09:00:00.000Z',
+    '2030-03-12T09:00:00.000Z',
+    '2030-03-13T09:00:00.000Z',
+    '2030-03-14T09:00:00.000Z',
+    '2030-03-15T09:00:00.000Z',
+    '2030-03-16T09:00:00.000Z',
+    '2030-03-17T09:00:00.000Z',
+  ]);
+  assert.equal(updates[0][1].$set.nextDueAt.toISOString(), '2030-03-18T09:00:00.000Z');
+});

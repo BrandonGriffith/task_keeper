@@ -164,7 +164,7 @@ General:
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection-pool size. |
 | `PORT` | `3001` | API listen port. |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine. |
-| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges for client IP detection; an empty value disables trust. Only trust proxies that overwrite forwarded headers. Never use `true`: it trusts every forwarded header, so clients can spoof their IP and bypass rate limits (the server warns at startup). Use a hop count such as `1` or your proxy's address range. |
+| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges, `loopback`, or a number of proxy hops (for example `1`) for client IP detection; an empty value or `false` disables trust. Only trust proxies that overwrite forwarded headers. Never use `true`: it trusts every forwarded header, so clients can spoof their IP and bypass rate limits (the server warns at startup). Use a hop count such as `1` or your proxy's address range. |
 | `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute. Health checks are limited separately to 60 per minute per IP. |
 | `NODE_ENV` | unset | Set to `production` to enable secure-only session cookies and the `Strict-Transport-Security` header. Requests must be HTTPS as seen through a trusted proxy; configure the proxy to redirect HTTP to HTTPS and keep the app listener private. The server warns at startup if it serves the built frontend without this setting. |
 | `ENV_FILE` | project `.env` | Optional path to the environment file. |

@@ -92,7 +92,12 @@ class RedisRateLimitStore {
         prefix: this.prefix,
         sendCommand: (...args) => client.sendCommand(args),
       });
-      this.redisStore.init(this.options);
+      const store = this.redisStore;
+      // init() loads Lua scripts asynchronously; an unhandled rejection here would crash the API.
+      Promise.resolve(store.init(this.options)).catch((error) => {
+        console.error('Redis rate-limit store could not initialize; it will be recreated on the next request', error);
+        if (this.redisStore === store) this.redisStore = undefined;
+      });
     }
     return this.redisStore;
   }

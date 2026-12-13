@@ -143,10 +143,45 @@ test('runtime configuration rejects short and low-entropy JWT secrets', () => {
 
     process.env.JWT_SECRET = 'please-change-me-to-something-random-1234';
     assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+
+    // Digit-only strings are not credited as random hex.
+    process.env.JWT_SECRET = '12345678901234567890123456789012';
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+
+    // Long sequential runs are weak even when the rest looks varied.
+    const randomHex = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16))).toString('hex');
+    process.env.JWT_SECRET = `${randomHex}87654321`;
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
+    process.env.JWT_SECRET = `${randomHex}abcdefgh`;
+    assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
   } finally {
     for (const [name, value] of Object.entries(original)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
   }
+});
+
+test('TRUST_PROXY strings are converted to values Express understands', () => {
+  const trustFn = (value) => {
+    const app = express();
+    configureProxyTrust(app, value);
+    return app.get('trust proxy fn');
+  };
+
+  const hop = trustFn('1');
+  assert.equal(hop('203.0.113.9', 0), true);
+  assert.equal(hop('203.0.113.9', 1), false);
+
+  let everything;
+  assert.doesNotThrow(() => { everything = trustFn('true'); });
+  assert.equal(everything('203.0.113.9', 5), true);
+
+  assert.equal(trustFn('loopback')('127.0.0.1', 0), true);
+  assert.equal(trustFn('loopback')('203.0.113.9', 0), false);
+  assert.equal(trustFn('203.0.113.0/24')('203.0.113.9', 0), true);
+  assert.equal(trustFn('203.0.113.0/24')('198.51.100.1', 0), false);
+  assert.equal(trustFn('')('127.0.0.1', 0), false);
+  assert.equal(trustFn('false')('127.0.0.1', 0), false);
+  assert.equal(securityWarnings({ env: { TRUST_PROXY: 'true' } }).some((w) => w.includes('TRUST_PROXY=true')), true);
 });

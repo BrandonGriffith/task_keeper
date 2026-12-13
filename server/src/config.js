@@ -12,7 +12,10 @@ const weakJwtSecretPattern = /change[-_ ]?me|secret|password|example|0123456789|
 function estimatedSecretEntropyBits(secret) {
   const characters = [...secret];
   if (!characters.length) return 0;
-  if (/^[\da-f]+$/i.test(secret)) return characters.length * 4;
+  // Hex only counts as 4 bits per character when it plausibly is random hex output.
+  if (/^[\da-f]+$/i.test(secret) && /[a-f]/i.test(secret) && new Set(characters).size >= 12) {
+    return characters.length * 4;
+  }
 
   const counts = new Map();
   for (const character of characters) {
@@ -46,8 +49,22 @@ function hasRepeatedJwtSecretBlock(secret) {
   return period < characters.length && characters.length % period === 0;
 }
 
+// Eight or more consecutive ascending or descending characters (abcdefgh, 87654321).
+function hasSequentialJwtSecretRun(secret, runLength = 8) {
+  const codes = [...secret].map((character) => character.codePointAt(0));
+  let ascending = 1;
+  let descending = 1;
+  for (let index = 1; index < codes.length; index += 1) {
+    ascending = codes[index] === codes[index - 1] + 1 ? ascending + 1 : 1;
+    descending = codes[index] === codes[index - 1] - 1 ? descending + 1 : 1;
+    if (ascending >= runLength || descending >= runLength) return true;
+  }
+  return false;
+}
+
 function hasWeakJwtSecret(secret) {
   return new Set(secret).size < 10
+    || hasSequentialJwtSecretRun(secret)
     || weakJwtSecretPattern.test(secret)
     || hasRepeatedJwtSecretBlock(secret)
     || estimatedSecretEntropyBits(secret) < minimumJwtSecretEntropyBits;
@@ -58,7 +75,20 @@ export function configureProxyTrust(
   trustedProxies = process.env.TRUST_PROXY
     ?? (process.argv.includes('--trust-local-dev-proxy') ? 'loopback' : undefined),
 ) {
-  if (trustedProxies) app.set('trust proxy', trustedProxies);
+  if (!trustedProxies) return;
+  app.set('trust proxy', normalizeTrustProxy(trustedProxies));
+}
+
+// Express treats the string '1' as an IP list and throws on 'true', so convert env strings:
+// a number is a hop count, 'true' trusts everything, 'false' trusts nothing; addresses, CIDRs,
+// 'loopback' and comma lists pass through unchanged.
+export function normalizeTrustProxy(value) {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Number(text);
+  if (text.toLowerCase() === 'true') return true;
+  if (text === '' || text.toLowerCase() === 'false') return false;
+  return text;
 }
 
 export function assertRuntimeConfig() {
@@ -125,7 +155,7 @@ export function resetProxyWarning() {
 export function warnIfUntrustedProxy(request, {
   env = process.env,
   logger = console,
-  trusted = env.TRUST_PROXY || process.argv.includes('--trust-local-dev-proxy'),
+  trusted = normalizeTrustProxy(env.TRUST_PROXY) || process.argv.includes('--trust-local-dev-proxy'),
 } = {}) {
   if (proxyWarningIssued || env.NODE_ENV !== 'production' || trusted) return;
   if (!request.headers?.['x-forwarded-for']) return;

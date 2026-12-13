@@ -5,8 +5,8 @@ import { existsSync } from 'node:fs';
 import { assertRuntimeConfig, logSecurityWarnings } from './config.js';
 import { closeDatabase, connectToDatabase } from './db.js';
 import { closeRedis, connectToRedis } from './redis.js';
-import { runCleanupSteps } from './shutdown.js';
-import { startScheduler, stopScheduler } from './scheduler.js';
+import { defaultCleanupStepTimeoutMs, runCleanupSteps } from './shutdown.js';
+import { schedulerStopWaitMs, startScheduler, stopScheduler } from './scheduler.js';
 
 assertRuntimeConfig();
 logSecurityWarnings({
@@ -47,10 +47,21 @@ function onListening() {
 if (process.env.HOST) server.listen(port, process.env.HOST, onListening);
 else server.listen(port, onListening);
 
+// Scheduler step waits longer than stopScheduler's own wait so Mongo never closes under a tick.
+const schedulerCleanupTimeoutMs = schedulerStopWaitMs + 5_000;
+const shutdownDeadlineMs = schedulerCleanupTimeoutMs + 4 * defaultCleanupStepTimeoutMs + 10_000;
+
 async function shutdown(signal) {
-  if (shutdownRequested) return;
+  if (shutdownRequested) {
+    console.error(`${signal} received again; forcing exit`);
+    process.exit(1);
+  }
   console.log(`${signal} received; shutting down`);
   shutdownRequested = true;
+  setTimeout(() => {
+    console.error('Graceful shutdown timed out; forcing exit');
+    process.exit(1);
+  }, shutdownDeadlineMs).unref();
   const schedulerStopped = stopScheduler();
   server.close(async (error) => {
     if (error) {
@@ -61,7 +72,7 @@ async function shutdown(signal) {
       await connectionAttempt.catch(() => {});
     }
     const cleanupSteps = [
-      { name: 'Scheduler', run: () => schedulerStopped },
+      { name: 'Scheduler', run: () => schedulerStopped, timeoutMs: schedulerCleanupTimeoutMs },
       { name: 'Redis', run: closeRedis },
       ...(redisConnectionAttempt
         ? [{ name: 'Redis connection', run: () => redisConnectionAttempt }]
@@ -76,6 +87,8 @@ async function shutdown(signal) {
     );
     if (!cleanupSucceeded) process.exitCode = 1;
   });
+  // Idle keep-alive sockets would otherwise keep server.close() waiting.
+  server.closeIdleConnections();
 }
 
 process.on('SIGINT', () => void shutdown('SIGINT'));

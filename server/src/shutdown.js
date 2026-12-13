@@ -13,10 +13,10 @@ export async function runCleanupSteps(steps, onError, {
 } = {}) {
   let succeeded = true;
 
-  for (const { name, run } of steps) {
+  for (const { name, run, timeoutMs } of steps) {
     try {
       // A hung step must not prevent later resources from closing.
-      await withTimeout(Promise.resolve().then(run), stepTimeoutMs, `Shutdown step ${name}`);
+      await withTimeout(Promise.resolve().then(run), timeoutMs ?? stepTimeoutMs, `Shutdown step ${name}`);
     } catch (error) {
       succeeded = false;
       onError(name, error);

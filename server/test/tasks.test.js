@@ -127,8 +127,12 @@ test('editing preserves generated slots after completed history is deleted', asy
 test('saving a one-time task stores its selected date and creates only that occurrence', async () => {
   const savedTasks = [];
   const insertedOccurrences = [];
+  const quotaTouches = [];
   const database = {
     collection(name) {
+      if (name === 'users') {
+        return { updateOne: async (filter, update, options) => quotaTouches.push({ filter, update, options }) };
+      }
       assert.equal(name, 'tasks');
       return { insertOne: async (task) => savedTasks.push(task), countDocuments: async () => 0 };
     },
@@ -159,6 +163,10 @@ test('saving a one-time task stores its selected date and creates only that occu
   assert.equal(insertedOccurrences.length, 1);
   assert.equal(insertedOccurrences[0].dueAt.toISOString(), '2026-11-30T14:00:00.000Z');
   assert.equal(insertedOccurrences[0].actualSession, session);
+  // Creating a task writes the user document in the same transaction, so concurrent creates conflict.
+  assert.equal(quotaTouches.length, 1);
+  assert.deepEqual(quotaTouches[0].filter, { _id: 'user' });
+  assert.equal(quotaTouches[0].options.session, session);
 });
 
 test('one-time task API responses include the saved date and completion time', () => {
@@ -1089,6 +1097,7 @@ test('agenda includes upcoming slots and actionable same-day occurrences for act
 test('creating a task is refused once the per-user task limit is reached', async () => {
   const database = {
     collection: () => ({
+      updateOne: async () => {},
       countDocuments: async () => 500,
       insertOne: async () => assert.fail('must not insert'),
     }),

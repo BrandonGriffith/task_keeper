@@ -389,7 +389,7 @@ Create a private `.env` file in the project root; `.env` is local configuration 
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection pool size |
 | `PORT` | `3001` | API port |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine |
-| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges for Express client IP detection; an empty value disables trust |
+| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges, `loopback`, or a hop count such as `1` for Express client IP detection; an empty value or `false` disables trust |
 | `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute; `/api/health` is limited to 60 per minute per IP |
 | `NODE_ENV` | unset | `production` enables secure-only session cookies and rejects requests Express does not recognize as HTTPS |
 | `ENV_FILE` | project `.env` | Optional environment file location |

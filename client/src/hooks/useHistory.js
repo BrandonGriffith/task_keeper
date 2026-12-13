@@ -72,7 +72,7 @@ export function useHistory({
       await refreshSavedData();
       notify('History entry deleted.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -93,7 +93,7 @@ export function useHistory({
       await refreshSavedData();
       notify('History cleared.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
       setClearingHistory(false);
     }

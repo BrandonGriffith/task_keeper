@@ -44,3 +44,15 @@ test('shutdown waits for scheduler cleanup before closing the database', async (
   assert.equal(await cleanup, true);
   assert.deepEqual(calls, ['Scheduler', 'MongoDB']);
 });
+
+test('a step can override the default timeout', async () => {
+  const failures = [];
+  const slow = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const succeeded = await runCleanupSteps([
+    { name: 'Short', run: slow },
+    { name: 'Long', run: slow, timeoutMs: 500 },
+  ], (name) => failures.push(name), { stepTimeoutMs: 10 });
+
+  assert.equal(succeeded, false);
+  assert.deepEqual(failures, ['Short']);
+});
