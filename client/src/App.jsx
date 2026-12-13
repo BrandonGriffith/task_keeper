@@ -299,6 +299,17 @@ export default function App() {
     return () => { cancelled = true; };
   }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, setPageError]);
 
+  const pageAlertRef = useRef(null);
+  // The alert sits at the top of the page. When the user has scrolled past it, repeat the
+  // friendly message in the toast so a failed action is never silent.
+  useEffect(() => {
+    if (!user || !pageError) return;
+    const rect = pageAlertRef.current?.getBoundingClientRect();
+    if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) notify(pageError);
+    // notify is recreated every render; the alert text is the only trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, pageError]);
+
   useEffect(() => {
     if (!user) return;
     saveViewPreference(user.id, {
@@ -598,7 +609,7 @@ export default function App() {
         )}
 
         {pageError && (
-          <div className="page-alert" role="alert">
+          <div className="page-alert" role="alert" ref={pageAlertRef}>
             <span>{pageError}</span>
             <button onClick={() => setPageError('')} aria-label="Dismiss">×</button>
           </div>
