@@ -28,6 +28,7 @@ export function CalendarView({
   selectedDate: selectedDateProp,
   onSelectedDateChange,
   now = new Date(),
+  busy = false,
 }) {
   const days = calendarDaysForMonth(month);
   const timezone = localTimezone();
@@ -122,7 +123,7 @@ export function CalendarView({
       {occurrences.length === 0 && (
         <p className="muted calendar-empty-note">No tasks are scheduled in these calendar dates.</p>
       )}
-      <div className="calendar-grid">
+      <div className="calendar-grid" aria-busy={busy || undefined}>
         <div className="calendar-weekdays" aria-hidden="true">
           {weekdayLabels.map((weekday) => <span key={weekday}>{weekday}</span>)}
         </div>

@@ -32,6 +32,8 @@ let schedulerStopping = false;
 
 const sendTimeoutMs = 30_000;
 const stopWaitTimeoutMs = 60_000;
+// Shutdown must wait at least this long for scheduler ticks before closing the database.
+export const schedulerStopWaitMs = stopWaitTimeoutMs;
 const failedItemBackoffMs = 5 * 60_000;
 const failedItems = new Map();
 
@@ -187,10 +189,19 @@ export async function createUpcomingOccurrences(changedUserIds, {
       let scheduledAt = currentTask.nextDueAt;
       let hasFutureOccurrence = false;
       let iterations = 0;
+      let steps = 0;
       while (
         (scheduledAt <= horizonEnd || !hasFutureOccurrence)
         && iterations < 400
+        && steps < 5000
       ) {
+        steps += 1;
+        // Slots whose missed window already ended can never be acted on; advance past them
+        // without inserting occurrences or schedule-adjustment notifications.
+        if (missedOccurrenceExpiresAt(config, scheduledAt) <= now) {
+          scheduledAt = nextOccurrence(config, scheduledAt).dueAt;
+          continue;
+        }
         const adjusted = occurrenceDateAdjusted(config, scheduledAt);
         const { occurrence, created } = await insert(
           currentTask,
@@ -634,6 +645,22 @@ export function emailTransport() {
   });
 }
 
+const connectFailureCodes = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']);
+
+// True only when nodemailer definitely never handed the message to the SMTP server (DNS or
+// connection failure, rejected login). Anything that could have happened after DATA is
+// ambiguous and must not be retried, to avoid sending a duplicate email.
+export function isUnsentEmailError(error) {
+  if (!error || error.response) return false;
+  if (error.code === 'EDNS' || error.code === 'EAUTH') return true;
+  if (error.code !== 'ECONNECTION' && error.code !== 'ESOCKET') return false;
+  if (connectFailureCodes.has(error.originalCode)) return true;
+  // A socket reset or close mid-session may have happened after the message body was sent.
+  return error.code === 'ECONNECTION'
+    && !error.originalCode
+    && !/unexpected|closed|reset|ended|timed? ?out/i.test(String(error.message));
+}
+
 export async function sendDelivery(delivery, database = getDatabase()) {
   const occurrenceId = delivery.notification?.sourceOccurrenceId
     ?? delivery.notification?.occurrenceId;
@@ -678,6 +705,8 @@ export async function sendDelivery(delivery, database = getDatabase()) {
         text: delivery.body,
       }), sendTimeoutMs, 'Email send');
     } catch (error) {
+      // Nothing reached the server: fail normally so the retry path clears sendStartedAt.
+      if (isUnsentEmailError(error)) throw error;
       const message = error instanceof Error ? error.message : 'SMTP send failed';
       console.error(
         `Email delivery ${delivery._id} has an uncertain send outcome; not retrying to avoid a duplicate: ${message}`,
@@ -883,6 +912,7 @@ export async function processDeliveryOutbox({ database = getDatabase(), now = ne
   }).sort({ updatedAt: 1 }).limit(50).toArray();
 
   for (const delivery of deliveries) {
+    if (schedulerStopping) break;
     const stale = delivery.status === 'sending';
     const filter = stale
       ? {
@@ -959,7 +989,7 @@ export async function runSchedulerTick() {
   let leaseLost = false;
   let leaseValidUntil = Date.now() + schedulerLeaseMs;
   // Work stops once the lease is known lost or has run out without a renewal.
-  const isActive = () => !leaseLost && Date.now() < leaseValidUntil;
+  const isActive = () => !schedulerStopping && !leaseLost && Date.now() < leaseValidUntil;
   const heartbeat = setInterval(() => {
     const now = new Date();
     void database.collection('schedulerLocks').updateOne(
@@ -977,14 +1007,22 @@ export async function runSchedulerTick() {
   heartbeat.unref();
   const changedUserIds = new Set();
   try {
+    const invalidateChanged = async () => {
+      const userIds = [...changedUserIds];
+      changedUserIds.clear();
+      await Promise.allSettled(userIds.map((userId) => invalidateUserReadCache(userId)));
+    };
     await createUpcomingOccurrences(changedUserIds, { isActive });
+    await invalidateChanged();
     await expireMissedOccurrences(changedUserIds, { isActive });
+    await invalidateChanged();
     await createDueReminders(changedUserIds, { isActive });
     return true;
   } finally {
     clearInterval(heartbeat);
     // Committed changes must invalidate caches even if a later phase threw.
     await Promise.allSettled([...changedUserIds].map((userId) => invalidateUserReadCache(userId)));
+    changedUserIds.clear();
     await database.collection('schedulerLocks').updateOne(
       { _id: 'reminder-scheduler', owner },
       { $set: { leaseUntil: new Date(0) }, $unset: { owner: '' } },

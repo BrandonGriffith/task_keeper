@@ -109,6 +109,10 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     event.preventDefault();
     if (busy) return;
     setError('');
+    if (!form.title.trim()) {
+      setError('Please enter a task name.');
+      return;
+    }
     setBusy(true);
     const payload = {
       title: form.title,

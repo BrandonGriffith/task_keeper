@@ -31,6 +31,10 @@ function safeNotificationUrl(value) {
   }
 }
 
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = safeNotificationUrl(event.notification.data?.url);
@@ -38,7 +42,12 @@ self.addEventListener('notificationclick', (event) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const current = windows.find((window) => window.url.startsWith(self.location.origin));
       if (!current) return clients.openWindow(url);
-      return current.navigate(url).then(() => current.focus());
+      const target = new URL(url, self.location.origin).href;
+      if (current.url === target) return current.focus();
+      return current.navigate(url).then(
+        () => current.focus(),
+        () => current.focus(),
+      );
     }),
   );
 });

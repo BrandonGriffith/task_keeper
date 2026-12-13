@@ -9,7 +9,9 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   const [showArchived, setShowArchived] = useState(false);
   const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [loadingArchived, setLoadingArchived] = useState(false);
+  const [archivedError, setArchivedError] = useState(false);
   const taskGeneration = useRef(0);
+  const archivedGeneration = useRef(0);
   const archivedRestoreRequested = useRef(false);
 
   const refreshTasks = useCallback(async () => {
@@ -26,6 +28,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     const requestUserId = activeUserId.current;
     if (!requestUserId) return;
     setLoadingArchived(true);
+    setArchivedError(false);
     try {
       const result = await api('/tasks?archived=true');
       if (activeUserId.current !== requestUserId) return;
@@ -33,9 +36,24 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
       setArchivedLoaded(true);
       setShowArchived(true);
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) {
+        setArchivedError(true);
+        setPageError(friendlyErrorMessage(error));
+      }
     } finally {
       if (activeUserId.current === requestUserId) setLoadingArchived(false);
+    }
+  }
+
+  // Quiet reload for an already visible archived list (no loading panel).
+  async function refreshArchivedTasks() {
+    const requestUserId = activeUserId.current;
+    if (!requestUserId) return;
+    const requestGeneration = ++archivedGeneration.current;
+    const result = await api('/tasks?archived=true');
+    if (activeUserId.current === requestUserId && archivedGeneration.current === requestGeneration) {
+      setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
+      setArchivedLoaded(true);
     }
   }
 
@@ -60,12 +78,17 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
 
   function resetForActivation() {
     taskGeneration.current += 1;
+    archivedGeneration.current += 1;
+    setArchivedError(false);
   }
 
   function clearTaskData() {
     setTasks([]);
     setArchivedTasks([]);
     setArchivedLoaded(false);
+    setArchivedError(false);
+    setTaskSearch('');
+    archivedGeneration.current += 1;
   }
 
   return {
@@ -78,8 +101,10 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     setShowArchived,
     archivedLoaded,
     loadingArchived,
+    archivedError,
     setLoadingArchived,
     refreshTasks,
+    refreshArchivedTasks,
     openArchivedTasks,
     beginTaskRefresh,
     applyTaskRefresh,

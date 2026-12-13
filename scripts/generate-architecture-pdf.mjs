@@ -246,12 +246,12 @@ function makeCover(updatedDate) {
 
   page.card(42, 478, 243, 70, { fill: '24483D', stroke: '45685B' });
   page.text(56, 493, 'OPTIONAL REDIS', 8, 'bold', '9BCBC0');
-  page.paragraph(56, 511, 211, 'Shared auth limits and short-lived per-user read cache.', {
+  page.paragraph(56, 511, 211, 'Shared rate limits and short-lived per-user read cache.', {
     size: 8.5, leading: 12, color: 'D5E4DC',
   });
   page.card(303, 478, 267, 70, { fill: '24483D', stroke: '45685B' });
   page.text(317, 493, 'BACKGROUND WORK', 8, 'bold', 'AFC2E4');
-  page.paragraph(317, 511, 238, 'A leased scheduler creates reminders; a separate worker delivers them.', {
+  page.paragraph(317, 511, 238, 'A leased scheduler creates reminders; a delivery loop in the same API process sends them.', {
     size: 8.5, leading: 12, color: 'D5E4DC',
   });
   page.line(margin, 710, pageWidth - margin, 710, '45685B', 0.7);
@@ -299,7 +299,7 @@ function makeArchitecturePage() {
   y += 22;
   const services = [
     { x: margin, label: 'MongoDB', body: 'Source of truth for users, tasks, occurrences, notifications, and delivery state. Transactions require a replica set.' },
-    { x: margin + 180, label: 'Redis (optional)', body: 'Shared auth rate limits and a 10-second per-user response cache. Reads bypass Redis when unavailable.' },
+    { x: margin + 180, label: 'Redis (optional)', body: 'Shared rate limits and a 10-second per-user read cache. Without Redis, limits are per-process and reads go to MongoDB.' },
     { x: margin + 360, label: 'External channels', body: 'SMTP email and VAPID Web Push are optional. In-app reminders remain available without them.' },
   ];
   for (const service of services) {
@@ -393,11 +393,11 @@ function makeApiSchedulerPage() {
   page.section(margin, y, 'Background scheduler  /  every 15 seconds');
   y += 21;
   const steps = [
-    ['1', 'Fill a rolling seven-day occurrence horizon for active schedules.'],
+    ['1', 'Fill a rolling seven-day occurrence horizon; skip slots whose missed window already ended.'],
     ['2', "Reconcile expiry at the end of each occurrence's local due day and advance the task."],
     ['3', 'Mark due occurrences missed and create the initial reminder.'],
     ['4', 'Send snooze-expiry reminders; repeat open missed reminders every 10 minutes.'],
-    ['5', 'An independent worker claims and delivers email/push outbox rows.'],
+    ['5', 'A delivery loop (same process, no lease) claims email/push outbox rows one by one and delivers them.'],
   ];
   steps.forEach(([number, description], index) => {
     const rowY = y + index * 45;
@@ -408,7 +408,7 @@ function makeApiSchedulerPage() {
   page.card(margin, y + 239, contentWidth, 61, { fill: colors.lightAmber, stroke: 'E6D7C2' });
   page.text(margin + 13, y + 250, 'DELIVERY SAFETY', 7.7, 'bold', colors.amber);
   page.paragraph(margin + 13, y + 267, contentWidth - 26,
-    'Leases and uniqueness constraints prevent duplicate scheduler work and open occurrences. Push retries skip successful subscriptions; an uncertain SMTP send is cancelled, not retried, to avoid duplicate email.',
+    'Leases, claims, and unique indexes prevent duplicate work. Delivery retries back off up to 5 attempts. Push skips subscriptions already served and deletes 404/410 ones. Email is retried only when definitely unsent; an uncertain send is cancelled.',
     { size: 8.1, leading: 10.8 });
   return addPage(page);
 }
@@ -420,21 +420,21 @@ const dependencyPurposes = {
   concurrently: 'Run API and web development processes together',
   dotenv: 'Load local environment configuration',
   express: 'HTTP API and routing',
-  'express-rate-limit': 'Registration and login rate limits',
+  'express-rate-limit': 'Rate limits for sign-in, session check, health, and per-user API',
   jsonwebtoken: 'Sign and verify session tokens',
   mongodb: 'MongoDB driver and connection pool',
   nodemailer: 'Optional SMTP email delivery',
-  'rate-limit-redis': 'Redis-backed auth limiter store',
+  'rate-limit-redis': 'Redis-backed shared rate-limit store',
   react: 'Browser UI and component state',
   'react-dom': 'Mount React into the browser DOM',
-  redis: 'Optional shared limits and response cache',
+  redis: 'Optional shared rate limits and read cache',
   vite: 'Development server and production bundler',
   'web-push': 'Optional VAPID browser push',
   zod: 'Request input validation',
 };
 
-function declaredDependencies(workspace, packageJson) {
-  return Object.entries(packageJson.dependencies || {}).map(([name, version]) => [
+function declaredDependencies(workspace, packageJson, field = 'dependencies') {
+  return Object.entries(packageJson[field] || {}).map(([name, version]) => [
     workspace,
     name,
     version,
@@ -445,13 +445,15 @@ function declaredDependencies(workspace, packageJson) {
 function makeDependenciesPage() {
   const page = new Page({ number: 5 });
   let y = page.title('Dependencies & toolchain',
-    'The project is JavaScript-only and uses npm workspaces. This table is generated from the current package manifests; versions are declared semver ranges, not lockfile resolutions.');
+    'The project is JavaScript-only and uses npm workspaces. This table is generated from the dependencies and devDependencies of every workspace; versions are declared semver ranges, not lockfile resolutions.');
   const rootPackage = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
   const clientPackage = JSON.parse(readFileSync(resolve(root, 'client/package.json'), 'utf8'));
   const serverPackage = JSON.parse(readFileSync(resolve(root, 'server/package.json'), 'utf8'));
   const rows = [
     ...declaredDependencies('client', clientPackage),
+    ...declaredDependencies('client dev', clientPackage, 'devDependencies'),
     ...declaredDependencies('server', serverPackage),
+    ...declaredDependencies('server dev', serverPackage, 'devDependencies'),
     ...Object.entries(rootPackage.devDependencies || {}).map(([name, version]) => [
       'root dev',
       name,
@@ -468,7 +470,7 @@ function makeDependenciesPage() {
   page.section(margin, y, 'Platform and requirements');
   y += 20;
   const requirements = [
-    ['Runtime', 'Node.js 22.12+ and npm. Vite 8 and concurrently 10 require Node.js 22.12 or newer.'],
+    ['Runtime', 'Node.js 22.12+ and npm (the project engines floor: concurrently 10 needs Node 22, and on Node 22 Vite 8 needs 22.12+).'],
     ['Database', 'MongoDB Atlas or another replica set; multi-document transactions are required.'],
     ['Browser APIs', 'Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.'],
     ['Optional services', 'Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.'],
@@ -489,15 +491,15 @@ function makeOperationsPage(updatedDate) {
     'Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets private, require HTTPS in production, and use loopback binding for local-only development.');
   y = page.table(margin, y, [145, 130, 251], ['SETTING', 'DEFAULT', 'PURPOSE'], [
     ['MONGODB_URI', 'required', 'MongoDB connection string; keep credentials private.'],
-    ['JWT_SECRET', 'required (32+ chars)', 'At least 128 estimated bits; generate with openssl rand -base64 48.'],
+    ['JWT_SECRET', 'required (32+ chars)', 'At least 128 estimated bits, no repeated/sequential/placeholder patterns; use openssl rand -base64 48.'],
     ['MONGODB_DATABASE', 'URI name / task_keeper', 'Database selected by the API.'],
     ['DB_POOL_MAX', '10', 'MongoDB maximum connection-pool size.'],
-    ['PORT', '3001', 'API listen port.'],
+    ['PORT', '3001', 'API listen port; the Vite dev proxy targets 3001.'],
     ['HOST', 'all interfaces', 'Optional bind address for API and Vite. Use 127.0.0.1 for loopback only.'],
-    ['REDIS_URL', 'redis://localhost:6379', 'Optional shared auth limits and short-lived response cache.'],
+    ['REDIS_URL', 'redis://localhost:6379', 'Optional shared rate limits and short-lived read cache.'],
     ['ENV_FILE', 'project .env', 'Optional path to the private server environment file.'],
-    ['NODE_ENV', 'unset', 'production enables Secure cookies and rejects untrusted HTTP requests.'],
-    ['TRUST_PROXY', 'unset', 'Set the trusted proxy IP/CIDR so Express can verify forwarded HTTPS.'],
+    ['NODE_ENV', 'unset', 'production enables Secure cookies and HSTS; non-HTTPS requests get 426.'],
+    ['TRUST_PROXY', 'unset (loopback in dev)', 'Proxy hop count (for example 1) or IP/CIDR list so Express can verify forwarded HTTPS. Avoid true.'],
     ['EMAIL_SMTP_SECURE', 'false (STARTTLS)', 'true uses implicit TLS; otherwise STARTTLS is required.'],
   ], { fontSize: 7.9, leading: 9.8, rowPadding: 5 });
 

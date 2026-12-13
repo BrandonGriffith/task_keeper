@@ -15,7 +15,7 @@ A personal-first task manager built with JavaScript, React, Node.js/Express, and
 
 ## Requirements
 
-- Node.js 22.12 or newer (required by Vite 8 and `concurrently` 10; the MongoDB driver alone needs 20.19)
+- Node.js 22.12 or newer (the project's `engines` floor: `concurrently` 10 needs Node 22, and on Node 22 Vite 8 needs 22.12 or newer)
 - npm
 - A MongoDB replica set. MongoDB Atlas is supported through an SRV connection string; local development needs a replica-set configuration because the app uses MongoDB transactions.
 
@@ -26,7 +26,7 @@ A personal-first task manager built with JavaScript, React, Node.js/Express, and
 3. Copy the **Drivers / Node.js** connection string from the Atlas cluster page.
 4. Create a private `.env` file in the repository root and set `MONGODB_URI` and `MONGODB_DATABASE=task_keeper` (or your chosen database name).
 5. Replace the URI's username, password, and cluster host with the values from your Atlas account. URL-encode reserved characters in the database username/password before putting them in the URI.
-6. Set `JWT_SECRET` to a high-entropy random value. Startup rejects secrets shorter than 32 characters or with less than 128 estimated bits of entropy. Generate a suitable value with `openssl rand -base64 48`.
+6. Set `JWT_SECRET` to a high-entropy random value. Startup rejects secrets shorter than 32 characters, with less than 128 estimated bits of entropy, with fewer than 10 distinct characters, made of one repeated block, containing a run of 8 or more sequential characters (such as `abcdefgh` or `87654321`), or containing placeholder words such as `secret`, `password`, `example`, `qwerty`, or `change-me`. Generate a suitable value with `openssl rand -base64 48`.
 
 Keep `.env` private and out of source control. Do not paste database credentials into application code, commit them, or share a populated connection string. If a credential has been exposed, rotate the database user's password in Atlas and update the private `.env`.
 
@@ -52,9 +52,9 @@ docker compose -f compose.redis.yml up -d
 npm.cmd run dev
 ```
 
-If Docker reports permission denied from WSL, run the Compose command with `sudo`. Redis listens on `localhost:6379`; the Compose service stores its data in a named volume and enables append-only persistence. The server defaults `REDIS_URL` to `redis://localhost:6379`, so no `.env` edit is required for local Redis. Redis remains optional at runtime: when it is unavailable, authentication rate limits use process-local memory and cached reads go directly to MongoDB. Set `REDIS_URL=` in `.env` to disable Redis instead of attempting a connection.
+If Docker reports permission denied from WSL, run the Compose command with `sudo`. Redis listens on `localhost:6379`; the Compose service stores its data in a named volume and enables append-only persistence. The server defaults `REDIS_URL` to `redis://localhost:6379`, so no `.env` edit is required for local Redis. Redis remains optional at runtime: when it is unavailable, rate limits use process-local memory and cached reads go directly to MongoDB. Set `REDIS_URL=` in `.env` to disable Redis instead of attempting a connection.
 
-The React frontend is served at `http://localhost:5173`. The Express API listens at `http://localhost:3001`, and Vite proxies `/api` requests to it. `npm run dev` trusts loopback proxies so authentication limits use the client address forwarded by Vite, which replaces incoming forwarding headers. Only trusted processes on the API host should be able to connect via loopback, since they can supply their own forwarded headers.
+The React frontend is served at `http://localhost:5173`. The Express API listens at `http://localhost:3001`, and Vite proxies `/api` requests to it (the proxy target is fixed at port 3001 in `client/vite.config.js`, so change both if you change `PORT`). `npm run dev` trusts loopback proxies so authentication limits use the client address forwarded by Vite, which replaces incoming forwarding headers. Only trusted processes on the API host should be able to connect via loopback, since they can supply their own forwarded headers.
 
 **WSL performance:** For faster installs and development startup, keep the checkout and its `node_modules` on the WSL Linux filesystem (for example, under `~/projects`) rather than under `/mnt/c`. Accessing many Node.js files across the Windows-mounted filesystem can slow startup. Keep Windows and WSL installs separate; do not share the same `node_modules` between them.
 
@@ -75,7 +75,7 @@ npm.cmd run dev
 
 When `HOST` is unset, the all-interface behavior is preserved.
 
-In production, terminate TLS at the reverse proxy, redirect all HTTP traffic to HTTPS there, and do not expose the app listener directly to untrusted networks. The app rejects production requests that Express does not recognize as secure. Set `TRUST_PROXY` to the trusted proxy's exact IP address or CIDR range so Express can validate the proxy's `X-Forwarded-Proto` and other forwarded headers; configure the entry proxy to overwrite client-supplied forwarded headers and later proxies to append to the trusted chain. Do not trust networks that include untrusted clients. If `TRUST_PROXY` is unset while forwarded requests arrive, the server logs a warning; the requests will not be treated as secure. For multi-instance deployments, update all API instances together when deploying the notification sequence change.
+In production, terminate TLS at the reverse proxy, redirect all HTTP traffic to HTTPS there, and do not expose the app listener directly to untrusted networks. The app rejects production requests that Express does not recognize as secure with `426 HTTPS is required`; this includes `/api/health`, so health probes must also arrive through the trusted proxy over HTTPS. Set `TRUST_PROXY` to the number of proxy hops (for example `1`) or the trusted proxy's exact IP address or CIDR range so Express can validate the proxy's `X-Forwarded-Proto` and other forwarded headers; configure the entry proxy to overwrite client-supplied forwarded headers and later proxies to append to the trusted chain. Do not trust networks that include untrusted clients. In production, if `TRUST_PROXY` is unset when a request carries `X-Forwarded-For`, the server logs a one-time warning; such requests are not treated as secure.
 
 The local servers start even when MongoDB Atlas cannot be reached and retry the database connection every five seconds. If Wi-Fi or internet access drops, the app remains open on localhost, but account and task data needs MongoDB and will be unavailable until the database connection returns.
 
@@ -102,7 +102,7 @@ npm run build
 NODE_ENV=production npm start
 ```
 
-The client build is written to the repository-root `build/` folder, which is ignored by Git. Building requires dev dependencies (`vite` is a dev dependency), so run `npm ci` without `--omit=dev` in the build step. Generate it in the deployment pipeline or deploy it as a build artifact alongside the server; a source checkout by itself does not include the build. Configure `MONGODB_URI` and a high-entropy `JWT_SECRET` through the server environment or a secret manager. Configure the reverse proxy to terminate TLS and redirect HTTP to HTTPS; set `TRUST_PROXY` to the proxy address so the app can verify the forwarded HTTPS scheme. Keep the app listener private to the proxy. The app rejects requests that are not secure in production.
+The client build is written to the repository-root `build/` folder, which is ignored by Git. Building requires dev dependencies (`vite` is a dev dependency), so run `npm ci` without `--omit=dev` in the build step. Generate it in the deployment pipeline or deploy it as a build artifact alongside the server; a source checkout by itself does not include the build. Configure `MONGODB_URI` and a high-entropy `JWT_SECRET` through the server environment or a secret manager. Configure the reverse proxy to terminate TLS and redirect HTTP to HTTPS; set `TRUST_PROXY` to the proxy hop count or address so the app can verify the forwarded HTTPS scheme. Keep the app listener private to the proxy. The app rejects requests that are not secure in production.
 
 ## Automated tests
 
@@ -128,8 +128,8 @@ The repository-shared [task_keeper control skill](./.github/skills/task-keeper-c
 
 ## Features
 
-- User registration and login with bcrypt password hashes, signed HTTP-only JWT cookies, rate-limited authentication endpoints (per client IP, plus a per-account limit of 10 failed sign-ins per 15 minutes), HS256-pinned sessions, and Origin checks on unsafe requests. New passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's input limit. Sign-in also accepts legacy passwords up to 128 characters; bcrypt only verifies their first 72 UTF-8 bytes.
-- Hardened response headers (strict CSP, COOP/CORP, `Cache-Control: no-store` on `/api`, HSTS in production). Push registration is capped at 20 browsers per account with validated keys and credential-free endpoints. Optional Redis-backed shared rate limits for registration and login across API instances, plus a short-lived per-user cache for task lists, history, notifications, and notification settings. Cached responses expire after 10 seconds and are invalidated after relevant writes; without Redis, API reads go directly to MongoDB and rate limits remain in process memory.
+- User registration and login with bcrypt password hashes, signed HTTP-only JWT cookies, rate-limited authentication endpoints (per client IP, plus a per-account limit of 10 failed sign-ins per 15 minutes), HS256-pinned 7-day sessions, and Origin checks on unsafe requests (requests without a matching `Origin` header are rejected, so non-browser API clients must send one). New passwords must contain at least 10 characters and no more than 72 UTF-8 bytes, matching bcrypt's input limit. Sign-in also accepts legacy passwords up to 128 characters; bcrypt only verifies their first 72 UTF-8 bytes.
+- Hardened response headers (strict CSP, `X-Frame-Options: DENY`, nosniff, Referrer-Policy, Permissions-Policy, COOP/CORP, `Cache-Control: no-store` on `/api`, HSTS in production). Push registration is capped at 20 browsers per account with validated keys and credential-free endpoints. Optional Redis-backed shared rate limits (authentication, session checks, signed-in API, and health checks) across API instances, plus a short-lived per-user cache for task lists, Agenda, Calendar ranges, history, notifications, and notification settings. Cached responses expire after 10 seconds and are invalidated after relevant writes; without Redis, API reads go directly to MongoDB and rate limits remain in process memory.
 - Per-user tasks with title, notes, local due time, and IANA timezone; one-time tasks include a selected local calendar date and do not repeat. Search active and archived tasks by title or notes. An expired or completed one-time task stays closed when edited without a schedule change. Completed one-time tasks remain marked **Completed** on their task card even if their history entry is deleted; changing the schedule clears that state and creates a new occurrence.
 - One-time and recurring daily, weekly, monthly, and yearly schedules.
 - Timezone-aware scheduling that retains the local due hour across daylight-saving time changes; nonexistent local times shift forward by the clock gap (for example, 02:30 becomes 03:30), including when a timezone skips a calendar date. Repeated local times use their first occurrence.
@@ -154,7 +154,7 @@ Required:
 | Variable | Description |
 | --- | --- |
 | `MONGODB_URI` | MongoDB connection URI. Keep Atlas credentials private. |
-| `JWT_SECRET` | High-entropy session-token signing secret; at least 32 characters and 128 estimated bits of entropy. Generate with `openssl rand -base64 48`. |
+| `JWT_SECRET` | High-entropy session-token signing secret; at least 32 characters and 128 estimated bits of entropy, with no repeated, sequential, or placeholder patterns (see step 6 above). Generate with `openssl rand -base64 48`. |
 
 General:
 
@@ -162,22 +162,22 @@ General:
 | --- | --- | --- |
 | `MONGODB_DATABASE` | URI database name, or `task_keeper` | Literal database name to use; do not URI-encode it. |
 | `DB_POOL_MAX` | `10` | MongoDB maximum connection-pool size. |
-| `PORT` | `3001` | API listen port. |
+| `PORT` | `3001` | API listen port. In development, the Vite proxy targets port 3001; change `client/vite.config.js` too if you change it. |
 | `HOST` | all interfaces | Optional bind host for the API and Vite development server; set to `127.0.0.1` to restrict local development to this machine. |
-| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges for client IP detection; an empty value disables trust. Only trust proxies that overwrite forwarded headers. Never use `true`: it trusts every forwarded header, so clients can spoof their IP and bypass rate limits (the server warns at startup). Use a hop count such as `1` or your proxy's address range. |
-| `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute. Health checks are limited separately to 60 per minute per IP. |
+| `TRUST_PROXY` | `loopback` for `npm run dev`, otherwise unset | Trusted proxy IPs or CIDR ranges, `loopback`, or a number of proxy hops (for example `1`) for client IP detection; an empty value or `false` disables trust. Only trust proxies that overwrite forwarded headers. Never use `true`: it trusts every forwarded header, so clients can spoof their IP and bypass rate limits (the server warns at startup). Use a hop count such as `1` or your proxy's address range. |
+| `API_RATE_LIMIT` | `600` | Maximum signed-in API requests per user per minute. Separately, registration and sign-in are limited to 10 requests per minute per IP, failed sign-ins to 10 per 15 minutes per account, session checks (`/api/auth/me`) to 120 per minute per IP, and health checks to 60 per minute per IP. |
 | `NODE_ENV` | unset | Set to `production` to enable secure-only session cookies and the `Strict-Transport-Security` header. Requests must be HTTPS as seen through a trusted proxy; configure the proxy to redirect HTTP to HTTPS and keep the app listener private. The server warns at startup if it serves the built frontend without this setting. |
 | `ENV_FILE` | project `.env` | Optional path to the environment file. |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared authentication rate limits and short-lived API read caching. Set a different URL for hosted Redis (use an authenticated `rediss://` URL, keep port 6379 off public networks, and never publish it from `compose.redis.yml`), or leave it empty to disable Redis. If Redis is unavailable, the API uses its local fallbacks. |
+| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for shared rate limits and short-lived API read caching. Set a different URL for hosted Redis (use an authenticated `rediss://` URL, keep port 6379 off public networks, and never publish it from `compose.redis.yml`), or leave it empty to disable Redis. If Redis is unavailable, the API uses its local fallbacks. |
 
-Optional email settings: `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_SECURE`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASSWORD`, and `EMAIL_FROM`. When `EMAIL_SMTP_SECURE` is `true`, SMTP uses implicit TLS (typically port 465). Otherwise, the client requires STARTTLS and fails delivery if the server does not offer or complete it (typically port 587).
+Optional email settings: `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_SECURE`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASSWORD`, and `EMAIL_FROM`. Email is enabled only when the host, a valid port, and `EMAIL_FROM` are set; `EMAIL_SMTP_USER` and `EMAIL_SMTP_PASSWORD` must be set together or both left out. When `EMAIL_SMTP_SECURE` is `true`, SMTP uses implicit TLS (typically port 465). Otherwise, the client requires STARTTLS and fails delivery if the server does not offer or complete it (typically port 587).
 
-Optional push settings: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`. Generate a key pair with:
+Optional push settings: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`. Push needs both keys; `VAPID_SUBJECT` defaults to `mailto:admin@example.com`, so set it to your own `mailto:` or `https:` contact. Generate a key pair with:
 
-```powershell
+```sh
 npx web-push generate-vapid-keys
 ```
 
-Foreground browser alerts require notification permission, a service worker, and In-app reminders enabled. Background push requires HTTPS (except localhost), user permission, a service worker, a browser subscription, and server VAPID configuration. Email and background push wait for missing server configuration and resume when it is available; retryable delivery failures use bounded retries. An SMTP send failure after dispatch begins is not retried when acceptance is uncertain, to prevent duplicate email. A push subscription endpoint registered to one account cannot be claimed by another. In-app reminders continue to work.
+Foreground browser alerts require notification permission, a service worker, and In-app reminders enabled. Background push requires HTTPS (except localhost), user permission, a service worker, a browser subscription, and server VAPID configuration. Email and background push wait for missing server configuration and resume when it is available; retryable delivery failures use bounded retries. Email failures where the message clearly never reached the server (DNS, sign-in, or connection-refused errors) are retried; a failure after sending began is not retried when acceptance is uncertain, to prevent duplicate email. A push subscription endpoint registered to one account cannot be claimed by another. In-app reminders continue to work.
 
 See [overview.md](./overview.md) for detailed architecture, data model, API routes, dependencies, and scheduler behavior.

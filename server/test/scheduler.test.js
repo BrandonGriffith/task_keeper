@@ -857,6 +857,78 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
   }
 });
 
+test('an SMTP failure before the message reached the server is retried with backoff', async () => {
+  const oldCreateTransport = nodemailer.createTransport;
+  const originalError = console.error;
+  const emailEnv = ['EMAIL_SMTP_HOST', 'EMAIL_SMTP_PORT', 'EMAIL_SMTP_USER', 'EMAIL_SMTP_PASSWORD', 'EMAIL_FROM'];
+  const previousEnv = Object.fromEntries(emailEnv.map((name) => [name, process.env[name]]));
+  for (const [name, value] of Object.entries({
+    EMAIL_SMTP_HOST: 'smtp.example.test',
+    EMAIL_SMTP_PORT: '587',
+    EMAIL_SMTP_USER: '',
+    EMAIL_SMTP_PASSWORD: '',
+    EMAIL_FROM: 'tasks@example.test',
+  })) process.env[name] = value;
+  console.error = () => {};
+  const database = {
+    collection(name) {
+      if (name === 'notifications') return { findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }) };
+      if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test' }) };
+      if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
+      return assert.fail(`Unexpected collection: ${name}`);
+    },
+  };
+  const claimed = {
+    _id: 'delivery-1',
+    notificationId: 'notification-1',
+    userId: 'user-1',
+    claimId: 'claim-1',
+    status: 'sending',
+    attempts: 1,
+    channel: 'email',
+  };
+  const run = async (error) => {
+    const updates = [];
+    nodemailer.createTransport = () => ({ sendMail: async () => { throw error; } });
+    await processClaimedDelivery(claimed, {
+      database,
+      collection: { updateOne: async (...args) => updates.push(args) },
+      send: (delivery) => sendDelivery(delivery, database),
+    });
+    return updates;
+  };
+
+  try {
+    for (const error of [
+      Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'EDNS' }),
+      Object.assign(new Error('Invalid login'), { code: 'EAUTH' }),
+      Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNECTION', originalCode: 'ECONNREFUSED' }),
+    ]) {
+      const updates = await run(error);
+      assert.equal(updates.length, 1);
+      assert.equal(updates[0][1].$set.status, 'failed');
+      assert.ok(updates[0][1].$set.retryAfter instanceof Date);
+      assert.deepEqual(updates[0][1].$unset, { sendStartedAt: '', priorSendStartedAt: '' });
+    }
+
+    for (const error of [
+      Object.assign(new Error('read ECONNRESET'), { code: 'ESOCKET', originalCode: 'ECONNRESET' }),
+      Object.assign(new Error('Connection closed unexpectedly'), { code: 'ECONNECTION' }),
+      Object.assign(new Error('Message failed'), { code: 'ESOCKET', response: '451 try later' }),
+    ]) {
+      const updates = await run(error);
+      assert.equal(updates[0][1].$set.status, 'cancelled');
+    }
+  } finally {
+    nodemailer.createTransport = oldCreateTransport;
+    console.error = originalError;
+    for (const [name, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test('delivery completion only updates the claim that performed the send', async () => {
   const updates = [];
   await processClaimedDelivery({

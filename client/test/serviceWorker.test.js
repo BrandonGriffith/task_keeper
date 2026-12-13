@@ -84,3 +84,48 @@ for (const unsafe of [
     assert.deepEqual(calls, ['/']);
   });
 }
+
+test('notification click focuses the window when navigate rejects', async () => {
+  const calls = [];
+  const windowClient = {
+    url: 'https://tasks.example.test/old',
+    navigate: async () => { throw new Error('uncontrolled client'); },
+    focus: async () => { calls.push('focus'); },
+  };
+  const handler = clickHandler({ matchAll: async () => [windowClient], openWindow: async () => {} });
+  const event = clickEvent('/tasks/today');
+  handler(event);
+  await event.work;
+  assert.deepEqual(calls, ['focus']);
+});
+
+test('notification click skips navigate when already at the target URL', async () => {
+  const calls = [];
+  const windowClient = {
+    url: 'https://tasks.example.test/tasks/today',
+    navigate: async () => { calls.push('navigate'); },
+    focus: async () => { calls.push('focus'); },
+  };
+  const handler = clickHandler({ matchAll: async () => [windowClient], openWindow: async () => {} });
+  const event = clickEvent('/tasks/today');
+  handler(event);
+  await event.work;
+  assert.deepEqual(calls, ['focus']);
+});
+
+test('service worker claims clients on activate', async () => {
+  let activate;
+  let claimed = false;
+  vm.runInNewContext(serviceWorkerSource, {
+    self: {
+      location: { origin: 'https://tasks.example.test' },
+      clients: { claim: async () => { claimed = true; } },
+      addEventListener: (type, callback) => { if (type === 'activate') activate = callback; },
+    },
+    URL,
+  });
+  let work;
+  activate({ waitUntil: (promise) => { work = promise; } });
+  await work;
+  assert.equal(claimed, true);
+});

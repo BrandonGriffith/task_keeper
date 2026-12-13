@@ -428,7 +428,7 @@ export function useNotifications({
       await refreshSavedData();
       notify('Notification deleted.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
@@ -449,7 +449,7 @@ export function useNotifications({
       await refreshSavedData();
       notify('Notifications cleared.');
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
       setClearingNotifications(false);
     }
@@ -464,7 +464,7 @@ export function useNotifications({
       if (activeUserId.current !== requestUserId) return;
       await refreshSavedData();
     } catch (error) {
-      setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 

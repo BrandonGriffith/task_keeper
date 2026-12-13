@@ -577,6 +577,13 @@ export async function saveTask(userId, taskId, input, {
         await occurrences.deleteMany({ _id: { $in: occurrenceIds }, userId }, { session });
       }
     } else {
+      // Touch the user document so concurrent creates for one user write-conflict and retry,
+      // which keeps the count below from being read by two transactions at once.
+      await database.collection('users').updateOne(
+        { _id: userId },
+        { $set: { taskQuotaCheckedAt: now } },
+        { session },
+      );
       const taskCount = await tasks.countDocuments({ userId }, { session });
       if (taskCount >= maxTasksPerUser) {
         throw new HttpError(409, `You can keep up to ${maxTasksPerUser} tasks. Delete some tasks to add more`);
