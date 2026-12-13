@@ -36,8 +36,13 @@ export function captureFocusTarget(trigger, { preferSelector = null } = {}) {
   };
 }
 
-function focusableIn(element) {
-  return element.querySelector('button:not(:disabled), a[href], input, select, textarea') ?? element;
+// The item's first usable control, else the item itself made programmatically focusable
+// (an upcoming item whose buttons are all disabled would otherwise drop focus to the body).
+export function focusableIn(element) {
+  const control = element.querySelector('button:not(:disabled), a[href], input, select, textarea');
+  if (control) return control;
+  if (!element.hasAttribute('tabindex')) element.tabIndex = -1;
+  return element;
 }
 
 // Focus counts as lost when it fell back to the page body, left the document, or sits on

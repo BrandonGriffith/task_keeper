@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { focusListKeys, pickFocusKey } from '../src/lib/focus.js';
+import { focusableIn, focusListKeys, pickFocusKey } from '../src/lib/focus.js';
 
 test('pickFocusKey prefers the next item, then the previous, then nothing', () => {
   assert.equal(pickFocusKey(['a', 'b', 'c'], 'b'), 'c');
@@ -55,4 +55,18 @@ test('focusListKeys falls back to the item siblings without a list root', () => 
   element({ children: [element({ focusItem: 'x' }), element(), middle, element({ focusItem: 'z' })] });
   assert.deepEqual(focusListKeys(middle), ['x', 'y', 'z']);
   assert.deepEqual(focusListKeys(null), []);
+});
+
+test('focusableIn makes an item focusable when none of its controls can take focus', () => {
+  const item = { tabIndex: 0, querySelector: () => null, hasAttribute: () => false };
+  assert.equal(focusableIn(item), item);
+  assert.equal(item.tabIndex, -1);
+
+  const button = {};
+  const withControl = { querySelector: () => button, hasAttribute: () => false };
+  assert.equal(focusableIn(withControl), button);
+
+  const kept = { tabIndex: 0, querySelector: () => null, hasAttribute: () => true };
+  assert.equal(focusableIn(kept), kept);
+  assert.equal(kept.tabIndex, 0);
 });
