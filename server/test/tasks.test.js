@@ -902,6 +902,10 @@ test('snoozing a history-deleted occurrence restores its history and records the
   const update = buildSnoozeUpdate(snoozedAt);
 
   assert.equal(update[0].$set.historyDeletedAt, '$$REMOVE');
+  const [step, ahead, expiry] = update[0].$set.snoozedUntil.$min;
+  assert.equal(step.$add[1], 30 * 60_000, 'a plain snooze still adds 30 minutes');
+  assert.deepEqual(ahead, { $add: ['$$NOW', 24 * 60 * 60_000] });
+  assert.equal(expiry, '$missedExpiresAt');
   assert.deepEqual(update[0].$set.snoozeHistory, {
     $slice: [
       { $concatArrays: [{ $ifNull: ['$snoozeHistory', []] }, [snoozedAt]] },

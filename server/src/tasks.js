@@ -210,14 +210,24 @@ export function buildCompletionUpdate(now) {
 export const maxSnoozeHistory = 50;
 export const maxTasksPerUser = 500;
 
+export const maxSnoozeAheadMs = 24 * 60 * 60_000;
+
 export function buildSnoozeUpdate(now) {
   return [
     {
       $set: {
+        // Each snooze adds 30 minutes, but never past the end of the scheduled local due day
+        // (missedExpiresAt, when set; $min ignores a missing value) or more than 24 hours ahead.
         snoozedUntil: {
-          $add: [
-            { $max: [{ $ifNull: ['$snoozedUntil', '$$NOW'] }, '$$NOW'] },
-            30 * 60_000,
+          $min: [
+            {
+              $add: [
+                { $max: [{ $ifNull: ['$snoozedUntil', '$$NOW'] }, '$$NOW'] },
+                30 * 60_000,
+              ],
+            },
+            { $add: ['$$NOW', maxSnoozeAheadMs] },
+            '$missedExpiresAt',
           ],
         },
         snoozeHistory: {
