@@ -1771,6 +1771,14 @@ h3,
 }
 
 .page-alert button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  /* A 44px tap target that overlaps the alert's padding, so the alert keeps its size. */
+  margin: -11px -10px;
+  padding: 0;
   border: 0;
   color: inherit;
   background: none;
@@ -1780,6 +1788,8 @@ h3,
 .toast {
   position: fixed;
   z-index: 10;
+  /* The toast has no controls; let taps reach what it covers (such as a dialog's Save). */
+  pointer-events: none;
   right: 24px;
   bottom: 24px;
   max-width: min(90vw, 400px);
