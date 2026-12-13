@@ -24,7 +24,7 @@ A personal-first task manager built with JavaScript, React, Node.js/Express, and
 1. In Atlas, create a database user with access to the database this app will use.
 2. In Atlas **Network Access**, allow the IP address/network from which the API server will connect. For production, prefer a narrowly scoped network rule over `0.0.0.0/0`.
 3. Copy the **Drivers / Node.js** connection string from the Atlas cluster page.
-4. Create a private `.env` file in the repository root and set `MONGODB_URI` and `MONGODB_DATABASE=task_keeper` (or your chosen database name).
+4. Copy `.env.example` to a private `.env` file in the repository root (`cp .env.example .env`) and set `MONGODB_URI` and `MONGODB_DATABASE=task_keeper` (or your chosen database name).
 5. Replace the URI's username, password, and cluster host with the values from your Atlas account. URL-encode reserved characters in the database username/password before putting them in the URI.
 6. Set `JWT_SECRET` to a high-entropy random value. Startup rejects secrets shorter than 32 characters, with less than 128 estimated bits of entropy, with fewer than 10 distinct characters, made of one repeated block, containing a run of 8 or more sequential characters (such as `abcdefgh` or `87654321`), or containing placeholder words such as `secret`, `password`, `example`, `qwerty`, or `change-me`. Generate a suitable value with `openssl rand -base64 48`.
 
