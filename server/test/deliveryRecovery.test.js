@@ -57,8 +57,9 @@ function matches(doc, filter) {
   });
 }
 
-function fakeOutbox(row, { notificationLookup } = {}) {
+function fakeOutbox(row, { notificationLookup, failStatusWrites = 0 } = {}) {
   let crashed = false;
+  let statusWriteFailures = failStatusWrites;
   const deliveries = {
     updateMany: async () => ({ matchedCount: 0 }),
     find: () => ({ sort() { return this; }, limit() { return this; }, toArray: async () => [{ ...row }] }),
@@ -70,6 +71,10 @@ function fakeOutbox(row, { notificationLookup } = {}) {
     updateOne: async (filter, update) => {
       // A crashed worker's writes never reach the database.
       if (crashed || !matches(row, filter)) return { matchedCount: 0 };
+      if (update.$set?.status === 'sent' && statusWriteFailures > 0) {
+        statusWriteFailures -= 1;
+        throw new Error('Temporary database failure');
+      }
       applyUpdate(row, update);
       return { matchedCount: 1 };
     },
@@ -204,5 +209,31 @@ test('a stale claim that had not started sending does not invent a marker', asyn
     await processDeliveryOutbox({ database: outbox.database });
     assert.equal('priorSendStartedAt' in outbox.row, false);
     assert.equal(outbox.row.status, 'failed');
+  });
+});
+
+test('an email whose sent status cannot be saved is not sent again', async () => {
+  await withEmailEnvironment(async (sends) => {
+    const outbox = fakeOutbox({
+      _id: 'd1',
+      userId: 'u1',
+      notificationId: 'n1',
+      channel: 'email',
+      status: 'pending',
+      attempts: 0,
+      retryAfter: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    }, { failStatusWrites: 1 });
+
+    await processDeliveryOutbox({ database: outbox.database });
+    assert.equal(sends.length, 1);
+    assert.equal(outbox.row.status, 'sending', 'not recorded as a retryable failure');
+    assert.ok(outbox.row.sendStartedAt instanceof Date, 'still marked as possibly sent');
+    assert.equal(outbox.sendLog.length, 1);
+
+    outbox.makeStale();
+    await processDeliveryOutbox({ database: outbox.database });
+    assert.equal(sends.length, 1, 'the reclaim does not resend');
+    assert.equal(outbox.row.status, 'cancelled');
   });
 });

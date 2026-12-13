@@ -294,13 +294,34 @@ export async function processClaimedDelivery(
     return;
   }
 
+  let delivered;
   try {
-    const delivered = await send({
+    delivered = await send({
       ...claimed,
       title: notification.title,
       body: notification.body,
       notification,
     });
+  } catch (error) {
+    if (error instanceof PermanentDeliveryError) {
+      await collection.updateOne(deliveryClaimFilter(claimed), {
+        $set: { status: 'cancelled', lastError: error.message.slice(0, 1000), updatedAt: new Date() },
+        $unset: { sendStartedAt: '' },
+      });
+      return;
+    }
+    // Missing configuration or a not-yet-registered browser waits without using attempts.
+    const missingConfiguration = error instanceof NoPushSubscriptionError
+      || (claimed.channel === 'email' ? !emailConfigured() : !pushConfigured());
+    await recordDeliveryFailure(claimed, collection, error, missingConfiguration);
+    return;
+  }
+
+  // The send has finished, so a failure to record it must not be treated as a send failure (that
+  // would clear sendStartedAt and resend). The row stays 'sending' with sendStartedAt; once the
+  // claim goes stale it is reclaimed as possibly sent (email) or with its delivered browsers
+  // remembered (push), so nothing is sent twice.
+  try {
     await collection.updateOne(
       deliveryClaimFilter(claimed),
       {
@@ -312,17 +333,7 @@ export async function processClaimedDelivery(
       },
     );
   } catch (error) {
-    if (error instanceof PermanentDeliveryError) {
-      await collection.updateOne(deliveryClaimFilter(claimed), {
-        $set: { status: 'cancelled', lastError: error.message.slice(0, 1000), updatedAt: new Date() },
-        $unset: { sendStartedAt: '', priorSendStartedAt: '' },
-      });
-      return;
-    }
-    // Missing configuration or a not-yet-registered browser waits without using attempts.
-    const missingConfiguration = error instanceof NoPushSubscriptionError
-      || (claimed.channel === 'email' ? !emailConfigured() : !pushConfigured());
-    await recordDeliveryFailure(claimed, collection, error, missingConfiguration);
+    console.error(`Notification delivery ${claimed._id} finished but its status could not be saved: ${error instanceof Error ? error.message : 'unknown error'}`);
   }
 }
 
