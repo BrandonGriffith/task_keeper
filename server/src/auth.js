@@ -79,6 +79,12 @@ export function loginEmailKey(request) {
   return hash ? `email:${hash}` : `ip:${ipKeyGenerator(request.ip ?? '')}`;
 }
 
+// Only a rejected credential (401) counts against the sign-in limits; outages (503), validation
+// errors and other responses are given back so they cannot lock an account owner out.
+export function loginAttemptNotCounted(_request, response) {
+  return response.statusCode !== 401;
+}
+
 // Failed sign-ins only (successful ones are not counted). Keys are hashed so raw emails never
 // reach the store.
 export const loginFailureLimiter = rateLimit({
@@ -87,6 +93,7 @@ export const loginFailureLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  requestWasSuccessful: loginAttemptNotCounted,
   store: createRateLimitStore('task_keeper:login-email-ip:'),
   message: { error: 'Too many sign-in attempts; please wait a few minutes and try again' },
   keyGenerator: loginEmailIpKey,
@@ -98,6 +105,7 @@ export const loginEmailCeilingLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  requestWasSuccessful: loginAttemptNotCounted,
   store: createRateLimitStore('task_keeper:login-email:'),
   message: { error: 'Too many sign-in attempts for this account; please try again later' },
   keyGenerator: loginEmailKey,

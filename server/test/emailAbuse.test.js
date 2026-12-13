@@ -161,3 +161,48 @@ test('logout revokes only the version the token carries', async () => {
     sessionStore.revoke = saved.revoke;
   }
 });
+
+test('only rejected credentials count against the sign-in limits', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { loginAttemptNotCounted, loginFailureLimiter, loginEmailCeilingLimiter } = await import('../src/auth.js');
+  assert.equal(loginAttemptNotCounted({}, { statusCode: 401 }), false);
+  for (const status of [200, 400, 429, 500, 503]) {
+    assert.equal(loginAttemptNotCounted({}, { statusCode: status }), true, String(status));
+  }
+
+  const email = `limit-${randomBytes(6).toString('hex')}@example.test`;
+  const attempt = async (limiter, status) => {
+    const request = { body: { email }, ip: '203.0.113.9', headers: {}, app: { get: () => false } };
+    const response = Object.assign(new EventEmitter(), {
+      statusCode: 200,
+      headersSent: false,
+      writableEnded: false,
+      setHeader() {},
+      getHeader() {},
+      status(code) { this.statusCode = code; return this; },
+      json() { this.writableEnded = true; this.emit('finish'); return this; },
+      send() { return this.json(); },
+    });
+    let passed = false;
+    await limiter(request, response, () => { passed = true; });
+    if (passed) {
+      response.statusCode = status;
+      response.writableEnded = true;
+      response.emit('finish');
+      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    }
+    return passed ? status : response.statusCode;
+  };
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const limiter of [loginFailureLimiter, loginEmailCeilingLimiter]) {
+      // Many outage responses do not lock the account.
+      for (let i = 0; i < 60; i += 1) assert.equal(await attempt(limiter, 503), 503);
+    }
+    for (let i = 0; i < 10; i += 1) assert.equal(await attempt(loginFailureLimiter, 401), 401);
+    assert.equal(await attempt(loginFailureLimiter, 200), 429, 'ten wrong passwords still lock sign-in');
+  } finally {
+    console.warn = originalWarn;
+  }
+});
