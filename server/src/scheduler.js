@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDatabase, withMongoTransaction } from './db.js';
 import { cancelOccurrenceNotificationDeliveries } from './notificationDeliveries.js';
 import { processDeliveryOutbox } from './delivery.js';
+import { maxDeliveryAttempts } from './deliveryRetry.js';
 import { withTimeout } from './shutdown.js';
 import { reserveNotificationSequence } from './notifications.js';
 import { insertOccurrence, insertScheduleAdjustment } from './occurrences.js';
@@ -310,10 +311,44 @@ export async function insertReminder(
     await cancelOccurrenceNotificationDeliveries(database, occurrence.userId, [occurrence._id], session);
   }
   notification.sequence = await reserveNotificationSequence(database, occurrence.userId, session);
-  await database.collection('notifications').insertOne(
-    notification,
-    session ? { session } : {},
-  );
+  // One reminder notification per occurrence: a repeat refreshes it (new text, unread, moved to
+  // the top) instead of flooding the list with another "Task still missed" row.
+  let existing = null;
+  if (repeated) {
+    existing = await database.collection('notifications').findOneAndUpdate(
+      { userId: occurrence.userId, sourceOccurrenceId: occurrence._id, kind: 'reminder' },
+      {
+        $set: {
+          title: notification.title,
+          body: notification.body,
+          readAt: notification.readAt,
+          createdAt: notification.createdAt,
+          sequence: notification.sequence,
+        },
+      },
+      { returnDocument: 'after', sort: { createdAt: -1 }, ...(session ? { session } : {}) },
+    );
+  }
+  if (existing) {
+    notification._id = existing._id;
+    // Finished deliveries of the refreshed notification are replaced so it is sent again.
+    await database.collection('notificationDeliveries').deleteMany(
+      {
+        userId: occurrence.userId,
+        notificationId: existing._id,
+        $or: [
+          { status: { $in: ['sent', 'cancelled'] } },
+          { status: 'failed', attempts: { $gte: maxDeliveryAttempts } },
+        ],
+      },
+      session ? { session } : {},
+    );
+  } else {
+    await database.collection('notifications').insertOne(
+      notification,
+      session ? { session } : {},
+    );
+  }
   const channels = [];
   if (preferences.systemEnabled) channels.push('system');
   if (preferences.emailEnabled) channels.push('email');
