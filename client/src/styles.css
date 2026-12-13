@@ -1019,7 +1019,8 @@ h3,
 }
 
 .settings-card {
-  margin-top: 34px;
+  margin-top: 22px;
+  margin-bottom: 26px;
   padding: 21px 22px 17px;
   border: 1px solid color-mix(in srgb, var(--accent-blue) 30%, var(--line));
   border-left: 3px solid var(--accent-blue);

@@ -687,18 +687,6 @@ export default function App() {
                 {!showArchived && <button className="primary-button" onClick={() => openNewTask()}>Create your first task</button>}
               </div>
             )}
-            <NotificationSettings
-              settings={settings}
-              browserPermission={browserPermission}
-              browserAlertsReady={browserAlertsReady}
-              backgroundPushReady={backgroundPushReady}
-              onChange={updatePreferences}
-              onEnableBrowser={enableBrowserNotifications}
-              onEnablePush={enableBackgroundPush}
-              onDisablePush={disableBackgroundPush}
-              notice={settingsNotice}
-              busy={settingsBusy}
-            />
           </div>
         )}
 
@@ -865,6 +853,18 @@ export default function App() {
                 </button>
               )}
             </div>
+            <NotificationSettings
+              settings={settings}
+              browserPermission={browserPermission}
+              browserAlertsReady={browserAlertsReady}
+              backgroundPushReady={backgroundPushReady}
+              onChange={updatePreferences}
+              onEnableBrowser={enableBrowserNotifications}
+              onEnablePush={enableBackgroundPush}
+              onDisablePush={disableBackgroundPush}
+              notice={settingsNotice}
+              busy={settingsBusy}
+            />
             {!notificationsLoaded ? loadPanel(false, 'your notifications') : notifications.length ? (
               <>
                 <div className="notification-list">
