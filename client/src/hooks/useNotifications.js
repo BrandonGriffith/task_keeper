@@ -43,6 +43,9 @@ export function useNotifications({
   agendaSection,
   pageLabel = '',
   refreshTasks,
+  showArchived = false,
+  archivedLoaded = false,
+  refreshArchivedTasks = () => Promise.resolve(),
   pollHistory,
   refreshAgenda,
   refreshCalendar,
@@ -144,6 +147,13 @@ export function useNotifications({
       if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) {
         void refreshTasks().then(loaded, (error) => {
           if (active()) console.error('Task refresh failed; it will retry automatically.', error);
+        });
+      }
+      // An archived list that has loaded is refreshed quietly; an unloaded one is still
+      // being opened (with its own loading panel) by useTasks.
+      if (tab === 'tasks' && showArchived && archivedLoaded) {
+        void refreshArchivedTasks().then(loaded, (error) => {
+          if (active()) console.error('Archived task refresh failed; it will retry automatically.', error);
         });
       }
       if (tab === 'history') {
@@ -265,6 +275,9 @@ export function useNotifications({
   const onViewLoadedRef = useRef(onViewLoaded);
   onViewLoadedRef.current = onViewLoaded;
   refreshOpenViewRef.current = () => {
+    if (tab === 'tasks' && showArchived && archivedLoaded) {
+      return Promise.all([refreshTasks(), refreshArchivedTasks()]);
+    }
     if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) return refreshTasks();
     if (tab === 'history') return pollHistory();
     // Notifications are otherwise loaded only by the poll; load them now if still missing.
