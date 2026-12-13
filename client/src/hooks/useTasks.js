@@ -16,15 +16,16 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
   const archivedGeneration = useRef(0);
   const archivedRestoreRequested = useRef(false);
 
+  // Resolves true when the response was applied, false when it was superseded.
   const refreshTasks = useCallback(async () => {
     const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
+    if (!requestUserId) return false;
     const requestGeneration = ++taskGeneration.current;
     const result = await api('/tasks');
-    if (activeUserId.current === requestUserId && taskGeneration.current === requestGeneration) {
-      setTasks(keepIfSame(result.tasks));
-      setTasksLoaded(true);
-    }
+    if (activeUserId.current !== requestUserId || taskGeneration.current !== requestGeneration) return false;
+    setTasks(keepIfSame(result.tasks));
+    setTasksLoaded(true);
+    return true;
   }, [api, activeUserId]);
 
   async function openArchivedTasks() {
@@ -48,16 +49,17 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     }
   }
 
-  // Quiet reload for an already visible archived list (no loading panel).
+  // Quiet reload for an already visible archived list (no loading panel). Resolves true
+  // when the response was applied, false when it was superseded.
   async function refreshArchivedTasks() {
     const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
+    if (!requestUserId) return false;
     const requestGeneration = ++archivedGeneration.current;
     const result = await api('/tasks?archived=true');
-    if (activeUserId.current === requestUserId && archivedGeneration.current === requestGeneration) {
-      setArchivedTasks(keepIfSame(result.tasks.map((task) => ({ ...task, archived: true }))));
-      setArchivedLoaded(true);
-    }
+    if (activeUserId.current !== requestUserId || archivedGeneration.current !== requestGeneration) return false;
+    setArchivedTasks(keepIfSame(result.tasks.map((task) => ({ ...task, archived: true }))));
+    setArchivedLoaded(true);
+    return true;
   }
 
   useEffect(() => {

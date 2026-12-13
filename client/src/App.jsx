@@ -279,6 +279,8 @@ export default function App() {
     agendaSection,
     pageLabel: currentPageDetails(tab, agendaSection, showArchived).label,
     refreshTasks,
+    tasksLoaded,
+    historyLoaded,
     showArchived,
     archivedLoaded,
     refreshArchivedTasks,
@@ -290,6 +292,8 @@ export default function App() {
       setDataError(false);
       clearLoadError();
     },
+    // A failed reload of a view that has no data yet brings back its Retry panel.
+    onViewLoadFailed: () => setDataError(true),
   });
 
   // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).

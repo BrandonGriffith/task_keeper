@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { documentTitleFor, sameNotifications } from '../src/hooks/useNotifications.js';
+import { documentTitleFor, openViewLoadOutcome, sameNotifications } from '../src/hooks/useNotifications.js';
 
 const base = {
   id: 'n1', occurrence_id: 'o1', kind: 'reminder', title: 't', body: 'b',
@@ -58,4 +58,19 @@ test('historyPollNeedsReload reloads unloaded history and changed first pages on
     shownNextCursor: null,
     firstPage: cursorPage,
   }), false);
+});
+
+test('openViewLoadOutcome clears the panel only when the open view applied data', () => {
+  for (const tab of ['tasks', 'history', 'notifications']) {
+    assert.equal(openViewLoadOutcome({ tab, applied: true }), 'loaded');
+    // Superseded or skipped reloads (the refresh resolved without applying) report nothing.
+    assert.equal(openViewLoadOutcome({ tab, applied: false }), null);
+    assert.equal(openViewLoadOutcome({ tab }), null);
+    // A failure brings back Retry only while the view has nothing to show.
+    assert.equal(openViewLoadOutcome({ tab, failed: true, viewLoaded: false }), 'failed');
+    assert.equal(openViewLoadOutcome({ tab, failed: true, viewLoaded: true }), null);
+  }
+  // Agenda and Calendar report through their own effect.
+  assert.equal(openViewLoadOutcome({ tab: 'agenda', applied: true }), null);
+  assert.equal(openViewLoadOutcome({ tab: 'agenda', failed: true }), null);
 });
