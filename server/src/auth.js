@@ -54,21 +54,47 @@ const authLimiter = rateLimit({
   store: createAuthRateLimitStore(),
 });
 
-// Per-account throttle on failed sign-ins so spreading guesses across many IPs does not help.
-// Successful sign-ins are not counted. Keyed on a hash so raw emails never reach the store.
+function emailHash(request) {
+  const email = request.body?.email;
+  if (typeof email !== 'string' || !email.trim()) return undefined;
+  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+}
+
+// Keyed on email plus client IP so a stranger's failed guesses cannot lock the real owner out.
+export function loginEmailIpKey(request) {
+  const ip = ipKeyGenerator(request.ip ?? '');
+  const hash = emailHash(request);
+  return hash ? `email-ip:${hash}:${ip}` : `ip:${ip}`;
+}
+
+// Looser per-email ceiling that still stops guessing spread across many IPs.
+export function loginEmailKey(request) {
+  const hash = emailHash(request);
+  return hash ? `email:${hash}` : `ip:${ipKeyGenerator(request.ip ?? '')}`;
+}
+
+// Failed sign-ins only (successful ones are not counted). Keys are hashed so raw emails never
+// reach the store.
 export const loginFailureLimiter = rateLimit({
   windowMs: 15 * 60_000,
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  store: createRateLimitStore('task_keeper:login-email-ip:'),
+  message: { error: 'Too many sign-in attempts; please wait a few minutes and try again' },
+  keyGenerator: loginEmailIpKey,
+});
+
+export const loginEmailCeilingLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 50,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
   store: createRateLimitStore('task_keeper:login-email:'),
-  message: { error: 'Too many sign-in attempts for this account; please wait a few minutes and try again' },
-  keyGenerator: (request) => {
-    const email = request.body?.email;
-    if (typeof email !== 'string' || !email.trim()) return `ip:${ipKeyGenerator(request.ip ?? '')}`;
-    return `email:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
-  },
+  message: { error: 'Too many sign-in attempts for this account; please try again later' },
+  keyGenerator: loginEmailKey,
 });
 
 const meLimiter = rateLimit({
@@ -109,7 +135,7 @@ router.post('/register', authLimiter, async (request, response) => {
   return response.status(201).json({ user: { id: user._id, email: user.email } });
 });
 
-router.post('/login', authLimiter, loginFailureLimiter, async (request, response) => {
+router.post('/login', authLimiter, loginFailureLimiter, loginEmailCeilingLimiter, async (request, response) => {
   const input = parseLoginCredentials(request.body);
   const user = await getDatabase().collection('users').findOne({ email: input.email });
   const passwordMatches = await bcrypt.compare(input.password, user?.passwordHash ?? dummyPasswordHash);

@@ -85,3 +85,18 @@ test('an email over the daily limit is cancelled permanently without sending', a
 });
 
 test.after(() => closeDatabase());
+
+test('sign-in failure keys separate IPs for one email and hash the address', async () => {
+  const { loginEmailIpKey, loginEmailKey } = await import('../src/auth.js');
+  const request = (email, ip) => ({ body: { email }, ip });
+  const a = loginEmailIpKey(request('User@Example.test', '203.0.113.1'));
+  const b = loginEmailIpKey(request('user@example.test', '203.0.113.2'));
+  assert.notEqual(a, b);
+  assert.equal(a, loginEmailIpKey(request(' user@example.test ', '203.0.113.1')));
+  assert.ok(!a.includes('example.test'));
+  assert.equal(
+    loginEmailKey(request('User@Example.test', '203.0.113.1')),
+    loginEmailKey(request('user@example.test', '203.0.113.2')),
+  );
+  assert.match(loginEmailKey({ body: {}, ip: '203.0.113.1' }), /^ip:/);
+});
