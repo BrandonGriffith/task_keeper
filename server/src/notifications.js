@@ -38,31 +38,34 @@ export function isTrustedPushEndpoint(value) {
     && (!endpoint.port || endpoint.port === '443');
 }
 
+// The browser proved possession of the subscription by sending its endpoint and keys, so an
+// endpoint registered to another account (for example after signing out and into a different
+// account) is reassigned to the caller. Deliveries look subscriptions up by user at send time,
+// so the previous owner's unsent deliveries simply stop finding it; nothing needs cancelling.
 export async function upsertPushSubscription(collection, userId, subscription, now = new Date()) {
-  const alreadyRegistered = await collection.findOne(
+  const alreadyOwned = await collection.findOne(
     { endpoint: subscription.endpoint, userId },
     { projection: { _id: 1 } },
   );
-  if (!alreadyRegistered
+  // Only a subscription new to this account counts toward the cap; refreshing one does not.
+  if (!alreadyOwned
     && await collection.countDocuments({ userId }) >= maxPushSubscriptionsPerUser) {
     throw new HttpError(409, `You can register up to ${maxPushSubscriptionsPerUser} browsers for push notifications. Remove one to add another`);
   }
+  const write = () => collection.updateOne(
+    { endpoint: subscription.endpoint },
+    {
+      $set: { subscription, userId, updatedAt: now },
+      $setOnInsert: { _id: randomUUID(), createdAt: now },
+    },
+    { upsert: true },
+  );
   try {
-    await collection.updateOne(
-      { endpoint: subscription.endpoint, userId },
-      {
-        $set: { subscription },
-        $setOnInsert: { _id: randomUUID(), userId, createdAt: now },
-      },
-      { upsert: true },
-    );
+    await write();
   } catch (error) {
-    if (error.code === 11000) {
-      const existing = await collection.findOne({ endpoint: subscription.endpoint });
-      if (existing?.userId === userId) return;
-      throw new HttpError(409, 'This browser push subscription is already registered to another account');
-    }
-    throw error;
+    if (error.code !== 11000) throw error;
+    // A concurrent registration of the same endpoint won the insert; the retry updates it.
+    await write();
   }
 }
 
