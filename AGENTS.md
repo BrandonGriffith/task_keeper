@@ -47,6 +47,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - `server/src/deliveryRetry.js` and `server/src/pushDelivery.js`: notification delivery retry state and push progress tracking.
 - `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.
 - `server/test/`: focused Node.js regression tests.
+- `server/src/notificationDeliveries.js`: shared delivery-cancellation helpers (`tasks.js` re-exports `cancelOccurrenceNotificationDeliveries`); repeat reminders use it to cancel earlier unsent deliveries.
 - `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
 - `client/src/App.jsx`: the app shell. It owns the active tab, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the pieces below.
 - `client/src/components/`: presentational views (`TaskForm`, `TaskCard`, `AgendaView`, `CalendarView` with the day view, `AuthScreen`, `NotificationSettings`, `ThemeFooter`). `App.jsx` re-exports the ones `client/test/taskForm.test.js` imports from the App module.
@@ -73,6 +74,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Dark mode is the default when no theme preference is saved. The switch lives in `.theme-footer` at the bottom of sign-in/sign-up and signed-in pages, in normal flow. Do not make it `fixed` or `sticky`: that has repeatedly covered content or hidden it.
 - Dark mode uses gray text (not white) and keeps colored accents. Reuse the `--accent-*` and `--task-accent` tokens instead of hard-coded hex.
 - Calendar is a separate, indented sidebar item directly below Agenda. Its Today button opens the current day's task list; its day view creates one-time tasks prefilled for the selected date, and the active view restores after reload in the same tab. The month grid uses a wider desktop content area and larger text, while staying full-width and seven columns on mobile.
+- Reminder settings live at the top of the Notifications page. Tasks, History, and Notifications show Loading/Retry panels until loaded, task actions disable while running (double-tap guard), and form fields stay 16px on small screens.
 - Verify UI changes at about 390 px and desktop widths, in both themes, on Tasks, Agenda, Calendar month/day views, History, and Notifications.
 
 ## Verification notes
@@ -85,5 +87,6 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 - Editing a task must supersede open occurrences and clear snoozes (previous bugs: stale snooze time and ghost missed occurrences).
 - A missed occurrence stays actionable until it is completed or its scheduled local due day ends; recalculate stale expiry timestamps before advancing to the next occurrence.
+- New accounts start with email reminders off; `EMAIL_DAILY_LIMIT` caps emails per user per 24 hours; `REGISTRATION_ENABLED=false` closes sign-ups (403). Notifications expire after 90 days and finished deliveries after 30 (TTL indexes in `server/src/db.js`).
 - Monthly day 31 clamps to the month's last day and creates a schedule-adjustment notification. Yearly Feb 29 is rejected.
 - Clean up test data through the UI when safe. Do not permanently delete account data unless explicitly authorized; if the UI cannot remove a disposable test account or remaining data, disclose it. Never clean up through direct database access.

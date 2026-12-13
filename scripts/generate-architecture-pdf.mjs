@@ -379,7 +379,7 @@ function makeApiSchedulerPage() {
   let y = page.title('API surface & scheduler',
     'All routes are under /api. Authentication uses the task_keeper_session cookie; task and notification data is scoped to the signed-in user.');
   y = page.table(margin, y, [98, 210, 218], ['AREA', 'ROUTES', 'KEY BEHAVIOR'], [
-    ['Auth', 'POST /auth/register, /auth/login, /auth/logout; GET /auth/me', 'Bcrypt passwords, signed session cookie, and rate-limited sign-in.'],
+    ['Auth', 'POST /auth/register, /auth/login, /auth/logout; GET /auth/me', 'Bcrypt passwords, signed session cookie, and sign-in limited per email+IP and per email.'],
     ['Tasks', 'GET/POST /tasks; PATCH/DELETE /tasks/:id', 'List, create, edit, or archive one-time and recurring tasks.'],
     ['Agenda + Calendar', 'GET /tasks/agenda; GET /tasks/calendar?start_at=...&end_at=...', 'Seven-day agenda and validated calendar projections (up to 43 days).'],
     ['Occurrences', 'POST /tasks/occurrences/:id/complete|snooze', 'Complete only on/after local due day; snooze for 30 minutes.'],
@@ -498,6 +498,8 @@ function makeOperationsPage(updatedDate) {
     ['HOST', 'all interfaces', 'Optional bind address for API and Vite. Use 127.0.0.1 for loopback only.'],
     ['REDIS_URL', 'redis://localhost:6379', 'Optional shared rate limits and short-lived read cache.'],
     ['ENV_FILE', 'project .env', 'Optional path to the private server environment file.'],
+    ['REGISTRATION_ENABLED', 'true', 'false closes sign-ups (403).'],
+    ['EMAIL_DAILY_LIMIT', '50', 'Max emails per user per rolling 24 hours.'],
     ['NODE_ENV', 'unset', 'production enables Secure cookies and HSTS; non-HTTPS requests get 426.'],
     ['TRUST_PROXY', 'unset (loopback in dev)', 'Proxy hop count (for example 1) or IP/CIDR list so Express can verify forwarded HTTPS. Avoid true.'],
     ['EMAIL_SMTP_SECURE', 'false (STARTTLS)', 'true uses implicit TLS; otherwise STARTTLS is required.'],
