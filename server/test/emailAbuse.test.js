@@ -298,3 +298,82 @@ test('only rejected credentials count against the sign-in limits', async () => {
     console.warn = originalWarn;
   }
 });
+
+test('an exhausted per-email sign-in ceiling still lets the owner\'s known browsers through', async () => {
+  const { EventEmitter } = await import('node:events');
+  const jwt = (await import('jsonwebtoken')).default;
+  const {
+    isKnownLoginDevice, loginEmailCeilingLimit, loginEmailCeilingLimiter, rememberLoginDevice, requireAuth,
+  } = await import('../src/auth.js');
+  const savedSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = randomBytes(48).toString('base64');
+  const email = `owner-${randomBytes(6).toString('hex')}@example.test`;
+
+  const cookies = {};
+  rememberLoginDevice({ cookies: {} }, { cookie: (name, value, options) => { cookies[name] = { value, options }; } }, email);
+  const deviceCookie = cookies.task_keeper_device;
+  assert.equal(deviceCookie.options.httpOnly, true);
+  assert.equal(deviceCookie.options.path, '/api/auth');
+
+  const attempt = async (status, { ip = '198.51.100.7', cookieValue, address = email } = {}) => {
+    const request = {
+      body: { email: address },
+      ip,
+      headers: {},
+      cookies: cookieValue ? { task_keeper_device: cookieValue } : {},
+      app: { get: () => false },
+    };
+    const response = Object.assign(new EventEmitter(), {
+      statusCode: 200,
+      headersSent: false,
+      writableEnded: false,
+      setHeader() {},
+      getHeader() {},
+      status(code) { this.statusCode = code; return this; },
+      json() { this.writableEnded = true; this.emit('finish'); return this; },
+      send() { return this.json(); },
+    });
+    let passed = false;
+    await loginEmailCeilingLimiter(request, response, () => { passed = true; });
+    if (passed) {
+      response.statusCode = status;
+      response.writableEnded = true;
+      response.emit('finish');
+      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    }
+    return passed ? status : response.statusCode;
+  };
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(isKnownLoginDevice({ body: { email: ` ${email.toUpperCase()} ` }, cookies: { task_keeper_device: deviceCookie.value } }), true);
+    assert.equal(isKnownLoginDevice({ body: { email: 'someone-else@example.test' }, cookies: { task_keeper_device: deviceCookie.value } }), false);
+
+    // A stranger spreads wrong guesses across many IPs until the ceiling is exhausted.
+    for (let i = 0; i < loginEmailCeilingLimit; i += 1) {
+      assert.equal(await attempt(401, { ip: `203.0.113.${i + 1}` }), 401);
+    }
+    assert.equal(await attempt(200, { ip: '192.0.2.10' }), 429, 'unknown browsers stay blocked, even with the right password');
+    assert.equal(await attempt(401, { ip: '192.0.2.11' }), 429);
+
+    // The owner's browser that signed in before still gets its password checked.
+    assert.equal(await attempt(200, { cookieValue: deviceCookie.value }), 200);
+    assert.equal(await attempt(401, { cookieValue: deviceCookie.value }), 401);
+
+    // Forged or mismatched cookies do not count as a known browser.
+    const { createHash } = await import('node:crypto');
+    const ownerHash = createHash('sha256').update(email).digest('hex');
+    const forged = jwt.sign({ typ: 'login-device', eh: [ownerHash] }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+    assert.equal(await attempt(200, { cookieValue: forged }), 429);
+    assert.equal(await attempt(200, { cookieValue: `${deviceCookie.value}x` }), 429);
+
+    // The device cookie is never accepted as a session.
+    let authError;
+    await requireAuth({ cookies: { task_keeper_session: deviceCookie.value } }, {}, (error) => { authError = error; });
+    assert.equal(authError?.statusCode, 401);
+  } finally {
+    console.warn = originalWarn;
+    if (savedSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = savedSecret;
+  }
+});

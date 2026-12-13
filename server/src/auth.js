@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Router } from 'express';
@@ -60,10 +60,63 @@ const authLimiter = rateLimit({
   store: createAuthRateLimitStore(),
 });
 
+function hashEmail(email) {
+  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+}
+
 function emailHash(request) {
   const email = request.body?.email;
   if (typeof email !== 'string' || !email.trim()) return undefined;
-  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+  return hashEmail(email);
+}
+
+// A browser that signed in to an account gets a signed "known device" cookie listing the (hashed)
+// emails it signed in with. It is not a credential (the password is still checked); it only lets
+// the owner's usual browsers past the per-email ceiling, so a stranger guessing from many IPs can
+// exhaust the ceiling without locking the owner out. It is signed with a key derived from
+// JWT_SECRET, so it can never be accepted as a session token (or the other way round).
+const deviceCookieName = 'task_keeper_device';
+const deviceCookieMaxAgeMs = 180 * 24 * 60 * 60 * 1000;
+const maxRememberedDeviceEmails = 5;
+
+function deviceTokenKey() {
+  return createHmac('sha256', process.env.JWT_SECRET).update('task-keeper:login-device').digest();
+}
+
+function knownDeviceEmailHashes(request) {
+  const token = request.cookies?.[deviceCookieName];
+  if (typeof token !== 'string' || !token) return [];
+  try {
+    const claims = jwt.verify(token, deviceTokenKey(), { algorithms: ['HS256'] });
+    return claims.typ === 'login-device' && Array.isArray(claims.eh)
+      ? claims.eh.filter((hash) => typeof hash === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isKnownLoginDevice(request) {
+  const hash = emailHash(request);
+  return Boolean(hash) && knownDeviceEmailHashes(request).includes(hash);
+}
+
+export function rememberLoginDevice(request, response, email) {
+  const hash = hashEmail(email);
+  const hashes = [hash, ...knownDeviceEmailHashes(request).filter((item) => item !== hash)]
+    .slice(0, maxRememberedDeviceEmails);
+  const token = jwt.sign(
+    { typ: 'login-device', eh: hashes },
+    deviceTokenKey(),
+    { algorithm: 'HS256', expiresIn: Math.floor(deviceCookieMaxAgeMs / 1000) },
+  );
+  response.cookie(deviceCookieName, token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: deviceCookieMaxAgeMs,
+    path: '/api/auth',
+  });
 }
 
 // Keyed on email plus client IP so a stranger's failed guesses cannot lock the real owner out.
@@ -73,7 +126,9 @@ export function loginEmailIpKey(request) {
   return hash ? `email-ip:${hash}:${ip}` : `ip:${ip}`;
 }
 
-// Looser per-email ceiling that still stops guessing spread across many IPs.
+// Looser per-email ceiling that still stops guessing spread across many IPs. Browsers that already
+// signed in to the account are not blocked by it (their failures still count), so exhausting it
+// cannot lock the owner out of their usual devices.
 export function loginEmailKey(request) {
   const hash = emailHash(request);
   return hash ? `email:${hash}` : `ip:${ipKeyGenerator(request.ip ?? '')}`;
@@ -99,9 +154,11 @@ export const loginFailureLimiter = rateLimit({
   keyGenerator: loginEmailIpKey,
 });
 
+export const loginEmailCeilingLimit = 50;
+
 export const loginEmailCeilingLimiter = rateLimit({
   windowMs: 60 * 60_000,
-  limit: 50,
+  limit: (request) => (isKnownLoginDevice(request) ? Number.MAX_SAFE_INTEGER : loginEmailCeilingLimit),
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   skipSuccessfulRequests: true,
@@ -142,6 +199,7 @@ router.post('/register', authLimiter, async (request, response) => {
   }
 
   setToken(response, user);
+  rememberLoginDevice(request, response, user.email);
   return response.status(201).json({ user: { id: user._id, email: user.email } });
 });
 
@@ -153,6 +211,7 @@ router.post('/login', authLimiter, loginFailureLimiter, loginEmailCeilingLimiter
     throw new HttpError(401, 'Email or password is incorrect');
   }
   setToken(response, user);
+  rememberLoginDevice(request, response, user.email);
   return response.json({ user: { id: user._id, email: user.email } });
 });
 
