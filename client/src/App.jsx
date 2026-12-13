@@ -322,65 +322,63 @@ export default function App() {
     notify(modalTask?.id ? 'Task updated.' : 'Task added.');
   }
 
-  async function completeOccurrence(id) {
+  // Runs a task action for the signed-in user: call the API, refresh, then
+  // confirm. Errors are shown only if the same user is still signed in.
+  async function runTaskAction(request, successMessage, onSuccess = () => {}) {
     const requestUserId = activeUserId.current;
     try {
-      await api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' });
+      await request();
+      onSuccess();
       await refreshSavedData();
-      notify('Nice work. That occurrence is complete.');
+      notify(successMessage);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
   }
 
-  async function snoozeOccurrence(id) {
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' });
-      await refreshSavedData();
-      notify('Reminder snoozed for 30 minutes.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+  function removeArchivedTask(id) {
+    setArchivedTasks((items) => items.filter((task) => task.id !== id));
   }
 
-  async function archiveTask(id) {
-    if (!window.confirm('Archive this task? Its history will be kept.')) return;
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/${id}`, { method: 'DELETE' });
-      await refreshSavedData();
-      notify('Task archived. Its history is still available.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+  function completeOccurrence(id) {
+    return runTaskAction(
+      () => api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' }),
+      'Nice work. That occurrence is complete.',
+    );
   }
 
-  async function restoreTask(id) {
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' });
-      setArchivedTasks((items) => items.filter((task) => task.id !== id));
-      await refreshSavedData();
-      notify('Task restored.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+  function snoozeOccurrence(id) {
+    return runTaskAction(
+      () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
+      'Reminder snoozed for 30 minutes.',
+    );
   }
 
-  async function deleteArchivedTask(task) {
+  function archiveTask(id) {
+    if (!window.confirm('Archive this task? Its history will be kept.')) return undefined;
+    return runTaskAction(
+      () => api(`/tasks/${id}`, { method: 'DELETE' }),
+      'Task archived. Its history is still available.',
+    );
+  }
+
+  function restoreTask(id) {
+    return runTaskAction(
+      () => api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' }),
+      'Task restored.',
+      () => removeArchivedTask(id),
+    );
+  }
+
+  function deleteArchivedTask(task) {
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
-      return;
+      return undefined;
     }
-    const requestUserId = activeUserId.current;
-    try {
-      await api(`/tasks/${task.id}/permanent`, { method: 'DELETE' });
-      setArchivedTasks((items) => items.filter((item) => item.id !== task.id));
-      await refreshSavedData();
-      notify('Archived task and its history deleted.');
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
-    }
+    return runTaskAction(
+      () => api(`/tasks/${task.id}/permanent`, { method: 'DELETE' }),
+      'Archived task and its history deleted.',
+      () => removeArchivedTask(task.id),
+    );
   }
 
   function navigateToPage(page) {
