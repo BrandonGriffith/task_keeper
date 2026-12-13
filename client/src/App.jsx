@@ -145,6 +145,8 @@ export default function App() {
     applyHistoryRefresh(historyData, historyRefresh.request);
     applyNotificationRefresh(notificationData, notificationRefresh.request);
     setSettings(settingsData);
+    // Only api is a dependency on purpose: the slice helpers are recreated every
+    // render, and the generation counters above already reject stale results.
   }, [api]);
 
   const {
@@ -258,7 +260,7 @@ export default function App() {
     refreshData().catch((error) => {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     });
-  }, [user, refreshData]);
+  }, [user, refreshData, activeUserId, setPageError]);
 
   useEffect(() => {
     if (!user || tab !== 'agenda') return undefined;
@@ -277,7 +279,7 @@ export default function App() {
       if (isCalendar && !cancelled) setCalendarRefreshing(false);
     });
     return () => { cancelled = true; };
-  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry]);
+  }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, setPageError]);
 
   useEffect(() => {
     if (!user) return;

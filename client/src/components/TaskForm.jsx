@@ -25,6 +25,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
   };
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
+    const returnFocusTo = previousFocus.current;
     const focusable = () => [...dialog.querySelectorAll(
       'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
     )].filter((element) => element.getClientRects().length);
@@ -68,7 +69,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
         if (ariaHidden === null) element.removeAttribute('aria-hidden');
         else element.setAttribute('aria-hidden', ariaHidden);
       }
-      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+      if (returnFocusTo?.isConnected) returnFocusTo.focus();
     };
   }, []);
   useLayoutEffect(() => {

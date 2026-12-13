@@ -54,6 +54,8 @@ export function useAuthSession({ resetForActivation, clearForSignOut }) {
         });
       }
     },
+    // Built once on purpose so api keeps one identity; clearUserData only calls
+    // through refs, so the first copy stays correct.
   ), []);
 
   useEffect(() => {
