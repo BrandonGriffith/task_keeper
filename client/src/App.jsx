@@ -804,8 +804,8 @@ export default function App() {
                 <h1>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
                 <p className="muted">
                   {agendaSection === 'calendar'
-                    ? 'Browse scheduled tasks by month; task times follow their saved timezones.'
-                    : 'The next seven days, with times shown in each task’s timezone.'}
+                    ? 'Browse scheduled tasks by month; times are shown in your time zone.'
+                    : 'The next seven days, with times shown in your time zone.'}
                 </p>
               </div>
             </div>
