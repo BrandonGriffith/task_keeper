@@ -31,3 +31,31 @@ test('documentTitleFor keeps the unread prefix ahead of the page name', () => {
   assert.equal(documentTitleFor(3, 'History'), '(3) History – task_keeper');
   assert.equal(documentTitleFor(2, ''), '(2) task_keeper');
 });
+
+const { historyPollNeedsReload } = await import('../src/hooks/useHistory.js');
+
+test('historyPollNeedsReload reloads unloaded history and changed first pages only', () => {
+  const entry = { id: 'h1', status: 'completed' };
+  const emptyPage = { occurrences: [], next_cursor: null };
+  // Never loaded: reload even when the first page is empty, so History stops showing Loading.
+  assert.equal(historyPollNeedsReload({ loaded: false, shown: [], shownNextCursor: null, firstPage: emptyPage }), true);
+  assert.equal(historyPollNeedsReload({ loaded: true, shown: [], shownNextCursor: null, firstPage: emptyPage }), false);
+  const page = { occurrences: [entry], next_cursor: null };
+  assert.equal(historyPollNeedsReload({ loaded: true, shown: [entry], shownNextCursor: null, firstPage: page }), false);
+  assert.equal(historyPollNeedsReload({ loaded: true, shown: [], shownNextCursor: null, firstPage: page }), true);
+  assert.equal(historyPollNeedsReload({
+    loaded: true,
+    shown: [{ ...entry, status: 'missed' }],
+    shownNextCursor: null,
+    firstPage: page,
+  }), true);
+  // A changed cursor matters only when no older pages are shown beyond the first.
+  const cursorPage = { occurrences: [entry], next_cursor: { id: 'h1' } };
+  assert.equal(historyPollNeedsReload({ loaded: true, shown: [entry], shownNextCursor: null, firstPage: cursorPage }), true);
+  assert.equal(historyPollNeedsReload({
+    loaded: true,
+    shown: [entry, { id: 'h2' }],
+    shownNextCursor: null,
+    firstPage: cursorPage,
+  }), false);
+});

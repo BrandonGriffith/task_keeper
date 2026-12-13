@@ -4,6 +4,17 @@ import { loadHistoryPages } from '../feeds.js';
 import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
 import { keepIfSame, sameData } from '../lib/equality.js';
 
+// Decides whether the History poll must reload the full list. History that has never
+// loaded is always reloaded, so an empty first page still marks it loaded; otherwise
+// only a newest page that differs from what is shown triggers a reload.
+export function historyPollNeedsReload({ loaded, shown, shownNextCursor, firstPage }) {
+  if (!loaded) return true;
+  const shownFirstPage = shown.slice(0, firstPage.occurrences.length);
+  const unchanged = sameData(shownFirstPage, firstPage.occurrences)
+    && (shown.length > firstPage.occurrences.length || sameData(firstPage.next_cursor, shownNextCursor));
+  return !unchanged;
+}
+
 // History list with older-page loading, plus delete/clear mutations.
 export function useHistory({
   api,
@@ -44,15 +55,20 @@ export function useHistory({
   // list (every page already shown) only when that page differs from what is on screen.
   const historyRef = useRef(history);
   historyRef.current = history;
+  const historyLoadedRef = useRef(historyLoaded);
+  historyLoadedRef.current = historyLoaded;
   const pollHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
     if (!requestUserId || historyLoadInFlight.current) return;
     const observedGeneration = historyGeneration.current;
     const first = await loadHistoryPages(api, 1);
     if (activeUserId.current !== requestUserId || historyGeneration.current !== observedGeneration) return;
-    const shown = historyRef.current.slice(0, first.occurrences.length);
-    if (sameData(shown, first.occurrences)
-      && (historyRef.current.length > first.occurrences.length || sameData(first.next_cursor, historyNextCursorRef.current))) {
+    if (!historyPollNeedsReload({
+      loaded: historyLoadedRef.current,
+      shown: historyRef.current,
+      shownNextCursor: historyNextCursorRef.current,
+      firstPage: first,
+    })) {
       return;
     }
     await refreshHistory();

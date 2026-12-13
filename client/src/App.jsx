@@ -283,6 +283,10 @@ export default function App() {
     refreshAgenda,
     refreshCalendar,
     refreshSavedData,
+    onViewLoaded: () => {
+      setDataError(false);
+      clearLoadError();
+    },
   });
 
   // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).

@@ -47,6 +47,7 @@ export function useNotifications({
   refreshAgenda,
   refreshCalendar,
   refreshSavedData,
+  onViewLoaded = () => {},
 }) {
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
@@ -134,21 +135,25 @@ export function useNotifications({
       return;
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
+    // A successful reload of the open view clears an earlier load-failure alert.
+    const loaded = () => {
+      if (active()) onViewLoaded();
+    };
     function refreshViews() {
       // Only the data behind the current view is reloaded; other views reload when opened.
       if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) {
-        void refreshTasks().catch((error) => {
+        void refreshTasks().then(loaded, (error) => {
           if (active()) console.error('Task refresh failed; it will retry automatically.', error);
         });
       }
       if (tab === 'history') {
-        void pollHistory().catch((error) => {
+        void pollHistory().then(loaded, (error) => {
           if (active()) console.error('History refresh failed; it will retry automatically.', error);
         });
       }
       if (tab === 'agenda') {
         const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
-        void refresh().catch((error) => {
+        void refresh().then(loaded, (error) => {
           if (active()) console.error('Agenda refresh failed; it will retry automatically.', error);
         });
       }
@@ -179,6 +184,7 @@ export function useNotifications({
       setNotificationNextCursor(keepIfSame(result.next_cursor));
       setUnreadCount(result.unread_count);
       setNotificationsLoaded(true);
+      if (tab === 'notifications') onViewLoaded();
       // Advance the cursor before delivering so a failed delivery is attempted once,
       // not re-fetched and re-alerted on every poll.
       if (notificationCursor.current === null) {
@@ -256,9 +262,13 @@ export function useNotifications({
   // Data for a view is not polled while it is hidden, so reload it when the view opens.
   // The ref is rebuilt every render; the effect depends only on what identifies the view.
   const refreshOpenViewRef = useRef(null);
+  const onViewLoadedRef = useRef(onViewLoaded);
+  onViewLoadedRef.current = onViewLoaded;
   refreshOpenViewRef.current = () => {
     if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) return refreshTasks();
     if (tab === 'history') return pollHistory();
+    // Notifications are otherwise loaded only by the poll; load them now if still missing.
+    if (tab === 'notifications' && !notificationsLoaded) return refreshNotificationsOnly();
     return Promise.resolve();
   };
   const openViewKey = useRef(`${tab}|${agendaSection}`);
@@ -268,7 +278,10 @@ export function useNotifications({
     openViewKey.current = key;
     // A running combined refresh is already loading this data.
     if (!user || dataRefreshInFlight.current > 0) return;
-    refreshOpenViewRef.current().catch((error) => {
+    const requestUserId = activeUserId.current;
+    refreshOpenViewRef.current().then(() => {
+      if (activeUserId.current === requestUserId) onViewLoadedRef.current();
+    }, (error) => {
       console.error('View refresh failed; it will retry automatically.', error);
     });
   }, [user, tab, agendaSection]);
