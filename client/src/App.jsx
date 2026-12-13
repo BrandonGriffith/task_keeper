@@ -1,3 +1,4 @@
+import { captureFocusTarget, restoreFocus } from './lib/focus.js';
 import {
   useCallback,
   useEffect,
@@ -356,7 +357,7 @@ export default function App() {
 
   // Runs a task action for the signed-in user: call the API, refresh, then
   // confirm. Errors are shown only if the same user is still signed in.
-  async function runTaskAction(key, request, successMessage, onSuccess = () => {}) {
+  async function runTaskAction(key, request, successMessage, onSuccess = () => {}, focusTarget = null) {
     if (pendingActionKeys.current.has(key)) return;
     pendingActionKeys.current.add(key);
     setPendingActions(new Set(pendingActionKeys.current));
@@ -366,6 +367,7 @@ export default function App() {
       onSuccess();
       await refreshSavedData();
       notify(successMessage);
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
@@ -396,25 +398,31 @@ export default function App() {
 
   function archiveTask(id) {
     if (pendingActionKeys.current.has(id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     if (!window.confirm('Archive this task? Its history will be kept.')) return undefined;
     return runTaskAction(
       id,
       () => api(`/tasks/${id}`, { method: 'DELETE' }),
       'Task archived. Its history is still available.',
+      undefined,
+      focusTarget,
     );
   }
 
   function restoreTask(id) {
+    const focusTarget = captureFocusTarget(document.activeElement);
     return runTaskAction(
       id,
       () => api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' }),
       'Task restored.',
       () => removeArchivedTask(id),
+      focusTarget,
     );
   }
 
   function deleteArchivedTask(task) {
     if (pendingActionKeys.current.has(task.id)) return undefined;
+    const focusTarget = captureFocusTarget(document.activeElement);
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
       return undefined;
     }
@@ -423,6 +431,7 @@ export default function App() {
       () => api(`/tasks/${task.id}/permanent`, { method: 'DELETE' }),
       'Archived task and its history deleted.',
       () => removeArchivedTask(task.id),
+      focusTarget,
     );
   }
 
@@ -725,7 +734,7 @@ export default function App() {
               <>
                 <div className="history-list">
                   {history.map((item) => (
-                    <article key={item.id} className="history-item">
+                    <article key={item.id} className="history-item" data-focus-item={item.id}>
                       <span className={`history-icon ${item.missed_at ? 'history-missed' : 'history-complete'}`}>
                         {item.missed_at ? '!' : '✓'}
                       </span>
@@ -884,6 +893,7 @@ export default function App() {
                   {notifications.map((notification) => (
                     <article
                       key={notification.id}
+                      data-focus-item={notification.id}
                       className={`notification-item ${notification.read_at ? '' : 'notification-unread'}`}
                     >
                       <button

@@ -41,7 +41,7 @@ export function TaskCard({
     ? formatOneTimeSchedule(task.due_date, task.due_time)
     : formatDue(displayedDue, task.timezone);
   return (
-    <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`}>
+    <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`} data-focus-item={task.id}>
       <div className="task-card-top">
         <div className="task-title-wrap">
           <span className={`status-dot ${isMissed ? 'status-dot-missed' : ''}`} aria-hidden="true" />

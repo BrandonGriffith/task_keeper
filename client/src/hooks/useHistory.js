@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { friendlyErrorMessage } from '../api.js';
 import { loadHistoryPages } from '../feeds.js';
+import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
 import { keepIfSame, sameData } from '../lib/equality.js';
 
 // History list with older-page loading, plus delete/clear mutations.
@@ -87,6 +88,7 @@ export function useHistory({
     if (!window.confirm(`Delete this history entry for "${item.title}"? Its linked notifications will also be deleted. Any active missed task will remain in My tasks.`)) {
       return;
     }
+    const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
     refreshGeneration.current += 1;
     historyGeneration.current += 1;
@@ -97,6 +99,7 @@ export function useHistory({
       if (activeUserId.current !== requestUserId) return;
       await refreshSavedData();
       notify('History entry deleted.');
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }

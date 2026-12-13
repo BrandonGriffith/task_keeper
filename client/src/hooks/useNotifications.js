@@ -5,6 +5,7 @@ import {
   loadNewUnreadNotifications,
   loadNotificationPages,
 } from '../feeds.js';
+import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
 import { keepIfSame } from '../lib/equality.js';
 import { useNotificationSettings } from './useNotificationSettings.js';
 
@@ -291,6 +292,7 @@ export function useNotifications({
 
   async function deleteNotification(notification) {
     if (!window.confirm(`Delete the "${notification.title}" notification?`)) return;
+    const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
     refreshGeneration.current += 1;
     notificationGeneration.current += 1;
@@ -299,6 +301,7 @@ export function useNotifications({
       if (activeUserId.current !== requestUserId) return;
       await refreshNotificationsOnly();
       notify('Notification deleted.');
+      restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     }
