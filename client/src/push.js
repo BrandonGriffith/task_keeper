@@ -57,3 +57,29 @@ export async function unsubscribeCurrentPushSubscription(serviceWorkerContainer)
   if (!await subscription.unsubscribe()) throw new Error('Could not unsubscribe this browser.');
   return true;
 }
+
+// The service worker asks an app window it does not control to open a notification's link
+// (see public/sw.js). Returns the same-origin path to open, or null when the message is not
+// such a request, is unsafe, or the window is already there.
+export function notificationNavigationPath(data, location) {
+  if (!data || data.type !== 'task_keeper:navigate' || typeof data.url !== 'string') return null;
+  const { url } = data;
+  if (!url.startsWith('/') || url.startsWith('//') || url.includes('\\')) return null;
+  let target;
+  try {
+    target = new URL(url, location.origin);
+  } catch {
+    return null;
+  }
+  if (target.origin !== location.origin) return null;
+  const path = target.pathname + target.search + target.hash;
+  return path === location.pathname + location.search + location.hash ? null : path;
+}
+
+export function listenForNotificationNavigation(serviceWorkerContainer, win) {
+  serviceWorkerContainer?.addEventListener?.('message', (event) => {
+    if (event.origin && event.origin !== win.location.origin) return;
+    const path = notificationNavigationPath(event.data, win.location);
+    if (path) win.location.assign(path);
+  });
+}

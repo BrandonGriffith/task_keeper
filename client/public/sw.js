@@ -1,20 +1,32 @@
+// A new worker takes over right away instead of waiting for every open tab to close.
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+const fallbackNotificationTitle = 'task_keeper reminder';
+
+// Every push shows a notification (browsers require it for push subscriptions); a payload
+// without a usable title gets a generic one, keeping its body when there is one.
 self.addEventListener('push', (event) => {
-  if (!event.data) return;
-  let payload;
-  try {
-    payload = event.data.json();
-  } catch (error) {
-    console.error('Invalid push notification payload', error);
-    return;
+  let payload = null;
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch (error) {
+      console.error('Invalid push notification payload', error);
+    }
   }
-  if (!payload || typeof payload.title !== 'string') return;
+  if (!payload || typeof payload !== 'object') payload = {};
+  const title = typeof payload.title === 'string' && payload.title.trim()
+    ? payload.title
+    : fallbackNotificationTitle;
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      data: { url: payload.url || '/' },
+    self.registration.showNotification(title, {
+      ...(typeof payload.body === 'string' ? { body: payload.body } : {}),
+      data: { url: typeof payload.url === 'string' ? payload.url : '/' },
       icon: '/icon.svg',
       badge: '/icon.svg',
-      ...(payload.tag ? { tag: payload.tag } : {}),
+      ...(typeof payload.tag === 'string' && payload.tag ? { tag: payload.tag } : {}),
     }),
   );
 });
@@ -35,19 +47,46 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Prefers the window the user is looking at: focused first, then visible, then any.
+function preferredWindow(windows) {
+  const sameOrigin = windows.filter((window) => window.url.startsWith(`${self.location.origin}/`)
+    || window.url === self.location.origin);
+  return sameOrigin.find((window) => window.focused)
+    ?? sameOrigin.find((window) => window.visibilityState === 'visible')
+    ?? sameOrigin[0]
+    ?? null;
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = safeNotificationUrl(event.notification.data?.url);
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      const current = windows.find((window) => window.url.startsWith(self.location.origin));
-      if (!current) return clients.openWindow(url);
-      const target = new URL(url, self.location.origin).href;
-      if (current.url === target) return current.focus();
-      return current.navigate(url).then(
-        () => current.focus(),
-        () => current.focus(),
-      );
-    }),
-  );
+  event.waitUntil((async () => {
+    const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const current = preferredWindow(windows);
+    if (!current) return clients.openWindow(url);
+    const target = new URL(url, self.location.origin).href;
+    if (current.url === target) return current.focus();
+    let navigated;
+    try {
+      navigated = await current.navigate(url);
+    } catch {
+      // navigate() rejects for a window this worker does not control (for example one
+      // opened before the worker was installed): focus it and ask it to navigate itself,
+      // or open a new window if it cannot be focused either.
+      let focused;
+      try {
+        focused = await current.focus();
+      } catch {
+        return clients.openWindow(url);
+      }
+      try {
+        current.postMessage({ type: 'task_keeper:navigate', url });
+      } catch (error) {
+        console.error('Could not ask the app window to open the notification link', error);
+      }
+      return focused;
+    }
+    // navigate() resolves null when the window left this origin; focus it as it is.
+    return (navigated ?? current).focus();
+  })());
 });

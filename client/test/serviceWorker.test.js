@@ -129,3 +129,117 @@ test('service worker claims clients on activate', async () => {
   await work;
   assert.equal(claimed, true);
 });
+
+test('notification click prefers the focused window, then a visible one', async () => {
+  const calls = [];
+  const make = (name, extra) => ({
+    url: 'https://tasks.example.test/old',
+    ...extra,
+    navigate: async () => { calls.push(`navigate:${name}`); },
+    focus: async () => { calls.push(`focus:${name}`); },
+  });
+  const handler = clickHandler({
+    matchAll: async () => [
+      make('hidden', { visibilityState: 'hidden' }),
+      make('visible', { visibilityState: 'visible' }),
+      make('focused', { visibilityState: 'visible', focused: true }),
+    ],
+    openWindow: async () => assert.fail('Should reuse an open window'),
+  });
+  let event = clickEvent('/');
+  handler(event);
+  await event.work;
+  assert.deepEqual(calls, ['navigate:focused', 'focus:focused']);
+
+  calls.length = 0;
+  const visibleOnly = clickHandler({
+    matchAll: async () => [make('hidden', { visibilityState: 'hidden' }), make('visible', { visibilityState: 'visible' })],
+    openWindow: async () => assert.fail('Should reuse an open window'),
+  });
+  event = clickEvent('/');
+  visibleOnly(event);
+  await event.work;
+  assert.deepEqual(calls, ['navigate:visible', 'focus:visible']);
+});
+
+test('notification click asks an uncontrolled window to navigate itself', async () => {
+  const calls = [];
+  const windowClient = {
+    url: 'https://tasks.example.test/old',
+    navigate: async () => { throw new TypeError('not controlled'); },
+    focus: async () => { calls.push('focus'); },
+    postMessage: (message) => { calls.push(message); },
+  };
+  const handler = clickHandler({ matchAll: async () => [windowClient], openWindow: async () => assert.fail('Should reuse') });
+  const event = clickEvent('/tasks/today');
+  handler(event);
+  await event.work;
+  // The message object comes from the worker's realm, so compare its JSON form.
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['focus', { type: 'task_keeper:navigate', url: '/tasks/today' }]);
+});
+
+test('notification click opens a window when the uncontrolled window cannot be focused', async () => {
+  const calls = [];
+  const windowClient = {
+    url: 'https://tasks.example.test/old',
+    navigate: async () => { throw new TypeError('not controlled'); },
+    focus: async () => { throw new Error('not allowed'); },
+  };
+  const handler = clickHandler({ matchAll: async () => [windowClient], openWindow: async (url) => { calls.push(url); } });
+  const event = clickEvent('/tasks/today');
+  handler(event);
+  await event.work;
+  assert.deepEqual(calls, ['/tasks/today']);
+});
+
+function pushHandler() {
+  let handler;
+  const shown = [];
+  vm.runInNewContext(serviceWorkerSource, {
+    self: {
+      location: { origin: 'https://tasks.example.test' },
+      registration: { showNotification: async (title, options) => { shown.push({ title, options }); } },
+      addEventListener: (type, callback) => { if (type === 'push') handler = callback; },
+    },
+    console: { error() {} },
+    URL,
+  });
+  return async (data) => {
+    let work;
+    handler({ data, waitUntil: (promise) => { work = promise; } });
+    await work;
+    return shown.pop();
+  };
+}
+
+test('push shows the payload title, or a fallback reminder when the title is missing', async () => {
+  const push = pushHandler();
+  const json = (value) => ({ json: () => value });
+  const full = await push(json({ title: 'Water plants', body: 'Due now', url: '/', tag: 'n1' }));
+  assert.equal(full.title, 'Water plants');
+  assert.equal(full.options.body, 'Due now');
+  assert.equal(full.options.tag, 'n1');
+  const untitled = await push(json({ body: 'Due now' }));
+  assert.equal(untitled.title, 'task_keeper reminder');
+  assert.equal(untitled.options.body, 'Due now');
+  const invalid = await push({ json: () => { throw new SyntaxError('bad'); } });
+  assert.equal(invalid.title, 'task_keeper reminder');
+  assert.equal(invalid.options.body, undefined);
+  const empty = await push(null);
+  assert.equal(empty.title, 'task_keeper reminder');
+});
+
+test('service worker skips waiting on install', () => {
+  let install;
+  let skipped = false;
+  vm.runInNewContext(serviceWorkerSource, {
+    self: {
+      location: { origin: 'https://tasks.example.test' },
+      skipWaiting: () => { skipped = true; return Promise.resolve(); },
+      addEventListener: (type, callback) => { if (type === 'install') install = callback; },
+    },
+    URL,
+  });
+  install({ waitUntil() {} });
+  assert.equal(skipped, true);
+});

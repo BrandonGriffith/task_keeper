@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applicationServerKeyFromBase64Url,
+  notificationNavigationPath,
   removeCurrentPushSubscription,
   signOutWithPushCleanup,
   unsubscribeCurrentPushSubscription,
@@ -160,4 +161,16 @@ test('expired sessions unsubscribe the local browser without an authenticated re
     }),
   }), true);
   assert.equal(unsubscribed, true);
+});
+
+test('notificationNavigationPath accepts only same-origin navigate requests to another path', () => {
+  const location = { origin: 'https://tasks.example.test', pathname: '/', search: '', hash: '' };
+  const message = (url) => ({ type: 'task_keeper:navigate', url });
+  assert.equal(notificationNavigationPath(message('/tasks/today'), location), '/tasks/today');
+  assert.equal(notificationNavigationPath(message('/'), location), null);
+  for (const unsafe of ['//evil.example.test', '/\\evil.example.test', 'https://evil.example.test/', 42]) {
+    assert.equal(notificationNavigationPath(message(unsafe), location), null);
+  }
+  assert.equal(notificationNavigationPath({ type: 'other', url: '/x' }, location), null);
+  assert.equal(notificationNavigationPath(null, location), null);
 });
