@@ -31,6 +31,7 @@ import { TaskCard } from './components/TaskCard.jsx';
 import { TaskForm } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandMark.jsx';
+import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
@@ -54,6 +55,7 @@ function currentPageDetails(tab, agendaSection, showArchived) {
 
 export default function App() {
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
+  const [brandIcon, setBrandIcon] = useState(() => readBrandIcon());
   const [darkMode, setDarkMode] = useState(() => {
     const savedTheme = readThemePreference();
     return savedTheme === null || savedTheme === 'dark';
@@ -395,11 +397,12 @@ export default function App() {
 
 
   if (!authChecked) {
-    return <main className="loading-screen"><BrandMark /><p>Getting things ready…</p></main>;
+    return <main className="loading-screen"><BrandMark variant={brandIcon} /><p>Getting things ready…</p></main>;
   }
   if (!user) {
     return (
       <AuthScreen
+        brandIcon={brandIcon}
         onSignedIn={handleSignedIn}
         darkMode={darkMode}
         onThemeChange={setDarkMode}
@@ -416,21 +419,35 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a
-          className="brand"
-          href="/"
-          aria-label="task_keeper home"
-          onClick={(event) => {
-            event.preventDefault();
-            setCalendarSelectedDate(null);
-            setShowArchived(false);
-            setAgendaSection('agenda');
-            setTab('tasks');
-          }}
-        >
-          <BrandMark small />
-          <span>task_keeper</span>
-        </a>
+        <div className="brand">
+          <button
+            type="button"
+            className="brand-mark-button"
+            aria-label={`Logo style: ${brandIconLabel(brandIcon)}. Change logo style`}
+            title="Change logo style"
+            onClick={() => {
+              const next = nextBrandIcon(brandIcon);
+              setBrandIcon(next);
+              saveBrandIcon(next);
+            }}
+          >
+            <BrandMark small variant={brandIcon} />
+          </button>
+          <a
+            className="brand-name"
+            href="/"
+            aria-label="task_keeper home"
+            onClick={(event) => {
+              event.preventDefault();
+              setCalendarSelectedDate(null);
+              setShowArchived(false);
+              setAgendaSection('agenda');
+              setTab('tasks');
+            }}
+          >
+            task_keeper
+          </a>
+        </div>
         <p className="sidebar-caption">YOUR SPACE</p>
         <nav className="main-nav" aria-label="Main navigation">
           <div className="desktop-nav">
