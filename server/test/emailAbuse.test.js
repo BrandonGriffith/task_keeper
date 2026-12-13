@@ -189,7 +189,7 @@ test('only rejected credentials count against the sign-in limits', async () => {
       response.statusCode = status;
       response.writableEnded = true;
       response.emit('finish');
-      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
     }
     return passed ? status : response.statusCode;
   };

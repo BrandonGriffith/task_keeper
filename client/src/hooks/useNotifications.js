@@ -297,7 +297,7 @@ export function useNotifications({
     }, (error) => {
       console.error('View refresh failed; it will retry automatically.', error);
     });
-  }, [user, tab, agendaSection]);
+  }, [user, tab, agendaSection, activeUserId, dataRefreshInFlight]);
 
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
