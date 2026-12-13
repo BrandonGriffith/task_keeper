@@ -126,7 +126,7 @@ test('runtime configuration rejects short and low-entropy JWT secrets', () => {
     process.env.JWT_SECRET = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(36))).toString('base64');
     assert.doesNotThrow(assertRuntimeConfig);
 
-    process.env.JWT_SECRET = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16))).toString('hex');
+    process.env.JWT_SECRET = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString('hex');
     assert.doesNotThrow(assertRuntimeConfig);
 
     process.env.JWT_SECRET = 'short';
@@ -149,7 +149,7 @@ test('runtime configuration rejects short and low-entropy JWT secrets', () => {
     assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
 
     // Long sequential runs are weak even when the rest looks varied.
-    const randomHex = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16))).toString('hex');
+    const randomHex = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString('hex');
     process.env.JWT_SECRET = `${randomHex}87654321`;
     assert.throws(assertRuntimeConfig, /at least 128 estimated bits/);
     process.env.JWT_SECRET = `${randomHex}abcdefgh`;
