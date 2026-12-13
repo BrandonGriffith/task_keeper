@@ -33,6 +33,18 @@ test('validation failures return a generic client-safe message', () => {
   assert.deepEqual(response.body, { error: 'Request validation failed' });
 });
 
+test('validation failures name the first invalid field without echoing values', () => {
+  const response = handle({
+    name: 'ZodError',
+    issues: [{ path: ['title'], message: 'Too small: submitted value' }],
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(response.body, { error: 'Check the title and try again' });
+  const unknown = handle({ name: 'ZodError', issues: [{ path: ['__proto__'] }] });
+  assert.deepEqual(unknown.body, { error: 'Request validation failed' });
+});
+
 test('HTTP errors preserve their status and friendly message', () => {
   const response = handle(new HttpError(409, 'Task is no longer available'));
 
