@@ -23,12 +23,20 @@ export function missedOccurrenceReminderEligible(occurrence, task, now = new Dat
   return expiresAt > now;
 }
 
+// Single source of defaults for notification preferences. Addresses are not verified, so email
+// stays off (for new and legacy accounts alike) until the user turns it on.
+export const defaultNotificationPreferences = Object.freeze({
+  inAppEnabled: true,
+  systemEnabled: true,
+  emailEnabled: false,
+});
+
 export function notificationPreferences(user) {
   const preferences = user?.notificationPreferences ?? {};
   return {
-    inAppEnabled: preferences.inAppEnabled ?? true,
-    systemEnabled: preferences.systemEnabled ?? true,
-    emailEnabled: preferences.emailEnabled ?? true,
+    inAppEnabled: preferences.inAppEnabled ?? defaultNotificationPreferences.inAppEnabled,
+    systemEnabled: preferences.systemEnabled ?? defaultNotificationPreferences.systemEnabled,
+    emailEnabled: preferences.emailEnabled ?? defaultNotificationPreferences.emailEnabled,
   };
 }
 

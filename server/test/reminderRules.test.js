@@ -6,14 +6,15 @@ import {
   taskSchedule,
 } from '../src/reminderRules.js';
 
-test('notification preferences default to enabled and respect explicit opt-outs', () => {
-  const allOn = { inAppEnabled: true, systemEnabled: true, emailEnabled: true };
+test('notification preferences default email off and respect explicit choices', () => {
+  const allOn = { inAppEnabled: true, systemEnabled: true, emailEnabled: false };
   assert.deepEqual(notificationPreferences(undefined), allOn);
   assert.deepEqual(notificationPreferences({}), allOn);
   assert.deepEqual(
-    notificationPreferences({ notificationPreferences: { emailEnabled: false } }),
-    { ...allOn, emailEnabled: false },
+    notificationPreferences({ notificationPreferences: { systemEnabled: false } }),
+    { ...allOn, systemEnabled: false },
   );
+  assert.equal(notificationPreferences({ notificationPreferences: { emailEnabled: true } }).emailEnabled, true);
 });
 
 test('taskSchedule copies only schedule fields', () => {

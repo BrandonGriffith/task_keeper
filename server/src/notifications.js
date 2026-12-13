@@ -5,6 +5,7 @@ import { emailConfigured, pushConfigured } from './config.js';
 import { getDatabase, withMongoTransaction } from './db.js';
 import { HttpError } from './errors.js';
 import { getCachedJsonResponse, invalidateUserReadCache } from './redis.js';
+import { notificationPreferences } from './reminderRules.js';
 
 const router = Router();
 const settingsSchema = z.object({
@@ -78,11 +79,12 @@ const subscriptionSchema = z.object({
   }),
 });
 
-function toApiPreferences(preferences = {}) {
+function toApiPreferences(preferences) {
+  const resolved = notificationPreferences({ notificationPreferences: preferences });
   return {
-    in_app_enabled: preferences.inAppEnabled ?? true,
-    system_enabled: preferences.systemEnabled ?? true,
-    email_enabled: preferences.emailEnabled ?? true,
+    in_app_enabled: resolved.inAppEnabled,
+    system_enabled: resolved.systemEnabled,
+    email_enabled: resolved.emailEnabled,
   };
 }
 
