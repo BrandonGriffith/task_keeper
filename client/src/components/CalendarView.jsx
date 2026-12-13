@@ -101,6 +101,7 @@ export function CalendarView({
         onDelete={onDelete}
         onCreateTask={onCreateTask}
         pendingActions={pendingActions}
+        now={now}
       />
     );
   }
@@ -209,8 +210,10 @@ export function CalendarDayView({
   onDelete,
   onCreateTask,
   pendingActions,
+  now = new Date(),
 }) {
   const timezone = localTimezone();
+  const isPastDay = localDateString(date) < localDateString(now);
   const label = formatAgendaDate(date, timezone);
   return (
     <section className="calendar-day-view" aria-label={`${label} tasks`}>
@@ -229,13 +232,15 @@ export function CalendarDayView({
             {occurrences.length} {occurrences.length === 1 ? 'task' : 'tasks'} scheduled
           </p>
         </div>
-        <button
-          type="button"
-          className="primary-button add-button"
-          onClick={() => onCreateTask(localDateString(date))}
-        >
-          ＋ New task
-        </button>
+        {!isPastDay && (
+          <button
+            type="button"
+            className="primary-button add-button"
+            onClick={() => onCreateTask(localDateString(date))}
+          >
+            ＋ New task
+          </button>
+        )}
       </div>
       {occurrences.length > 0 ? (
         <div className="calendar-day-task-list">
