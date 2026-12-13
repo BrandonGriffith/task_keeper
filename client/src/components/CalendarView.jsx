@@ -29,6 +29,7 @@ export function CalendarView({
   onSelectedDateChange,
   now = new Date(),
   busy = false,
+  pendingActions,
 }) {
   const days = calendarDaysForMonth(month);
   const timezone = localTimezone();
@@ -88,6 +89,7 @@ export function CalendarView({
         onRestore={onRestore}
         onDelete={onDelete}
         onCreateTask={onCreateTask}
+        pendingActions={pendingActions}
       />
     );
   }
@@ -194,6 +196,7 @@ export function CalendarDayView({
   onRestore,
   onDelete,
   onCreateTask,
+  pendingActions,
 }) {
   const timezone = localTimezone();
   const label = formatAgendaDate(date, timezone);
@@ -238,6 +241,10 @@ export function CalendarDayView({
                     date_adjusted: occurrence.date_adjusted,
                   }}
                   showDisabledComplete
+                  busy={Boolean(pendingActions && (
+                    pendingActions.has(occurrence.task.id)
+                    || (occurrence.open_occurrence_id && pendingActions.has(occurrence.open_occurrence_id))
+                  ))}
                   onEdit={() => onEdit(occurrence.task)}
                   onComplete={onComplete}
                   onSnooze={onSnooze}

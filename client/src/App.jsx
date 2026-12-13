@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 import { friendlyErrorMessage, refreshAfterMutation } from './api.js';
@@ -68,6 +69,10 @@ export default function App() {
   const [calendarError, setCalendarError] = useState(false);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
   const [viewRetry, setViewRetry] = useState(0);
+  // Keys (occurrence or task ids) whose action request is running. The ref blocks a
+  // double-tap before React re-renders; the state disables the matching buttons.
+  const pendingActionKeys = useRef(new Set());
+  const [pendingActions, setPendingActions] = useState(() => new Set());
   const {
     user,
     authChecked,
@@ -328,7 +333,10 @@ export default function App() {
 
   // Runs a task action for the signed-in user: call the API, refresh, then
   // confirm. Errors are shown only if the same user is still signed in.
-  async function runTaskAction(request, successMessage, onSuccess = () => {}) {
+  async function runTaskAction(key, request, successMessage, onSuccess = () => {}) {
+    if (pendingActionKeys.current.has(key)) return;
+    pendingActionKeys.current.add(key);
+    setPendingActions(new Set(pendingActionKeys.current));
     const requestUserId = activeUserId.current;
     try {
       await request();
@@ -337,6 +345,9 @@ export default function App() {
       notify(successMessage);
     } catch (error) {
       if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+    } finally {
+      pendingActionKeys.current.delete(key);
+      setPendingActions(new Set(pendingActionKeys.current));
     }
   }
 
@@ -346,6 +357,7 @@ export default function App() {
 
   function completeOccurrence(id) {
     return runTaskAction(
+      id,
       () => api(`/tasks/occurrences/${id}/complete`, { method: 'POST', body: '{}' }),
       'Nice work. That occurrence is complete.',
     );
@@ -353,14 +365,17 @@ export default function App() {
 
   function snoozeOccurrence(id) {
     return runTaskAction(
+      id,
       () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
       'Reminder snoozed for 30 minutes.',
     );
   }
 
   function archiveTask(id) {
+    if (pendingActionKeys.current.has(id)) return undefined;
     if (!window.confirm('Archive this task? Its history will be kept.')) return undefined;
     return runTaskAction(
+      id,
       () => api(`/tasks/${id}`, { method: 'DELETE' }),
       'Task archived. Its history is still available.',
     );
@@ -368,6 +383,7 @@ export default function App() {
 
   function restoreTask(id) {
     return runTaskAction(
+      id,
       () => api(`/tasks/${id}/restore`, { method: 'POST', body: '{}' }),
       'Task restored.',
       () => removeArchivedTask(id),
@@ -375,10 +391,12 @@ export default function App() {
   }
 
   function deleteArchivedTask(task) {
+    if (pendingActionKeys.current.has(task.id)) return undefined;
     if (!window.confirm(`Permanently delete "${task.title}" and all of its history and notifications? This cannot be undone.`)) {
       return undefined;
     }
     return runTaskAction(
+      task.id,
       () => api(`/tasks/${task.id}/permanent`, { method: 'DELETE' }),
       'Archived task and its history deleted.',
       () => removeArchivedTask(task.id),
@@ -614,6 +632,8 @@ export default function App() {
                         onArchive={archiveTask}
                         onRestore={restoreTask}
                         onDelete={deleteArchivedTask}
+                        busy={pendingActions.has(task.id)
+                          || (task.occurrence_id ? pendingActions.has(task.occurrence_id) : false)}
                       />
                     ))}
                   </div>
@@ -736,6 +756,7 @@ export default function App() {
                   occurrences={agenda}
                   onComplete={completeOccurrence}
                   onSnooze={snoozeOccurrence}
+                  pendingActions={pendingActions}
                 />
               ) : agendaError ? (
                 <div className="empty-state">
@@ -776,6 +797,7 @@ export default function App() {
                 selectedDate={calendarSelectedDate}
                 onSelectedDateChange={setCalendarSelectedDate}
                 busy={calendarRefreshing}
+                pendingActions={pendingActions}
               />
             ) : calendarError ? (
               <div className="empty-state">

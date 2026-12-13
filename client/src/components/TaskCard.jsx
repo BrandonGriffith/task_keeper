@@ -14,6 +14,7 @@ export function TaskCard({
   onRestore,
   onDelete,
   showDisabledComplete = false,
+  busy = false,
 }) {
   const isOpen = Boolean(task.occurrence_id);
   const dueNow = task.due_at && new Date(task.due_at) <= new Date();
@@ -71,7 +72,7 @@ export function TaskCard({
                 title={isOpen && !canComplete ? 'Available on the due day' : undefined}
                 aria-label={`Complete ${task.title}`}
                 onClick={() => onComplete(task.occurrence_id)}
-                disabled={!isOpen || !canComplete}
+                disabled={busy || !isOpen || !canComplete}
               >
                 Complete
               </button>
@@ -80,6 +81,7 @@ export function TaskCard({
                   className="quiet-button"
                   aria-label={`Snooze ${task.title} for 30 minutes`}
                   onClick={() => onSnooze(task.occurrence_id)}
+                  disabled={busy}
                 >
                   Snooze 30m
                 </button>
@@ -92,6 +94,7 @@ export function TaskCard({
                 className="quiet-button"
                 aria-label={`Restore ${task.title}`}
                 onClick={() => onRestore(task.id)}
+                disabled={busy}
               >
                 Restore
               </button>
@@ -99,6 +102,7 @@ export function TaskCard({
                 className="quiet-button danger-button"
                 aria-label={`Delete ${task.title} permanently`}
                 onClick={() => onDelete(task)}
+                disabled={busy}
               >
                 Delete permanently
               </button>
@@ -107,6 +111,7 @@ export function TaskCard({
             className="quiet-button danger-button"
             aria-label={`Archive ${task.title}`}
             onClick={() => onArchive(task.id)}
+            disabled={busy}
           >
             Archive
           </button>}
