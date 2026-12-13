@@ -633,26 +633,44 @@ router.delete('/:id', async (request, response) => {
   return response.status(204).end();
 });
 
+export const permanentDeleteBatchSize = 1000;
+
+// Deletes up to one batch of the task's occurrences; once none remain it deletes the task itself.
+// Returns true when the task is gone. Each call is meant to run in its own transaction.
+export async function deleteArchivedTaskBatch(database, userId, taskId, session, batchSize = permanentDeleteBatchSize) {
+  const task = await ownedTask(userId, taskId, session, database);
+  if (!task.archived) throw new HttpError(409, 'Archive this task before deleting it permanently');
+
+  const occurrences = database.collection('occurrences');
+  const batch = await occurrences.find(
+    { taskId: task._id, userId },
+    { projection: { _id: 1 }, limit: batchSize, session },
+  ).toArray();
+  if (batch.length) {
+    const occurrenceIds = batch.map((occurrence) => occurrence._id);
+    await deleteOccurrenceNotifications(database, userId, occurrenceIds, session);
+    await occurrences.deleteMany({ _id: { $in: occurrenceIds }, userId }, { session });
+    return false;
+  }
+  await database.collection('tasks').deleteOne(
+    { _id: task._id, userId, archived: true },
+    { session },
+  );
+  return true;
+}
+
 router.delete('/:id/permanent', async (request, response) => {
   const database = getDatabase();
-  await withMongoTransaction(async (session) => {
-    const task = await ownedTask(request.user.id, request.params.id, session);
-    if (!task.archived) throw new HttpError(409, 'Archive this task before deleting it permanently');
-
-    const occurrences = database.collection('occurrences');
-    const taskOccurrences = await occurrences.find(
-      { taskId: task._id, userId: request.user.id },
-      { projection: { _id: 1 }, session },
-    ).toArray();
-    const occurrenceIds = taskOccurrences.map((occurrence) => occurrence._id);
-    await deleteOccurrenceNotifications(database, request.user.id, occurrenceIds, session);
-    await occurrences.deleteMany({ taskId: task._id, userId: request.user.id }, { session });
-    await database.collection('tasks').deleteOne(
-      { _id: task._id, userId: request.user.id, archived: true },
-      { session },
-    );
-  });
-  await invalidateUserReadCache(request.user.id);
+  try {
+    let done = false;
+    while (!done) {
+      done = await withMongoTransaction((session) => (
+        deleteArchivedTaskBatch(database, request.user.id, request.params.id, session)
+      ));
+    }
+  } finally {
+    await invalidateUserReadCache(request.user.id);
+  }
   return response.status(204).end();
 });
 

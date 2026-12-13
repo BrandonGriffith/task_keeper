@@ -69,38 +69,52 @@ export function historyDeletionPlan(occurrences) {
   };
 }
 
+export const historyClearBatchSize = 1000;
+
+// Clears one batch inside its own transaction; returns how many history rows it handled.
+export async function clearHistoryBatch(database, userId, session, batchSize = historyClearBatchSize) {
+  const occurrences = database.collection('occurrences');
+  const history = await occurrences.find(
+    historyClearFilter(userId),
+    { projection: { _id: 1, status: 1, supersededAt: 1 }, limit: batchSize, session },
+  ).toArray();
+  if (!history.length) return 0;
+  const { retainedOccurrenceIds, deletedOccurrenceIds } = historyDeletionPlan(history);
+  await deleteOccurrenceNotifications(
+    database,
+    userId,
+    history.map((occurrence) => occurrence._id),
+    session,
+  );
+  if (retainedOccurrenceIds.length) {
+    await occurrences.updateMany(
+      { _id: { $in: retainedOccurrenceIds }, userId },
+      { $set: { historyDeletedAt: new Date() } },
+      { session },
+    );
+  }
+  if (deletedOccurrenceIds.length) {
+    await occurrences.deleteMany(
+      { _id: { $in: deletedOccurrenceIds }, userId },
+      { session },
+    );
+  }
+  return history.length;
+}
+
 historyRouter.delete('/history', async (request, response) => {
   const database = getDatabase();
-  const historyFilter = historyClearFilter(request.user.id);
-  await withMongoTransaction(async (session) => {
-    const history = await database.collection('occurrences').find(
-      historyFilter,
-      { projection: { _id: 1, status: 1, supersededAt: 1 }, session },
-    ).toArray();
-    const occurrenceIds = history.map((occurrence) => occurrence._id);
-    const { retainedOccurrenceIds, deletedOccurrenceIds } = historyDeletionPlan(history);
-    await deleteOccurrenceNotifications(
-      database,
-      request.user.id,
-      occurrenceIds,
-      session,
-    );
-    const occurrences = database.collection('occurrences');
-    if (retainedOccurrenceIds.length) {
-      await occurrences.updateMany(
-        { _id: { $in: retainedOccurrenceIds }, userId: request.user.id },
-        { $set: { historyDeletedAt: new Date() } },
-        { session },
-      );
-    }
-    if (deletedOccurrenceIds.length) {
-      await occurrences.deleteMany(
-        { _id: { $in: deletedOccurrenceIds }, userId: request.user.id },
-        { session },
-      );
-    }
-  });
-  await invalidateUserReadCache(request.user.id);
+  try {
+    // Every batch removes or hides its rows from the history filter, so the loop always ends.
+    let handled;
+    do {
+      handled = await withMongoTransaction((session) => (
+        clearHistoryBatch(database, request.user.id, session)
+      ));
+    } while (handled === historyClearBatchSize);
+  } finally {
+    await invalidateUserReadCache(request.user.id);
+  }
   return response.status(204).end();
 });
 
