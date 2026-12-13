@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import nodemailer from 'nodemailer';
-import { processDeliveryOutbox } from '../src/delivery.js';
+import {
+  classifyEmailSendError,
+  emailSendTimeoutMs,
+  emailTransport,
+  processClaimedDelivery,
+  processDeliveryOutbox,
+  sendDelivery,
+} from '../src/delivery.js';
 
 // A tiny in-memory notificationDeliveries collection that understands the update forms the
 // outbox uses: classic $set/$unset/$inc/$addToSet and the reclaim's aggregation pipeline.
@@ -235,5 +242,99 @@ test('an email whose sent status cannot be saved is not sent again', async () =>
     await processDeliveryOutbox({ database: outbox.database });
     assert.equal(sends.length, 1, 'the reclaim does not resend');
     assert.equal(outbox.row.status, 'cancelled');
+  });
+});
+
+// Shaped like nodemailer's SMTP errors (code, command, response, timeoutType).
+function smtpError(message, fields) {
+  return Object.assign(new Error(message), fields);
+}
+
+test('SMTP errors before the message body are retried, DATA and later are uncertain', () => {
+  const cases = [
+    [smtpError('getaddrinfo ENOTFOUND', { code: 'EDNS', command: 'CONN' }), 'retry'],
+    [smtpError('connect ECONNREFUSED', { code: 'ESOCKET', originalCode: 'ECONNREFUSED', command: 'CONN' }), 'retry'],
+    [smtpError('Connection timeout', { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'CONNECT_TIMEOUT' }), 'retry'],
+    [smtpError('Greeting never received', { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'GREETING_TIMEOUT' }), 'retry'],
+    [smtpError('Error initiating TLS', { code: 'ETLS', command: 'CONN' }), 'retry'],
+    [smtpError('Error upgrading connection with STARTTLS', { code: 'ETLS', command: 'STARTTLS', response: '454 TLS not available' }), 'retry'],
+    [smtpError('Server terminates connection', { code: 'ECONNECTION', command: 'EHLO', response: '421 busy' }), 'retry'],
+    [smtpError('Invalid HELO', { code: 'EPROTOCOL', command: 'HELO', response: '500 no' }), 'retry'],
+    [smtpError('Invalid LHLO', { code: 'EPROTOCOL', command: 'LHLO', response: '500 no' }), 'retry'],
+    [smtpError('Invalid login', { code: 'EAUTH', command: 'AUTH PLAIN', response: '535 bad credentials', responseCode: 535 }), 'retry'],
+    [smtpError('Missing credentials', { code: 'EAUTH', command: 'API' }), 'retry'],
+    [smtpError('Invalid recipient', { code: 'EENVELOPE', command: 'API' }), 'retry'],
+    [smtpError('Mail command failed', { code: 'EENVELOPE', command: 'MAIL FROM', response: '451 try later', responseCode: 451 }), 'retry'],
+    [smtpError('Recipient command failed', { code: 'EENVELOPE', command: 'RCPT TO', response: '450 mailbox busy', responseCode: 450 }), 'retry'],
+    [smtpError('Mail command failed', { code: 'EENVELOPE', command: 'MAIL FROM', response: '550 sender refused', responseCode: 550 }), 'rejected'],
+    [smtpError('All recipients were rejected', { code: 'EENVELOPE', command: 'RCPT TO', response: '550 no such user' }), 'rejected'],
+    [smtpError('Data command failed', { code: 'EENVELOPE', command: 'DATA', response: '554 no' }), 'uncertain'],
+    [smtpError('Message failed', { code: 'EMESSAGE', command: 'DATA', response: '451 try later' }), 'uncertain'],
+    [smtpError('Timeout', { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'SOCKET_TIMEOUT' }), 'uncertain'],
+    [smtpError('Connection closed unexpectedly', { code: 'ECONNECTION', command: 'CONN' }), 'uncertain'],
+    [smtpError('read ECONNRESET', { code: 'ESOCKET', originalCode: 'ECONNRESET', command: 'CONN' }), 'uncertain'],
+    [smtpError('Unexpected Response', { code: 'EPROTOCOL', command: 'CONN', response: '250 ok' }), 'uncertain'],
+    [smtpError('Could not reset session state', { code: 'EPROTOCOL', command: 'RSET' }), 'uncertain'],
+    [smtpError('Message failed', { code: 'ESOCKET', response: '451 try later' }), 'uncertain'],
+    [new Error('Email send timed out'), 'uncertain'],
+    [undefined, 'uncertain'],
+  ];
+  for (const [error, expected] of cases) {
+    assert.equal(classifyEmailSendError(error), expected, `${error?.code} ${error?.command} ${error?.message}`);
+  }
+});
+
+test('the outer email timeout outlasts nodemailer\'s own connection and socket timeouts', () => {
+  const saved = { host: process.env.EMAIL_SMTP_HOST, port: process.env.EMAIL_SMTP_PORT };
+  process.env.EMAIL_SMTP_HOST = 'smtp.example.test';
+  process.env.EMAIL_SMTP_PORT = '587';
+  try {
+    const { options } = emailTransport();
+    assert.ok(options.greetingTimeout <= options.connectionTimeout);
+    assert.ok(emailSendTimeoutMs > options.connectionTimeout + options.socketTimeout);
+    assert.ok(emailSendTimeoutMs < 60_000, 'a send finishes within the scheduler shutdown wait');
+  } finally {
+    for (const [name, value] of [['EMAIL_SMTP_HOST', saved.host], ['EMAIL_SMTP_PORT', saved.port]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test('a permanently refused recipient cancels the delivery and is not counted as sent', async () => {
+  await withEmailEnvironment(async () => {
+    const sendLog = new Map();
+    const database = {
+      collection(name) {
+        if (name === 'users') return { findOne: async () => ({ _id: 'u1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
+        if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
+        if (name === 'emailSendLog') {
+          return {
+            countDocuments: async () => sendLog.size,
+            insertOne: async (row) => { sendLog.set(row._id, row); },
+            deleteOne: async (filter) => { sendLog.delete(filter._id); },
+            find: () => ({ sort() { return this; }, limit() { return this; }, project() { return this; }, toArray: async () => [...sendLog.values()] }),
+          };
+        }
+        return assert.fail(`Unexpected collection: ${name}`);
+      },
+    };
+    nodemailer.createTransport = () => ({
+      sendMail: async () => {
+        throw smtpError('Recipient command failed', { code: 'EENVELOPE', command: 'RCPT TO', response: '550 no such user', responseCode: 550 });
+      },
+    });
+    const updates = [];
+    await processClaimedDelivery({
+      _id: 'd1', notificationId: 'n1', userId: 'u1', claimId: 'c1', status: 'sending', attempts: 1, channel: 'email',
+    }, {
+      database: { collection: (name) => (name === 'notifications' ? { findOne: async () => ({ _id: 'n1', title: 'Reminder', body: 'Task due' }) } : database.collection(name)) },
+      collection: { updateOne: async (...args) => updates.push(args) },
+      send: (delivery) => sendDelivery(delivery, database),
+    });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0][1].$set.status, 'cancelled');
+    assert.match(updates[0][1].$set.lastError, /refused by the mail server/);
+    assert.equal(sendLog.size, 0);
   });
 });

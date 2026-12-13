@@ -16,6 +16,13 @@ import { withTimeout } from './shutdown.js';
 // deliveries; this outbox claims, sends, retries and records them.
 
 const sendTimeoutMs = 30_000;
+// nodemailer's own limits: connecting (DNS, TCP, greeting and STARTTLS all fit in the connection
+// timeout) and socket inactivity. The outer email timeout is longer than a full connection setup
+// plus one stalled command, so nodemailer's coded error (which tells whether anything could have
+// been sent) normally wins; it stays under the scheduler's 60-second shutdown wait.
+const emailConnectionTimeoutMs = 20_000;
+const emailSocketTimeoutMs = 30_000;
+export const emailSendTimeoutMs = emailConnectionTimeoutMs + emailSocketTimeoutMs + 5_000;
 // A claim is stale after five minutes without an update; renew well before that.
 const claimRenewIntervalMs = 40_000;
 export const deliveryConcurrency = 5;
@@ -52,26 +59,60 @@ export function emailTransport() {
     auth: process.env.EMAIL_SMTP_USER
       ? { user: process.env.EMAIL_SMTP_USER, pass: process.env.EMAIL_SMTP_PASSWORD }
       : undefined,
-    connectionTimeout: sendTimeoutMs,
-    greetingTimeout: sendTimeoutMs,
-    socketTimeout: sendTimeoutMs,
+    connectionTimeout: emailConnectionTimeoutMs,
+    greetingTimeout: emailConnectionTimeoutMs,
+    socketTimeout: emailSocketTimeoutMs,
   });
 }
 
 const connectFailureCodes = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']);
+// Commands nodemailer runs before the message body: a failure at one of them proves nothing was
+// handed over. 'CONN' is not here: nodemailer also uses it for a socket error, close or idle
+// timeout at any later point, so it is judged by its code below.
+const beforeBodyCommands = /^(EHLO|HELO|LHLO|STARTTLS|AUTH(\s.*)?|MAIL FROM|RCPT TO)$/;
+// Codes that only arise before the message body (outside DATA): DNS, TLS setup, login, envelope.
+const beforeBodyCodes = new Set(['EDNS', 'ETLS', 'EAUTH', 'ENOAUTH', 'EENVELOPE']);
+// Connection-phase timeouts (connect, greeting, TLS upgrade). A SOCKET_TIMEOUT can fire mid-DATA.
+const setupTimeoutTypes = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT']);
 
-// True only when nodemailer definitely never handed the message to the SMTP server (DNS or
-// connection failure, rejected login). Anything that could have happened after DATA is
-// ambiguous and must not be retried, to avoid sending a duplicate email.
-export function isUnsentEmailError(error) {
-  if (!error || error.response) return false;
-  if (error.code === 'EDNS' || error.code === 'EAUTH') return true;
-  if (error.code !== 'ECONNECTION' && error.code !== 'ESOCKET') return false;
-  if (connectFailureCodes.has(error.originalCode)) return true;
+function smtpReplyCode(error) {
+  const code = Number(error.responseCode ?? String(error.response ?? '').match(/^\d{3}/)?.[0]);
+  return Number.isInteger(code) ? code : undefined;
+}
+
+// Classifies an email send failure:
+// - 'retry': nothing was handed to the SMTP server; retry later and forget the send-log row.
+// - 'rejected': the server permanently refused the envelope (5xx to MAIL FROM or RCPT TO), so
+//   nothing was sent; cancel without retrying and forget the send-log row.
+// - 'uncertain': the message may have been sent (DATA or later, or an unknown point); never retry.
+export function classifyEmailSendError(error) {
+  if (!error || typeof error !== 'object') return 'uncertain';
+  const command = typeof error.command === 'string' ? error.command : undefined;
+  if (command === 'DATA') return 'uncertain';
+  if (command && beforeBodyCommands.test(command)) {
+    const replyCode = smtpReplyCode(error);
+    if ((command === 'MAIL FROM' || command === 'RCPT TO') && replyCode >= 500) return 'rejected';
+    return 'retry';
+  }
+  if (command && command !== 'CONN' && command !== 'API') return 'uncertain';
+  if (beforeBodyCodes.has(error.code)) return 'retry';
+  if (error.code === 'ETIMEDOUT' && command === 'CONN' && setupTimeoutTypes.has(error.timeoutType)) {
+    return 'retry';
+  }
+  if (error.code !== 'ECONNECTION' && error.code !== 'ESOCKET') return 'uncertain';
+  if (connectFailureCodes.has(error.originalCode)) return 'retry';
+  if (error.response) return 'uncertain';
   // A socket reset or close mid-session may have happened after the message body was sent.
   return error.code === 'ECONNECTION'
     && !error.originalCode
-    && !/unexpected|closed|reset|ended|timed? ?out/i.test(String(error.message));
+    && !/unexpected|closed|reset|ended|timed? ?out/i.test(String(error.message))
+    ? 'retry'
+    : 'uncertain';
+}
+
+// True only when nodemailer definitely never handed the message to the SMTP server.
+export function isUnsentEmailError(error) {
+  return classifyEmailSendError(error) !== 'uncertain';
 }
 
 export async function sendDelivery(delivery, database = getDatabase()) {
@@ -122,14 +163,20 @@ export async function sendDelivery(delivery, database = getDatabase()) {
         to: user.email,
         subject: delivery.title,
         text: delivery.body,
-      }), sendTimeoutMs, 'Email send');
+      }), emailSendTimeoutMs, 'Email send');
     } catch (error) {
-      // Nothing reached the server: fail normally so the retry path clears sendStartedAt.
-      if (isUnsentEmailError(error)) {
+      const outcome = classifyEmailSendError(error);
+      const message = error instanceof Error ? error.message : 'SMTP send failed';
+      if (outcome !== 'uncertain') {
+        // Nothing reached the server, so the attempt does not count toward the daily limit.
         await forgetEmailSendAttempt(attemptId, delivery.userId, database);
+        // A permanent refusal is cancelled; otherwise fail normally so the retry path clears
+        // sendStartedAt.
+        if (outcome === 'rejected') {
+          throw new PermanentDeliveryError(`Email was refused by the mail server: ${message}`);
+        }
         throw error;
       }
-      const message = error instanceof Error ? error.message : 'SMTP send failed';
       console.error(
         `Email delivery ${delivery._id} has an uncertain send outcome; not retrying to avoid a duplicate: ${message}`,
       );
