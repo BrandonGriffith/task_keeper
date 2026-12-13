@@ -32,14 +32,14 @@ import {
 import { AgendaView } from './components/AgendaView.jsx';
 import { CalendarView, CalendarDayView } from './components/CalendarView.jsx';
 import { TaskCard } from './components/TaskCard.jsx';
-import { TaskForm, hasUnsavedChanges, clampNewDueDate } from './components/TaskForm.jsx';
+import { TaskForm, hasUnsavedChanges, clampNewDueDate, newTaskDueDateTime } from './components/TaskForm.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandMark.jsx';
 import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 
-export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate };
+export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate, newTaskDueDateTime };
 export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
 
 function currentPageDetails(tab, agendaSection, showArchived) {

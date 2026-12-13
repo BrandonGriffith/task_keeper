@@ -519,6 +519,22 @@ test('hasUnsavedChanges detects edits against the initial form values', async ()
   });
 });
 
+test('new task due time stays valid when ten minutes from now wraps past midnight', async () => {
+  await withAppModule(async ({ newTaskDueDateTime }) => {
+    const evening = { dueDate: '2030-01-06', dueTime: '00:05' };
+    // Calendar picked today late in the evening: keep today, use the day's last minute.
+    assert.deepEqual(newTaskDueDateTime('2030-01-05', evening, '2030-01-05'), { dueDate: '2030-01-05', dueTime: '23:59' });
+    // A past calendar date is clamped to today, with the same fix.
+    assert.deepEqual(newTaskDueDateTime('2030-01-01', evening, '2030-01-05'), { dueDate: '2030-01-05', dueTime: '23:59' });
+    // No prefilled date or a later date keeps the wrapped default.
+    assert.deepEqual(newTaskDueDateTime(undefined, evening, '2030-01-05'), evening);
+    assert.deepEqual(newTaskDueDateTime('2030-01-09', evening, '2030-01-05'), { dueDate: '2030-01-09', dueTime: '00:05' });
+    // During the day nothing changes.
+    const daytime = { dueDate: '2030-01-05', dueTime: '12:10' };
+    assert.deepEqual(newTaskDueDateTime('2030-01-05', daytime, '2030-01-05'), daytime);
+  });
+});
+
 test('new task dates never start in the past', async () => {
   await withAppModule(async ({ clampNewDueDate, CalendarDayView, TaskForm }) => {
     assert.equal(clampNewDueDate('2020-01-01', '2030-01-01', '2030-01-05'), '2030-01-05');
