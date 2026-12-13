@@ -15,14 +15,15 @@ export function defaultTaskSchedule(now = new Date()) {
   };
 }
 
+export function hasUnsavedChanges(initial, current) {
+  return Object.keys(initial).some((key) => String(initial[key]) !== String(current[key]));
+}
+
 export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', initialDueDate }) {
   const dialogRef = useRef(null);
   const previousFocus = useRef(document.activeElement);
   const [busy, setBusy] = useState(false);
   const closeRef = useRef(onClose);
-  closeRef.current = () => {
-    if (!busy) onClose();
-  };
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     const returnFocusTo = previousFocus.current;
@@ -93,6 +94,12 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
     yearlyMonth: task?.yearly_month ?? defaults.yearlyMonth,
     yearlyDay: task?.yearly_day ?? defaults.yearlyDay,
   }));
+  const initialForm = useRef(form);
+  closeRef.current = () => {
+    if (busy) return;
+    if (hasUnsavedChanges(initialForm.current, form) && !window.confirm('Discard your changes?')) return;
+    onClose();
+  };
   const [error, setError] = useState('');
   const today = dateKeyInTimezone(now, form.timezone);
   const yearDays = new Date(2000, form.yearlyMonth, 0).getDate();
@@ -148,7 +155,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
             <p className="eyebrow">{task ? 'Update your routine' : 'Make room for what matters'}</p>
             <h2 id="task-form-title">{task ? 'Edit task' : 'New task'}</h2>
           </div>
-          <button className="icon-button" aria-label="Close" disabled={busy} onClick={onClose}>×</button>
+          <button className="icon-button" aria-label="Close" disabled={busy} onClick={() => closeRef.current()}>×</button>
         </div>
         <form className="stack-form" onSubmit={submit} aria-describedby={error ? 'task-form-error' : undefined}>
           <fieldset className="task-form-fields" disabled={busy}>
@@ -282,7 +289,7 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
           </p>
           {error && <p id="task-form-error" className="error-message" role="alert">{error}</p>}
           <div className="form-actions">
-            <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button>
+            <button type="button" className="secondary-button" disabled={busy} onClick={() => closeRef.current()}>Cancel</button>
             <button className="primary-button" disabled={busy}>
               {busy ? 'Saving…' : task ? 'Save changes' : 'Create task'}
             </button>
