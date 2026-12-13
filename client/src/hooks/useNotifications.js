@@ -28,14 +28,22 @@ export function sameNotifications(current, next) {
   });
 }
 
+// The open view as one key: 'tasks', 'agenda', 'calendar', 'history' or 'notifications'.
+export function openViewName(tab, agendaSection) {
+  return tab === 'agenda' ? agendaSection : tab;
+}
+
 // Decides what a background reload of the open view means for its Loading/Retry panel.
-// Only My tasks, History and Notifications use that panel; Agenda and Calendar report
-// their own outcome (App's view effect), so they never count here.
+// My tasks, History and Notifications use that panel. Agenda and the Calendar month
+// report their own outcome (App's view effect), so a reload there never clears it; the
+// Calendar day view's task actions do need the task list, so a failed task reload while
+// tasks are still missing brings back Retry there too.
 //   'loaded': the view's data was applied, so the panel and load alert can clear.
 //   'failed': the reload failed while the view still has no data, so Retry must show.
 //   null: nothing to report (skipped, superseded, or earlier data is still on screen).
-export function openViewLoadOutcome({ tab, applied = false, failed = false, viewLoaded = false }) {
-  if (tab !== 'tasks' && tab !== 'history' && tab !== 'notifications') return null;
+export function openViewLoadOutcome({ view, applied = false, failed = false, viewLoaded = false }) {
+  if (view === 'calendar') return failed && !viewLoaded ? 'failed' : null;
+  if (view !== 'tasks' && view !== 'history' && view !== 'notifications') return null;
   if (failed) return viewLoaded ? null : 'failed';
   return applied ? 'loaded' : null;
 }
@@ -138,21 +146,24 @@ export function useNotifications({
     }, 3200);
   }
 
-  // Reports a background reload of `requestTab` to App, but only while that tab is still
+  // Reports a background reload of `requestView` to App, but only while that view is still
   // open: the Loading/Retry state is shared, so another view's result must not change it.
+  const openView = openViewName(tab, agendaSection);
   const viewStateRef = useRef(null);
   viewStateRef.current = {
-    tab,
+    view: openView,
     tasks: tasksLoaded,
+    // The Calendar reloads the task list for its day view's actions.
+    calendar: tasksLoaded,
     history: historyLoaded,
     notifications: notificationsLoaded,
   };
   const viewCallbacksRef = useRef(null);
   viewCallbacksRef.current = { onViewLoaded, onViewLoadFailed };
-  function reportViewLoad(requestTab, isCurrent, result) {
-    const view = viewStateRef.current;
-    if (!isCurrent() || view.tab !== requestTab) return;
-    const outcome = openViewLoadOutcome({ tab: requestTab, ...result, viewLoaded: Boolean(view[requestTab]) });
+  function reportViewLoad(requestView, isCurrent, result) {
+    const state = viewStateRef.current;
+    if (!isCurrent() || state.view !== requestView) return;
+    const outcome = openViewLoadOutcome({ view: requestView, ...result, viewLoaded: Boolean(state[requestView]) });
     if (outcome === 'loaded') viewCallbacksRef.current.onViewLoaded();
     else if (outcome === 'failed') viewCallbacksRef.current.onViewLoadFailed();
   }
@@ -172,14 +183,14 @@ export function useNotifications({
       return;
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
-    const requestTab = tab;
+    const requestView = openView;
     // A reload that applied the open view's data clears its load failure; a failed one
     // on a view with no data yet brings back its Retry panel.
-    const reportApplied = (applied) => reportViewLoad(requestTab, active, { applied });
+    const reportApplied = (applied) => reportViewLoad(requestView, active, { applied });
     const reportFailed = (message) => (error) => {
       if (!active()) return;
       console.error(message, error);
-      reportViewLoad(requestTab, active, { failed: true });
+      reportViewLoad(requestView, active, { failed: true });
     };
     function refreshViews() {
       // Only the data behind the current view is reloaded; other views reload when opened.
@@ -230,7 +241,7 @@ export function useNotifications({
       setNotificationNextCursor(keepIfSame(result.next_cursor));
       setUnreadCount(result.unread_count);
       setNotificationsLoaded(true);
-      if (requestTab === 'notifications') reportApplied(true);
+      if (requestView === 'notifications') reportApplied(true);
       // Advance the cursor before delivering so a failed delivery is attempted once,
       // not re-fetched and re-alerted on every poll.
       if (notificationCursor.current === null) {
@@ -273,7 +284,7 @@ export function useNotifications({
     } catch (error) {
       if (active()) {
         console.error('Notification polling failed; it will retry automatically.', error);
-        if (requestTab === 'notifications') reportViewLoad(requestTab, active, { failed: true });
+        if (requestView === 'notifications') reportViewLoad(requestView, active, { failed: true });
       }
     } finally {
       if (notificationPollInFlight.current === token) notificationPollInFlight.current = null;
@@ -345,11 +356,11 @@ export function useNotifications({
     const requestUserId = activeUserId.current;
     const isCurrent = () => activeUserId.current === requestUserId;
     refreshOpenViewRef.current().then((applied) => {
-      reportViewLoad(tab, isCurrent, { applied });
+      reportViewLoad(openView, isCurrent, { applied });
     }, (error) => {
       if (!isCurrent()) return;
       console.error('View refresh failed; it will retry automatically.', error);
-      reportViewLoad(tab, isCurrent, { failed: true });
+      reportViewLoad(openView, isCurrent, { failed: true });
     });
   }, [user, tab, agendaSection, activeUserId, dataRefreshInFlight]);
 

@@ -938,6 +938,9 @@ export default function App() {
                 month={calendarMonth}
                 occurrences={calendarOccurrences}
                 tasks={tasks}
+                tasksLoaded={tasksLoaded}
+                tasksError={dataError}
+                onRetryTasks={() => setDataRetry((n) => n + 1)}
                 onEdit={openEditTask}
                 onComplete={completeOccurrence}
                 onSnooze={snoozeOccurrence}

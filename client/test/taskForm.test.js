@@ -562,3 +562,27 @@ test('new task dates never start in the past', async () => {
     assert.match(loading, /role="status"[^>]*><h2>Loading…<\/h2>/);
   });
 });
+
+test('calendar day view explains missing task actions while tasks load or after they fail', async () => {
+  await withAppModule(async ({ CalendarDayView }) => {
+    const occurrence = {
+      id: 'projected-1', task_id: 'task-1', title: 'Water plants', timezone: 'UTC',
+      due_at: new Date(2030, 0, 15, 9).toISOString(), task: null,
+    };
+    const props = {
+      date: new Date(2030, 0, 15), now: new Date(2030, 0, 15, 8), occurrences: [occurrence],
+      onBack: () => {}, onCreateTask: () => {}, onEdit: () => {}, onComplete: () => {},
+      onSnooze: () => {}, onArchive: () => {}, onRestore: () => {}, onDelete: () => {},
+    };
+    const loaded = renderToStaticMarkup(React.createElement(CalendarDayView, props));
+    assert.doesNotMatch(loaded, /Task actions are unavailable|Loading task actions/);
+    const loading = renderToStaticMarkup(React.createElement(CalendarDayView, { ...props, tasksLoaded: false }));
+    assert.match(loading, /role="status">Loading task actions…/);
+    const failed = renderToStaticMarkup(React.createElement(CalendarDayView, {
+      ...props, tasksLoaded: false, tasksError: true, onRetryTasks: () => {},
+    }));
+    assert.match(failed, /Task actions are unavailable until your tasks load\./);
+    assert.match(failed, />Retry<\/button>/);
+    assert.match(failed, /Water plants/);
+  });
+});
