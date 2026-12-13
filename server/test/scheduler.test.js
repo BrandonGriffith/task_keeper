@@ -824,6 +824,7 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
       if (name === 'users') {
         return {
           findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }),
+          updateOne: async () => ({ matchedCount: 1 }),
         };
       }
       if (name === 'notificationDeliveries') {
@@ -857,7 +858,7 @@ test('an uncertain SMTP send failure is cancelled instead of retried', async () 
       collection: {
         updateOne: async (...args) => deliveryUpdates.push(args),
       },
-      send: (delivery) => sendDelivery(delivery, database),
+      send: (delivery) => sendDelivery(delivery, database, { transaction: (callback) => callback({}) }),
     });
 
     assert.equal(sendAttempts, 1, JSON.stringify(deliveryUpdates));
@@ -894,7 +895,12 @@ test('an SMTP failure before the message reached the server is retried with back
   const database = {
     collection(name) {
       if (name === 'notifications') return { findOne: async () => ({ _id: 'notification-1', title: 'Reminder', body: 'Task due' }) };
-      if (name === 'users') return { findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
+      if (name === 'users') {
+        return {
+          findOne: async () => ({ _id: 'user-1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }),
+          updateOne: async () => ({ matchedCount: 1 }),
+        };
+      }
       if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
       if (name === 'emailSendLog') {
         return {
@@ -924,7 +930,7 @@ test('an SMTP failure before the message reached the server is retried with back
     await processClaimedDelivery(claimed, {
       database,
       collection: { updateOne: async (...args) => updates.push(args) },
-      send: (delivery) => sendDelivery(delivery, database),
+      send: (delivery) => sendDelivery(delivery, database, { transaction: (callback) => callback({}) }),
     });
     return updates;
   };

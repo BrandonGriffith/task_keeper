@@ -64,6 +64,8 @@ function matches(doc, filter) {
   });
 }
 
+const fakeTransaction = (callback) => callback({});
+
 function fakeOutbox(row, { notificationLookup, failStatusWrites = 0 } = {}) {
   let crashed = false;
   let statusWriteFailures = failStatusWrites;
@@ -95,14 +97,16 @@ function fakeOutbox(row, { notificationLookup, failStatusWrites = 0 } = {}) {
         return { findOne: notificationLookup ?? (async () => ({ _id: 'n1', title: 'Reminder', body: 'Task due' })) };
       }
       if (name === 'users') {
-        return { findOne: async () => ({ _id: 'u1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
+        return {
+          findOne: async () => ({ _id: 'u1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }),
+          updateOne: async () => ({ matchedCount: 1 }),
+        };
       }
       if (name === 'emailSendLog') {
         return {
           countDocuments: async () => sendLog.length,
           insertOne: async (entry) => { sendLog.push(entry); },
           deleteOne: async () => {},
-          find: () => ({ sort() { return this; }, limit() { return this; }, project() { return this; }, toArray: async () => sendLog }),
         };
       }
       return assert.fail(`Unexpected collection: ${name}`);
@@ -166,7 +170,7 @@ test('an email interrupted mid-send is not resent after two stale reclaims', asy
 
     // The first reclaiming worker also dies before writing anything back.
     outbox.crash();
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(outbox.row.status, 'sending');
     assert.equal(outbox.row.sendStartedAt, undefined);
     assert.equal(outbox.row.priorSendStartedAt, firstSendStartedAt);
@@ -174,7 +178,7 @@ test('an email interrupted mid-send is not resent after two stale reclaims', asy
 
     outbox.recover();
     outbox.makeStale();
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(outbox.row.priorSendStartedAt, firstSendStartedAt, 'the marker survives a second reclaim');
     assert.equal(outbox.row.attempts, 3);
     assert.equal(outbox.row.status, 'cancelled');
@@ -194,13 +198,13 @@ test('a transient error after a stale reclaim keeps the possibly-sent marker', a
     });
     const firstSendStartedAt = outbox.row.sendStartedAt;
 
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(outbox.row.status, 'failed');
     assert.equal(outbox.row.priorSendStartedAt, firstSendStartedAt);
 
     // The retry is an ordinary (non-stale) claim; it must not clear the marker either.
     outbox.row.retryAfter = new Date(Date.now() - 1000);
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(outbox.row.priorSendStartedAt, firstSendStartedAt);
     assert.equal(outbox.row.status, 'cancelled');
     assert.equal(sends.length, 0);
@@ -213,7 +217,7 @@ test('a stale claim that had not started sending does not invent a marker', asyn
       ...interruptedEmailDelivery(),
       sendStartedAt: undefined,
     }, { notificationLookup: async () => { throw new Error('Temporary database failure'); } });
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal('priorSendStartedAt' in outbox.row, false);
     assert.equal(outbox.row.status, 'failed');
   });
@@ -232,14 +236,14 @@ test('an email whose sent status cannot be saved is not sent again', async () =>
       updatedAt: new Date(Date.now() - 1000),
     }, { failStatusWrites: 1 });
 
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(sends.length, 1);
     assert.equal(outbox.row.status, 'sending', 'not recorded as a retryable failure');
     assert.ok(outbox.row.sendStartedAt instanceof Date, 'still marked as possibly sent');
     assert.equal(outbox.sendLog.length, 1);
 
     outbox.makeStale();
-    await processDeliveryOutbox({ database: outbox.database });
+    await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(sends.length, 1, 'the reclaim does not resend');
     assert.equal(outbox.row.status, 'cancelled');
   });
@@ -306,14 +310,18 @@ test('a permanently refused recipient cancels the delivery and is not counted as
     const sendLog = new Map();
     const database = {
       collection(name) {
-        if (name === 'users') return { findOne: async () => ({ _id: 'u1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }) };
+        if (name === 'users') {
+          return {
+            findOne: async () => ({ _id: 'u1', email: 'user@example.test', notificationPreferences: { emailEnabled: true } }),
+            updateOne: async () => ({ matchedCount: 1 }),
+          };
+        }
         if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
         if (name === 'emailSendLog') {
           return {
             countDocuments: async () => sendLog.size,
             insertOne: async (row) => { sendLog.set(row._id, row); },
             deleteOne: async (filter) => { sendLog.delete(filter._id); },
-            find: () => ({ sort() { return this; }, limit() { return this; }, project() { return this; }, toArray: async () => [...sendLog.values()] }),
           };
         }
         return assert.fail(`Unexpected collection: ${name}`);
@@ -330,7 +338,7 @@ test('a permanently refused recipient cancels the delivery and is not counted as
     }, {
       database: { collection: (name) => (name === 'notifications' ? { findOne: async () => ({ _id: 'n1', title: 'Reminder', body: 'Task due' }) } : database.collection(name)) },
       collection: { updateOne: async (...args) => updates.push(args) },
-      send: (delivery) => sendDelivery(delivery, database),
+      send: (delivery) => sendDelivery(delivery, database, { transaction: fakeTransaction }),
     });
     assert.equal(updates.length, 1);
     assert.equal(updates[0][1].$set.status, 'cancelled');

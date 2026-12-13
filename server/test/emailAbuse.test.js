@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomBytes } from 'node:crypto';
-import { emailLimitReached, sendDelivery } from '../src/delivery.js';
+import { reserveEmailSendAttempt, sendDelivery } from '../src/delivery.js';
 import { closeDatabase } from '../src/db.js';
 
 process.env.REDIS_URL = '';
@@ -30,21 +30,94 @@ test('registration is refused with a friendly message when sign-ups are closed',
   }
 });
 
+// Runs transactions one at a time, which is what MongoDB's write conflict on the user document
+// (plus the driver's automatic retry) produces for two concurrent reservations.
+function serializedTransactions() {
+  let queue = Promise.resolve();
+  const sessions = [];
+  const transaction = (callback) => {
+    const session = { id: sessions.length + 1 };
+    sessions.push(session);
+    const run = queue.then(() => callback(session));
+    queue = run.catch(() => {});
+    return run;
+  };
+  return { transaction, sessions };
+}
+
+function sendLogDatabase(rows = [], events = []) {
+  return {
+    rows,
+    collection: (name) => {
+      if (name === 'users') {
+        return {
+          updateOne: async (filter, update, options) => {
+            events.push(['users', filter, update, options?.session]);
+            return { matchedCount: filter._id === 'gone' ? 0 : 1 };
+          },
+        };
+      }
+      assert.equal(name, 'emailSendLog');
+      return {
+        countDocuments: async (filter, options) => {
+          events.push(['count', filter, options?.session]);
+          // Yield so concurrent reservations interleave unless the transaction serializes them.
+          await new Promise((resolve) => { setImmediate(resolve); });
+          return rows.filter((row) => row.userId === filter.userId && row.sentAt >= filter.sentAt.$gte).length;
+        },
+        insertOne: async (row, options) => {
+          events.push(['insert', row._id, options?.session]);
+          rows.push(row);
+        },
+      };
+    },
+  };
+}
+
 test('the daily email limit counts this user\'s logged send attempts from the last 24 hours', async () => {
   const saved = process.env.EMAIL_DAILY_LIMIT;
   process.env.EMAIL_DAILY_LIMIT = '3';
   const now = new Date('2026-01-02T00:00:00Z');
-  let seen;
-  const databaseWith = (count) => ({
-    collection: (name) => {
-      assert.equal(name, 'emailSendLog');
-      return { countDocuments: async (filter) => { seen = filter; return count; } };
-    },
-  });
+  const { transaction } = serializedTransactions();
   try {
-    assert.equal(await emailLimitReached('u1', databaseWith(2), now), false);
-    assert.equal(await emailLimitReached('u1', databaseWith(3), now), true);
-    assert.deepEqual(seen, { userId: 'u1', sentAt: { $gte: new Date('2026-01-01T00:00:00.000Z') } });
+    const events = [];
+    const database = sendLogDatabase([
+      { userId: 'u1', sentAt: new Date('2026-01-01T12:00:00Z') },
+      { userId: 'u1', sentAt: new Date('2026-01-01T18:00:00Z') },
+      { userId: 'u1', sentAt: new Date('2025-12-31T23:00:00Z') },
+      { userId: 'u2', sentAt: new Date('2026-01-01T18:00:00Z') },
+    ], events);
+    const delivery = { _id: 'd1', userId: 'u1' };
+    const first = await reserveEmailSendAttempt(delivery, database, { transaction, now });
+    assert.equal(typeof first, 'string');
+    assert.deepEqual(events.map(([kind]) => kind), ['users', 'count', 'insert'], 'the user write anchors the transaction');
+    assert.deepEqual(events[1][1], { userId: 'u1', sentAt: { $gte: new Date('2026-01-01T00:00:00.000Z') } });
+    assert.equal(await reserveEmailSendAttempt(delivery, database, { transaction, now }), null);
+    assert.equal(database.rows.length, 5, 'a refused reservation logs nothing');
+    await assert.rejects(
+      reserveEmailSendAttempt({ _id: 'd2', userId: 'gone' }, database, { transaction, now }),
+      (error) => error.name === 'PermanentDeliveryError',
+    );
+  } finally {
+    if (saved === undefined) delete process.env.EMAIL_DAILY_LIMIT;
+    else process.env.EMAIL_DAILY_LIMIT = saved;
+  }
+});
+
+test('concurrent reservations for one user never exceed the daily email limit', async () => {
+  const saved = process.env.EMAIL_DAILY_LIMIT;
+  process.env.EMAIL_DAILY_LIMIT = '2';
+  const { transaction, sessions } = serializedTransactions();
+  const events = [];
+  const database = sendLogDatabase([], events);
+  try {
+    const results = await Promise.all(Array.from({ length: 5 }, (_, index) => (
+      reserveEmailSendAttempt({ _id: `d${index}`, userId: 'u1' }, database, { transaction })
+    )));
+    assert.equal(results.filter(Boolean).length, 2);
+    assert.equal(database.rows.length, 2);
+    assert.equal(sessions.length, 5);
+    assert.ok(events.every((event) => event.at(-1)?.id), 'every read and write runs in the transaction');
   } finally {
     if (saved === undefined) delete process.env.EMAIL_DAILY_LIMIT;
     else process.env.EMAIL_DAILY_LIMIT = saved;
@@ -66,7 +139,10 @@ test('a send attempt is logged after the claim is marked and before the email is
   const database = {
     collection: (name) => {
       if (name === 'users') {
-        return { findOne: async () => ({ _id: 'u1', email: 'u@example.test', notificationPreferences: { emailEnabled: true } }) };
+        return {
+          findOne: async () => ({ _id: 'u1', email: 'u@example.test', notificationPreferences: { emailEnabled: true } }),
+          updateOne: async () => ({ matchedCount: 1 }),
+        };
       }
       if (name === 'notificationDeliveries') {
         return { updateOne: async () => { events.push('mark send started'); return { matchedCount: 1 }; } };
@@ -84,7 +160,9 @@ test('a send attempt is logged after the claim is marked and before the email is
     },
   };
   try {
-    await sendDelivery({ _id: 'd1', userId: 'u1', channel: 'email', notification: {} }, database);
+    await sendDelivery({ _id: 'd1', userId: 'u1', channel: 'email', notification: {} }, database, {
+      transaction: (callback) => callback({}),
+    });
     assert.deepEqual(events, ['mark send started', 'log attempt', 'send']);
   } finally {
     nodemailer.createTransport = oldCreateTransport;
@@ -108,17 +186,31 @@ test('an email over the daily limit is cancelled permanently without sending', a
     EMAIL_FROM: 'a@example.test',
     EMAIL_DAILY_LIMIT: '1',
   });
+  const nodemailer = (await import('nodemailer')).default;
+  const oldCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({ sendMail: async () => assert.fail('an email over the limit must not be sent') });
   const database = {
-    collection: (name) => (name === 'users'
-      ? { findOne: async () => ({ _id: 'u1', email: 'u@example.test', notificationPreferences: { emailEnabled: true } }) }
-      : { countDocuments: async () => 1 }),
+    collection: (name) => {
+      if (name === 'users') {
+        return {
+          findOne: async () => ({ _id: 'u1', email: 'u@example.test', notificationPreferences: { emailEnabled: true } }),
+          updateOne: async () => ({ matchedCount: 1 }),
+        };
+      }
+      if (name === 'notificationDeliveries') return { updateOne: async () => ({ matchedCount: 1 }) };
+      assert.equal(name, 'emailSendLog');
+      return { countDocuments: async () => 1, insertOne: async () => assert.fail('nothing is logged') };
+    },
   };
   try {
     await assert.rejects(
-      sendDelivery({ _id: 'd1', userId: 'u1', channel: 'email', notification: {} }, database),
+      sendDelivery({ _id: 'd1', userId: 'u1', channel: 'email', notification: {} }, database, {
+        transaction: (callback) => callback({}),
+      }),
       (error) => error.name === 'PermanentDeliveryError' && error.message === 'Daily email limit reached',
     );
   } finally {
+    nodemailer.createTransport = oldCreateTransport;
     process.env = saved;
   }
 });

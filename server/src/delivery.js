@@ -7,7 +7,7 @@ import {
   maxDeliveryAttempts,
   PermanentDeliveryError,
 } from './deliveryRetry.js';
-import { getDatabase } from './db.js';
+import { getDatabase, withMongoTransaction } from './db.js';
 import { missedOccurrenceReminderEligible, notificationPreferences } from './reminderRules.js';
 import { NoPushSubscriptionError, sendPendingPushSubscriptions } from './pushDelivery.js';
 import { withTimeout } from './shutdown.js';
@@ -115,7 +115,11 @@ export function isUnsentEmailError(error) {
   return classifyEmailSendError(error) !== 'uncertain';
 }
 
-export async function sendDelivery(delivery, database = getDatabase()) {
+export async function sendDelivery(
+  delivery,
+  database = getDatabase(),
+  { transaction = withMongoTransaction } = {},
+) {
   const occurrenceId = delivery.notification?.sourceOccurrenceId
     ?? delivery.notification?.occurrenceId;
   if (occurrenceId) {
@@ -150,13 +154,11 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       console.error(`Notification delivery ${delivery._id} was interrupted mid-send; not resending email`);
       return false;
     }
-    if (await emailLimitReached(delivery.userId, database)) {
-      throw new PermanentDeliveryError('Daily email limit reached');
-    }
     if (!await markDeliverySendStarted(delivery, database)) return false;
     // Counted before sending: an attempt counts once it may have gone out, whatever later
     // happens to the delivery row. A failed write throws before anything is sent.
-    const attemptId = await recordEmailSendAttempt(delivery, database);
+    const attemptId = await reserveEmailSendAttempt(delivery, database, { transaction });
+    if (!attemptId) throw new PermanentDeliveryError('Daily email limit reached');
     try {
       await withTimeout(emailTransport().sendMail({
         from: process.env.EMAIL_FROM,
@@ -246,15 +248,37 @@ export async function sendDelivery(delivery, database = getDatabase()) {
 // Every email send attempt that may have reached the SMTP server is logged in emailSendLog, which
 // no user action deletes (deliveries and notifications can be deleted or replaced, so counting
 // them would let a user reset the limit). Rows expire through a TTL index after a day plus margin.
-export async function recordEmailSendAttempt(delivery, database, now = new Date()) {
-  const _id = randomUUID();
-  await database.collection('emailSendLog').insertOne({
-    _id,
-    userId: delivery.userId,
-    deliveryId: delivery._id,
-    sentAt: now,
+//
+// Checking the limit and logging the attempt is one transaction that also writes the user's
+// document. Two instances reserving for the same user then conflict on that write, and MongoDB
+// retries the loser, which sees the winner's row; a plain count-then-insert could let both pass.
+// Returns the new log row's id, or null when the user already reached EMAIL_DAILY_LIMIT.
+export async function reserveEmailSendAttempt(
+  delivery,
+  database,
+  { transaction = withMongoTransaction, now = new Date() } = {},
+) {
+  const since = new Date(now.getTime() - 24 * 60 * 60_000);
+  const limit = emailDailyLimit();
+  return transaction(async (session) => {
+    const user = await database.collection('users').updateOne(
+      { _id: delivery.userId },
+      { $set: { emailSendCheckedAt: now } },
+      { session },
+    );
+    if (!user.matchedCount) throw new PermanentDeliveryError('Notification recipient no longer exists');
+    const sendLog = database.collection('emailSendLog');
+    const count = await sendLog.countDocuments({ userId: delivery.userId, sentAt: { $gte: since } }, { session });
+    if (count >= limit) return null;
+    const _id = randomUUID();
+    await sendLog.insertOne({
+      _id,
+      userId: delivery.userId,
+      deliveryId: delivery._id,
+      sentAt: now,
+    }, { session });
+    return _id;
   });
-  return _id;
 }
 
 // Only for errors that prove nothing was handed to the SMTP server.
@@ -264,17 +288,6 @@ async function forgetEmailSendAttempt(attemptId, userId, database) {
   } catch (error) {
     console.error(`Failed to remove an unsent email attempt from the send log: ${error instanceof Error ? error.message : 'unknown error'}`);
   }
-}
-
-// Counts emails sent (or possibly sent) to this user in the last 24 hours. One user's deliveries
-// are processed sequentially, so this check never races that user's own sends.
-export async function emailLimitReached(userId, database, now = new Date()) {
-  const since = new Date(now.getTime() - 24 * 60 * 60_000);
-  const count = await database.collection('emailSendLog').countDocuments({
-    userId,
-    sentAt: { $gte: since },
-  });
-  return count >= emailDailyLimit();
 }
 
 async function markDeliverySendStarted(delivery, database) {
@@ -324,7 +337,12 @@ async function recordDeliveryFailure(claimed, collection, error, missingConfigur
 
 export async function processClaimedDelivery(
   claimed,
-  { database, collection, send = (delivery) => sendDelivery(delivery, database) },
+  {
+    database,
+    collection,
+    transaction = withMongoTransaction,
+    send = (delivery) => sendDelivery(delivery, database, { transaction }),
+  },
 ) {
   let notification;
   try {
@@ -388,6 +406,7 @@ export async function processDeliveryOutbox({
   database = getDatabase(),
   now = new Date(),
   isActive = () => true,
+  transaction = withMongoTransaction,
 } = {}) {
   const collection = database.collection('notificationDeliveries');
   const staleSendingBefore = new Date(now.getTime() - 5 * 60_000);
@@ -501,15 +520,14 @@ export async function processDeliveryOutbox({
     }, claimRenewIntervalMs);
     heartbeat.unref();
     try {
-      await processClaimedDelivery(claimed, { database, collection });
+      await processClaimedDelivery(claimed, { database, collection, transaction });
     } catch (error) {
       console.error(`Notification delivery ${claimed._id} processing failed: ${error instanceof Error ? error.message : 'unknown error'}`);
     } finally {
       clearInterval(heartbeat);
     }
   };
-  // Different users are delivered concurrently (bounded); one user's deliveries stay in order so
-  // the per-user daily email limit check is never racing its own sends.
+  // Different users are delivered concurrently (bounded); one user's deliveries stay in order.
   const byUser = new Map();
   for (const delivery of deliveries) {
     const key = delivery.userId ?? delivery._id;
