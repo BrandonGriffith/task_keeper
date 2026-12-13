@@ -34,3 +34,23 @@ test('calendarDaysForMonth pads to whole weeks starting on Sunday', async () => 
   assert.equal(localDateString(aug[0]), '2026-07-26');
   assert.equal(aug.length % 7, 0);
 });
+
+test('agenda occurrences are sorted by due time and grouped by the viewer\'s local day', async () => {
+  const { groupAgendaOccurrences, localTimezone, dateKeyInTimezone } = await import('../src/lib/format.js');
+  const day = (offsetDays, hour) => {
+    const date = new Date();
+    date.setHours(hour, 0, 0, 0);
+    date.setDate(date.getDate() + offsetDays);
+    return date.toISOString();
+  };
+  const groups = groupAgendaOccurrences([
+    { id: 'c', due_at: day(2, 9) },
+    { id: 'b', due_at: day(1, 15) },
+    { id: 'a', due_at: day(1, 8) },
+  ]);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0].occurrences.map((item) => item.id), ['a', 'b']);
+  assert.deepEqual(groups[1].occurrences.map((item) => item.id), ['c']);
+  assert.equal(groups[0].dateKey, dateKeyInTimezone(new Date(day(1, 8)), localTimezone()));
+  assert.deepEqual(groupAgendaOccurrences([]), []);
+});
