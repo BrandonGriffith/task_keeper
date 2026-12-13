@@ -314,9 +314,21 @@ export async function insertReminder(
     { returnDocument: 'after', ...(session ? { session } : {}) },
   );
   if (!updated) return false;
+  // 10-minute repeats only re-send the push/system alert; email goes out on the first reminder
+  // and on snooze expiry, so repeats cannot exhaust EMAIL_DAILY_LIMIT.
+  const channels = reminderDeliveryChannels(preferences, { repeated, emailAvailable, pushAvailable });
+  // A repeat only replaces deliveries on the channels it recreates, so a pending first or
+  // snooze-expiry email is neither cancelled nor deleted by a later push-only repeat.
+  const replacedChannels = repeated ? { channels } : {};
   // A newer reminder replaces older ones that have not been sent yet.
   if (refresh) {
-    await cancelOccurrenceNotificationDeliveries(database, occurrence.userId, [occurrence._id], session);
+    await cancelOccurrenceNotificationDeliveries(
+      database,
+      occurrence.userId,
+      [occurrence._id],
+      session,
+      replacedChannels,
+    );
   }
   notification.sequence = await reserveNotificationSequence(database, occurrence.userId, session);
   // One reminder notification per occurrence: a snooze expiry or repeat refreshes it (new text,
@@ -345,13 +357,14 @@ export async function insertReminder(
       session ? { session } : {},
     );
   }
-  if (existing) {
-    notification._id = existing._id;
+  if (existing) notification._id = existing._id;
+  if (existing && (!repeated || channels.length)) {
     // Finished deliveries of the refreshed notification are replaced so it is sent again.
     await database.collection('notificationDeliveries').deleteMany(
       {
         userId: occurrence.userId,
         notificationId: existing._id,
+        ...(repeated ? { channel: { $in: channels } } : {}),
         $or: [
           { status: { $in: ['sent', 'cancelled'] } },
           { status: 'failed', attempts: { $gte: maxDeliveryAttempts } },
@@ -360,9 +373,6 @@ export async function insertReminder(
       session ? { session } : {},
     );
   }
-  // 10-minute repeats only re-send the push/system alert; email goes out on the first reminder
-  // and on snooze expiry, so repeats cannot exhaust EMAIL_DAILY_LIMIT.
-  const channels = reminderDeliveryChannels(preferences, { repeated, emailAvailable, pushAvailable });
   for (const channel of channels) {
     await database.collection('notificationDeliveries').updateOne(
       { notificationId: notification._id, channel },

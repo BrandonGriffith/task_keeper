@@ -105,3 +105,42 @@ test('channels without a configured transport get no delivery rows', () => {
   assert.deepEqual(reminderDeliveryChannels(preferences, { emailAvailable: false, pushAvailable: false }), []);
   assert.deepEqual(reminderDeliveryChannels(preferences, { ...both, repeated: true }), ['system']);
 });
+
+test('a push-only repeat leaves the pending or finished email delivery alone', async () => {
+  const filters = { cancel: [], clear: [] };
+  const base = mockDatabase([], { existingNotification: { _id: 'old-notification' } });
+  const database = {
+    collection: (name) => ({
+      ...base.collection(name),
+      updateMany: async (filter) => filters.cancel.push(filter),
+      deleteMany: async (filter) => filters.clear.push(filter),
+    }),
+  };
+  await insertReminder(occurrence, task, user, {}, { repeated: true, now, database, ...transports });
+  assert.deepEqual(filters.cancel.map((filter) => filter.channel), [{ $in: ['system'] }]);
+  assert.deepEqual(filters.clear.map((filter) => filter.channel), [{ $in: ['system'] }]);
+
+  filters.cancel.length = 0;
+  filters.clear.length = 0;
+  await insertReminder(occurrence, task, user, {}, {
+    repeated: true, now, database, emailAvailable: true, pushAvailable: false,
+  });
+  assert.equal(filters.cancel.length, 0, 'a repeat with no channel to recreate cancels nothing');
+  assert.equal(filters.clear.length, 0);
+
+  const snoozeExpiry = mockDatabase([], { existingNotification: { _id: 'old-notification' }, title: 'Task due' });
+  const all = { cancel: [], clear: [] };
+  await insertReminder(occurrence, task, user, {}, {
+    now,
+    ...transports,
+    database: {
+      collection: (name) => ({
+        ...snoozeExpiry.collection(name),
+        updateMany: async (filter) => all.cancel.push(filter),
+        deleteMany: async (filter) => all.clear.push(filter),
+      }),
+    },
+  });
+  assert.equal(all.cancel[0].channel, undefined, 'a snooze-expiry reminder replaces every channel');
+  assert.equal(all.clear[0].channel, undefined);
+});

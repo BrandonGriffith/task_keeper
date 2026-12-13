@@ -18,13 +18,15 @@ export async function linkedOccurrenceNotificationIds(database, userId, occurren
   return linked.map((notification) => notification._id);
 }
 
+// `channels` (optional) limits the cancellation to those delivery channels.
 export async function cancelOccurrenceNotificationDeliveries(
   database,
   userId,
   occurrenceIds,
   session,
+  { channels } = {},
 ) {
-  if (!occurrenceIds.length) return;
+  if (!occurrenceIds.length || channels?.length === 0) return;
   const notificationIds = await linkedOccurrenceNotificationIds(
     database,
     userId,
@@ -37,6 +39,7 @@ export async function cancelOccurrenceNotificationDeliveries(
     {
       userId,
       notificationId: { $in: notificationIds },
+      ...(channels ? { channel: { $in: channels } } : {}),
       status: { $in: ['pending', 'failed', 'waiting_for_configuration', 'sending'] },
       sendStartedAt: { $exists: false },
     },
