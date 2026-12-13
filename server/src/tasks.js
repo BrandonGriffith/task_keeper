@@ -883,50 +883,69 @@ router.post('/:id/restore', async (request, response) => {
   return response.status(204).end();
 });
 
-router.post('/occurrences/:id/complete', async (request, response) => {
-  const occurrences = getDatabase().collection('occurrences');
-  const now = new Date();
-  const updated = await withMongoTransaction(async (session) => {
-    const filter = {
-      _id: request.params.id,
-      userId: request.user.id,
-      status: { $in: ['pending', 'missed'] },
-      supersededAt: { $exists: false },
-    };
-    const occurrence = await occurrences.findOne(filter, { session });
-    if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
-    const task = await activeTaskForOccurrence(
-      getDatabase(), occurrence, request.user.id, now, session,
-    );
-    const timezone = occurrence.timezone ?? task.timezone;
-    if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
-    if (!occurrenceDayHasArrived(occurrence.dueAt, timezone, now)) {
-      throw new HttpError(409, 'Task occurrence cannot be completed before its due day');
-    }
-    if (!occurrenceHasNotExpired(occurrence, timezone, now)) {
-      throw new HttpError(
-        409,
-        occurrence.status === 'missed'
-          ? 'This missed task is no longer actionable'
-          : 'This task occurrence is no longer actionable',
-      );
-    }
-    if (occurrence.status === 'missed') {
-      if (occurrence.missedExpiresAt) {
-        filter.missedExpiresAt = occurrence.missedExpiresAt;
-      } else {
-        filter.missedExpiresAt = { $exists: false };
-      }
-    }
+function noLongerActionableError(occurrence) {
+  return new HttpError(
+    409,
+    occurrence.status === 'missed'
+      ? 'This missed task is no longer actionable'
+      : 'This task occurrence is no longer actionable',
+  );
+}
 
-    const completed = await occurrences.findOneAndUpdate(
+// Loads an open occurrence and its active task for complete/snooze, and returns
+// the filter the caller's update must use. For a missed occurrence the filter
+// also pins missedExpiresAt, so a concurrent expiry recalculation makes the
+// update miss instead of acting on stale state.
+async function loadOpenOccurrenceForAction(userId, occurrenceId, now, session, {
+  beforeTaskLookup = () => {},
+  ensureActionable,
+}) {
+  const database = getDatabase();
+  const filter = {
+    _id: occurrenceId,
+    userId,
+    status: { $in: ['pending', 'missed'] },
+    supersededAt: { $exists: false },
+  };
+  const occurrence = await database.collection('occurrences').findOne(filter, { session });
+  if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
+  beforeTaskLookup(occurrence);
+  const task = await activeTaskForOccurrence(database, occurrence, userId, now, session);
+  const timezone = occurrence.timezone ?? task.timezone;
+  if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
+  ensureActionable(occurrence, timezone);
+  if (occurrence.status === 'missed') {
+    filter.missedExpiresAt = occurrence.missedExpiresAt ?? { $exists: false };
+  }
+  return { occurrence, task, timezone, filter };
+}
+
+router.post('/occurrences/:id/complete', async (request, response) => {
+  const database = getDatabase();
+  const now = new Date();
+  const { completed } = await withMongoTransaction(async (session) => {
+    const { task, timezone: occurrenceTimezone, filter } = await loadOpenOccurrenceForAction(
+      request.user.id,
+      request.params.id,
+      now,
+      session,
+      {
+        ensureActionable(occurrence, zone) {
+          if (!occurrenceDayHasArrived(occurrence.dueAt, zone, now)) {
+            throw new HttpError(409, 'Task occurrence cannot be completed before its due day');
+          }
+          if (!occurrenceHasNotExpired(occurrence, zone, now)) throw noLongerActionableError(occurrence);
+        },
+      },
+    );
+    const updated = await database.collection('occurrences').findOneAndUpdate(
       filter,
       buildCompletionUpdate(now),
       { returnDocument: 'after', session },
     );
-    if (!completed) throw new HttpError(404, 'Open task occurrence not found');
+    if (!updated) throw new HttpError(404, 'Open task occurrence not found');
     if (task.frequency === 'once') {
-      await getDatabase().collection('tasks').updateOne(
+      await database.collection('tasks').updateOne(
         { _id: task._id, userId: request.user.id },
         { $set: { nextDueAt: null, oneTimeCompletedAt: now, updatedAt: now } },
         { session },
@@ -934,18 +953,18 @@ router.post('/occurrences/:id/complete', async (request, response) => {
     } else {
       await ensureNextOpenOccurrence(task, session);
     }
-    return completed;
+    return { completed: updated, timezone: occurrenceTimezone };
   });
   await invalidateUserReadCache(request.user.id);
   return response.json({
     occurrence: {
-      id: updated._id,
-      task_id: updated.taskId,
-      due_at: updated.dueAt,
-      status: updated.status,
-      date_adjusted: updated.dateAdjusted,
-      missed_at: updated.missedAt,
-      completed_at: updated.completedAt,
+      id: completed._id,
+      task_id: completed.taskId,
+      due_at: completed.dueAt,
+      status: completed.status,
+      date_adjusted: completed.dateAdjusted,
+      missed_at: completed.missedAt,
+      completed_at: completed.completedAt,
     },
   });
 });
@@ -953,39 +972,23 @@ router.post('/occurrences/:id/complete', async (request, response) => {
 router.post('/occurrences/:id/snooze', async (request, response) => {
   const now = new Date();
   const updated = await withMongoTransaction(async (session) => {
-    const occurrences = getDatabase().collection('occurrences');
-    const filter = {
-      _id: request.params.id,
-      userId: request.user.id,
-      status: { $in: ['pending', 'missed'] },
-      supersededAt: { $exists: false },
-    };
-    const occurrence = await occurrences.findOne(filter, { session });
-    if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
-    if (occurrence.status === 'pending' && occurrence.dueAt > now) {
-      throw new HttpError(409, 'Task occurrence cannot be snoozed before it is due');
-    }
-    const task = await activeTaskForOccurrence(
-      getDatabase(), occurrence, request.user.id, now, session,
+    const { filter } = await loadOpenOccurrenceForAction(
+      request.user.id,
+      request.params.id,
+      now,
+      session,
+      {
+        beforeTaskLookup(occurrence) {
+          if (occurrence.status === 'pending' && occurrence.dueAt > now) {
+            throw new HttpError(409, 'Task occurrence cannot be snoozed before it is due');
+          }
+        },
+        ensureActionable(occurrence, zone) {
+          if (!occurrenceCanBeActedOn(occurrence, zone, now)) throw noLongerActionableError(occurrence);
+        },
+      },
     );
-    const timezone = occurrence.timezone ?? task.timezone;
-    if (!timezone) throw new HttpError(409, 'Task occurrence has no schedule timezone');
-    if (!occurrenceCanBeActedOn(occurrence, timezone, now)) {
-      throw new HttpError(
-        409,
-        occurrence.status === 'missed'
-          ? 'This missed task is no longer actionable'
-          : 'This task occurrence is no longer actionable',
-      );
-    }
-    if (occurrence.status === 'missed') {
-      if (occurrence.missedExpiresAt) {
-        filter.missedExpiresAt = occurrence.missedExpiresAt;
-      } else {
-        filter.missedExpiresAt = { $exists: false };
-      }
-    }
-    return occurrences.findOneAndUpdate(
+    return getDatabase().collection('occurrences').findOneAndUpdate(
       filter,
       buildSnoozeUpdate(now),
       { returnDocument: 'after', session },
