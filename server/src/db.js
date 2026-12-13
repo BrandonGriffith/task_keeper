@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { maxDeliveryAttempts } from './deliveryRetry.js';
 
 let client;
 let database;
@@ -9,6 +10,30 @@ export function databaseForUri(mongoClient, uri, explicitName) {
   const name = explicitName || (hasDatabaseInUri ? undefined : 'task_keeper');
   return mongoClient.db(name);
 }
+
+const day = 24 * 60 * 60;
+
+// Extra indexes for lookups by source occurrence / notification, plus retention (TTL) rules.
+// Delivery TTLs only match terminal states (equality filters keep them valid on every MongoDB
+// version), so deliveries that are pending, waiting, sending or still retrying are never expired.
+export const retentionIndexes = [
+  { collection: 'notifications', key: { userId: 1, sourceOccurrenceId: 1 }, options: { name: 'userId_sourceOccurrenceId' } },
+  { collection: 'notificationDeliveries', key: { userId: 1, notificationId: 1 }, options: { name: 'userId_notificationId' } },
+  {
+    collection: 'notifications',
+    key: { createdAt: 1 },
+    options: { name: 'createdAt_ttl_90d', expireAfterSeconds: 90 * day },
+  },
+  ...[
+    ['sent', { status: 'sent' }],
+    ['cancelled', { status: 'cancelled' }],
+    ['failed_exhausted', { status: 'failed', attempts: { $gte: maxDeliveryAttempts } }],
+  ].map(([name, partialFilterExpression]) => ({
+    collection: 'notificationDeliveries',
+    key: { updatedAt: 1 },
+    options: { name: `updatedAt_ttl_30d_${name}`, expireAfterSeconds: 30 * day, partialFilterExpression },
+  })),
+];
 
 export function isLegacyActiveOccurrenceIndex(index) {
   return index.unique
@@ -91,6 +116,9 @@ export async function connectToDatabase() {
           retryAfter: 1,
           updatedAt: 1,
         }),
+        ...retentionIndexes.map(({ collection, key, options }) => (
+          connectingDatabase.collection(collection).createIndex(key, options)
+        )),
       ]);
 
       client = connectingClient;
