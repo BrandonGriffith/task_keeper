@@ -380,7 +380,7 @@ function makeApiSchedulerPage() {
   let y = page.title('API surface & scheduler',
     'All routes are under /api. Authentication uses the task_keeper_session cookie; task and notification data is scoped to the signed-in user.');
   y = page.table(margin, y, [98, 210, 218], ['AREA', 'ROUTES', 'KEY BEHAVIOR'], [
-    ['Auth', 'POST /auth/register, /auth/login, /auth/logout; GET /auth/me', 'Bcrypt passwords, signed session cookie, and sign-in limited per email+IP and per email.'],
+    ['Auth', 'POST /auth/register, /auth/login, /auth/logout; GET /auth/me', 'Bcrypt passwords, signed session cookie, and sign-in limited per email+IP and per email (known browsers exempt).'],
     ['Tasks', 'GET/POST /tasks; PATCH/DELETE /tasks/:id', 'List, create, edit, or archive one-time and recurring tasks.'],
     ['Agenda + Calendar', 'GET /tasks/agenda; GET /tasks/calendar?start_at=...&end_at=...', 'Seven-day agenda and validated calendar projections (up to 43 days).'],
     ['Occurrences', 'POST /tasks/occurrences/:id/complete|snooze', 'Complete only on/after local due day; snooze for 30 minutes.'],

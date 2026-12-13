@@ -11,6 +11,7 @@ import {
   scheduledOccurrencesBetween,
 } from './recurrence.js';
 import { getCachedJsonResponse, invalidateUserReadCache } from './redis.js';
+import { taskSchedule } from './reminderRules.js';
 import {
   cancelOccurrenceNotificationDeliveries,
   linkedOccurrenceNotificationIds,
@@ -218,12 +219,15 @@ export const maxTasksPerUser = 500;
 
 export const maxSnoozeAheadMs = 24 * 60 * 60_000;
 
-export function buildSnoozeUpdate(now) {
+// dueDayEndsAt is the end of the occurrence's scheduled local due day, computed by the caller:
+// a pending occurrence has no missedExpiresAt yet, so the stored field alone cannot cap it.
+export function buildSnoozeUpdate(now, dueDayEndsAt) {
   return [
     {
       $set: {
         // Each snooze adds 30 minutes, but never past the end of the scheduled local due day
-        // (missedExpiresAt, when set; $min ignores a missing value) or more than 24 hours ahead.
+        // (dueDayEndsAt, and missedExpiresAt when set; $min ignores a missing value) or more than
+        // 24 hours ahead.
         snoozedUntil: {
           $min: [
             {
@@ -234,6 +238,7 @@ export function buildSnoozeUpdate(now) {
             },
             { $add: ['$$NOW', maxSnoozeAheadMs] },
             '$missedExpiresAt',
+            ...(dueDayEndsAt ? [{ $literal: dueDayEndsAt }] : []),
           ],
         },
         snoozeHistory: {
@@ -816,7 +821,12 @@ export async function snoozeOccurrence(userId, occurrenceId, {
   now = new Date(),
 } = {}) {
   const updated = await transaction(async (session) => {
-    const { filter } = await loadOpenOccurrenceForAction(
+    const {
+      occurrence,
+      task,
+      timezone,
+      filter,
+    } = await loadOpenOccurrenceForAction(
       database,
       userId,
       occurrenceId,
@@ -833,9 +843,13 @@ export async function snoozeOccurrence(userId, occurrenceId, {
         },
       },
     );
+    const dueDayEndsAt = missedOccurrenceExpiresAt(
+      { ...taskSchedule(task), timezone },
+      occurrence.dueAt,
+    );
     return database.collection('occurrences').findOneAndUpdate(
       filter,
-      buildSnoozeUpdate(now),
+      buildSnoozeUpdate(now, dueDayEndsAt),
       { returnDocument: 'after', session },
     );
   });

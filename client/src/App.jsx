@@ -1,4 +1,4 @@
-import { captureFocusTarget, restoreFocus } from './lib/focus.js';
+import { captureFocusTarget, focusHeadingIfLost, restoreFocus } from './lib/focus.js';
 import {
   useCallback,
   useEffect,
@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { friendlyErrorMessage, refreshAfterMutation } from './api.js';
+import { friendlyErrorMessage, refreshAfterMutation, savedButNotLoadedMessage } from './api.js';
 import { loadHistoryPages, loadNotificationPages } from './feeds.js';
 import { applyTheme, readThemePreference, saveThemePreference } from './theme.js';
 import { readUserEmailVisibility, saveUserEmailVisibility } from './userPreferences.js';
@@ -69,6 +69,9 @@ export default function App() {
   const [agendaSection, setAgendaSection] = useState('agenda');
   const [modalTask, setModalTask] = useState(undefined);
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
+  // True once the user picks a Calendar day (day button or Today) in this session. A day
+  // restored from the saved view after a reload does not take focus from the page.
+  const [calendarDayChosen, setCalendarDayChosen] = useState(false);
   const [agendaError, setAgendaError] = useState(false);
   const [calendarError, setCalendarError] = useState(false);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
@@ -112,6 +115,7 @@ export default function App() {
         setCalendarMonth(currentCalendarMonth());
       }
       setCalendarSelectedDate(saved.calendarSelectedDate);
+      setCalendarDayChosen(false);
       setShowArchived(saved.showArchived);
       setLoadingArchived(saved.showArchived && saved.tab === 'tasks');
     }
@@ -279,6 +283,8 @@ export default function App() {
     agendaSection,
     pageLabel: currentPageDetails(tab, agendaSection, showArchived).label,
     refreshTasks,
+    tasksLoaded,
+    historyLoaded,
     showArchived,
     archivedLoaded,
     refreshArchivedTasks,
@@ -290,6 +296,8 @@ export default function App() {
       setDataError(false);
       clearLoadError();
     },
+    // A failed reload of a view that has no data yet brings back its Retry panel.
+    onViewLoadFailed: () => setDataError(true),
   });
 
   // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).
@@ -389,9 +397,19 @@ export default function App() {
     });
   }, [user, tab, agendaSection, calendarMonth, calendarSelectedDate, showArchived]);
 
+  // Where focus should go if the control that opened the task form is gone once the
+  // saved data reloads (for example an edited task that moved off the open Calendar day).
+  const taskModalOpener = useRef(null);
+
   function openNewTask(defaults = null) {
+    taskModalOpener.current = captureFocusTarget(document.activeElement);
     setNewTaskDefaults(defaults);
     setModalTask(null);
+  }
+
+  function openEditTask(task) {
+    taskModalOpener.current = captureFocusTarget(document.activeElement);
+    setModalTask(task);
   }
 
   // Reloads data after a successful change. Resolves true when everything reloaded; on
@@ -404,7 +422,7 @@ export default function App() {
       refreshed = false;
       if (activeUserId.current === requestUserId) {
         console.error('Could not refresh data after a successful change.', error);
-        showActionError('Your change was saved, but the latest data could not be loaded. Please refresh.');
+        showActionError(savedButNotLoadedMessage);
       }
     };
     await refreshAfterMutation(refreshData, reportRefreshFailure);
@@ -417,14 +435,25 @@ export default function App() {
     return refreshed;
   }
 
+  // Rejects only when the save itself fails, so the form stays open with its error. Once
+  // the save succeeds the form closes right away; the reload and confirmation follow in
+  // the background (a failed reload shows the "saved, but not loaded" warning).
   async function saveTask(payload) {
     clearActionError();
-    const path = modalTask?.id ? `/tasks/${modalTask.id}` : '/tasks';
-    await api(path, {
-      method: modalTask?.id ? 'PATCH' : 'POST',
+    const editing = Boolean(modalTask?.id);
+    const requestUserId = activeUserId.current;
+    const opener = taskModalOpener.current;
+    await api(editing ? `/tasks/${modalTask.id}` : '/tasks', {
+      method: editing ? 'PATCH' : 'POST',
       body: JSON.stringify(payload),
     });
-    if (await refreshSavedData()) notify(modalTask?.id ? 'Task updated.' : 'Task added.');
+    void refreshSavedData().then((refreshed) => {
+      if (activeUserId.current !== requestUserId) return;
+      if (refreshed) notify(editing ? 'Task updated.' : 'Task added.');
+      // The form returns focus to its opener; if that left the page, use a neighbour or the heading.
+      if (opener) restoreFocus(opener);
+      else focusHeadingIfLost();
+    });
   }
 
   // Runs a task action for the signed-in user: call the API, refresh, then
@@ -755,12 +784,12 @@ export default function App() {
                   />
                 </label>
                 {visibleTasks.length ? (
-                  <div className="task-list">
+                  <div className="task-list" data-focus-list>
                     {visibleTasks.map((task) => (
                       <TaskCard
                         key={task.id}
                         task={task}
-                        onEdit={(value) => setModalTask(value)}
+                        onEdit={openEditTask}
                         onComplete={completeOccurrence}
                         onSnooze={snoozeOccurrence}
                         onArchive={archiveTask}
@@ -813,7 +842,7 @@ export default function App() {
             </div>
             {!historyLoaded ? loadPanel(false, 'your history') : history.length ? (
               <>
-                <div className="history-list">
+                <div className="history-list" data-focus-list>
                   {history.map((item) => (
                     <article key={item.id} className="history-item" data-focus-item={item.id}>
                       <span className={`history-icon ${item.missed_at ? 'history-missed' : 'history-complete'}`}>
@@ -909,7 +938,10 @@ export default function App() {
                 month={calendarMonth}
                 occurrences={calendarOccurrences}
                 tasks={tasks}
-                onEdit={(task) => setModalTask(task)}
+                tasksLoaded={tasksLoaded}
+                tasksError={dataError}
+                onRetryTasks={() => setDataRetry((n) => n + 1)}
+                onEdit={openEditTask}
                 onComplete={completeOccurrence}
                 onSnooze={snoozeOccurrence}
                 onArchive={archiveTask}
@@ -928,7 +960,11 @@ export default function App() {
                   setCalendarMonth(localCalendarDate(today.getFullYear(), today.getMonth(), 1));
                 }}
                 selectedDate={calendarSelectedDate}
-                onSelectedDateChange={setCalendarSelectedDate}
+                onSelectedDateChange={(date) => {
+                  setCalendarDayChosen(true);
+                  setCalendarSelectedDate(date);
+                }}
+                focusDayHeading={calendarDayChosen}
                 busy={calendarRefreshing || calendarLoadedKey !== calendarRangeKey}
                 loading={calendarLoadedKey !== calendarRangeKey}
                 pendingActions={pendingActions}
@@ -974,7 +1010,7 @@ export default function App() {
             />
             {!notificationsLoaded ? loadPanel(false, 'your notifications') : notifications.length ? (
               <>
-                <div className="notification-list">
+                <div className="notification-list" data-focus-list>
                   {notifications.map((notification) => (
                     <article
                       key={notification.id}

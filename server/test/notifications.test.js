@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpError } from '../src/errors.js';
 import {
-  isTrustedPushEndpoint, loadNotificationPage, maxPushSubscriptionsPerUser, parseNotificationQuery,
+  clearNotifications, isTrustedPushEndpoint, loadNotificationPage, maxPushSubscriptionsPerUser, parseNotificationQuery,
   reserveNotificationSequence, upsertPushSubscription,
 } from '../src/notifications.js';
 
@@ -218,4 +218,70 @@ test('disabled in-app notifications preserve the sequence and pagination respons
     notifications: [], unread_count: null, next_cursor: null, next_sequence: null,
     notification_sequence: 4,
   });
+});
+
+function notificationClearDatabase(notificationRows, deliveryRows) {
+  const state = { notifications: notificationRows, notificationDeliveries: deliveryRows, sessions: [] };
+  const inIds = (row, filter) => row.userId === filter.userId
+    && (!filter._id || filter._id.$in.includes(row._id))
+    && (!filter.notificationId || filter.notificationId.$in.includes(row.notificationId));
+  return {
+    state,
+    collection(name) {
+      return {
+        find(filter, options) {
+          assert.equal(name, 'notifications');
+          assert.ok(options.session, 'batch reads run in the transaction');
+          return {
+            toArray: async () => state.notifications
+              .filter((row) => row.userId === filter.userId)
+              .slice(0, options.limit)
+              .map((row) => ({ _id: row._id })),
+          };
+        },
+        async deleteMany(filter, options) {
+          assert.ok(options.session, 'batch deletes run in the transaction');
+          assert.ok(filter._id?.$in || filter.notificationId?.$in, 'deletes are bounded to the batch');
+          state.sessions.push(options.session);
+          state[name] = state[name].filter((row) => !inIds(row, filter));
+        },
+      };
+    },
+  };
+}
+
+test('clearing notifications deletes them and their deliveries in bounded transactions', async () => {
+  const notifications = [
+    ...Array.from({ length: 2500 }, (_, index) => ({ _id: `n${index}`, userId: 'u1' })),
+    { _id: 'other', userId: 'u2' },
+  ];
+  const deliveries = [
+    ...Array.from({ length: 2500 }, (_, index) => ({ _id: `d${index}`, userId: 'u1', notificationId: `n${index}` })),
+    { _id: 'other-delivery', userId: 'u2', notificationId: 'other' },
+  ];
+  const database = notificationClearDatabase(notifications, deliveries);
+  let transactions = 0;
+  await clearNotifications(database, 'u1', {
+    transaction: async (callback) => {
+      transactions += 1;
+      return callback({ id: transactions });
+    },
+  });
+  assert.equal(transactions, 3);
+  assert.deepEqual(database.state.notifications.map((row) => row._id), ['other']);
+  assert.deepEqual(database.state.notificationDeliveries.map((row) => row._id), ['other-delivery']);
+  assert.deepEqual([...new Set(database.state.sessions.map((session) => session.id))], [1, 2, 3]);
+
+  // An exact multiple of the batch size needs one more (empty) pass to confirm it is done.
+  const exact = notificationClearDatabase(
+    Array.from({ length: 4 }, (_, index) => ({ _id: `n${index}`, userId: 'u1' })),
+    [],
+  );
+  let exactTransactions = 0;
+  await clearNotifications(exact, 'u1', {
+    batchSize: 2,
+    transaction: async (callback) => { exactTransactions += 1; return callback({ id: exactTransactions }); },
+  });
+  assert.equal(exactTransactions, 3);
+  assert.equal(exact.state.notifications.length, 0);
 });

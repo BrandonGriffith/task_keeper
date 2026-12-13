@@ -7,7 +7,7 @@ import {
   maxDeliveryAttempts,
   PermanentDeliveryError,
 } from './deliveryRetry.js';
-import { getDatabase } from './db.js';
+import { getDatabase, withMongoTransaction } from './db.js';
 import { missedOccurrenceReminderEligible, notificationPreferences } from './reminderRules.js';
 import { NoPushSubscriptionError, sendPendingPushSubscriptions } from './pushDelivery.js';
 import { withTimeout } from './shutdown.js';
@@ -16,6 +16,13 @@ import { withTimeout } from './shutdown.js';
 // deliveries; this outbox claims, sends, retries and records them.
 
 const sendTimeoutMs = 30_000;
+// nodemailer's own limits: connecting (DNS, TCP, greeting and STARTTLS all fit in the connection
+// timeout) and socket inactivity. The outer email timeout is longer than a full connection setup
+// plus one stalled command, so nodemailer's coded error (which tells whether anything could have
+// been sent) normally wins; it stays under the scheduler's 60-second shutdown wait.
+const emailConnectionTimeoutMs = 20_000;
+const emailSocketTimeoutMs = 30_000;
+export const emailSendTimeoutMs = emailConnectionTimeoutMs + emailSocketTimeoutMs + 5_000;
 // A claim is stale after five minutes without an update; renew well before that.
 const claimRenewIntervalMs = 40_000;
 export const deliveryConcurrency = 5;
@@ -52,29 +59,67 @@ export function emailTransport() {
     auth: process.env.EMAIL_SMTP_USER
       ? { user: process.env.EMAIL_SMTP_USER, pass: process.env.EMAIL_SMTP_PASSWORD }
       : undefined,
-    connectionTimeout: sendTimeoutMs,
-    greetingTimeout: sendTimeoutMs,
-    socketTimeout: sendTimeoutMs,
+    connectionTimeout: emailConnectionTimeoutMs,
+    greetingTimeout: emailConnectionTimeoutMs,
+    socketTimeout: emailSocketTimeoutMs,
   });
 }
 
 const connectFailureCodes = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']);
+// Commands nodemailer runs before the message body: a failure at one of them proves nothing was
+// handed over. 'CONN' is not here: nodemailer also uses it for a socket error, close or idle
+// timeout at any later point, so it is judged by its code below.
+const beforeBodyCommands = /^(EHLO|HELO|LHLO|STARTTLS|AUTH(\s.*)?|MAIL FROM|RCPT TO)$/;
+// Codes that only arise before the message body (outside DATA): DNS, TLS setup, login, envelope.
+const beforeBodyCodes = new Set(['EDNS', 'ETLS', 'EAUTH', 'ENOAUTH', 'EENVELOPE']);
+// Connection-phase timeouts (connect, greeting, TLS upgrade). A SOCKET_TIMEOUT can fire mid-DATA.
+const setupTimeoutTypes = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT']);
 
-// True only when nodemailer definitely never handed the message to the SMTP server (DNS or
-// connection failure, rejected login). Anything that could have happened after DATA is
-// ambiguous and must not be retried, to avoid sending a duplicate email.
-export function isUnsentEmailError(error) {
-  if (!error || error.response) return false;
-  if (error.code === 'EDNS' || error.code === 'EAUTH') return true;
-  if (error.code !== 'ECONNECTION' && error.code !== 'ESOCKET') return false;
-  if (connectFailureCodes.has(error.originalCode)) return true;
+function smtpReplyCode(error) {
+  const code = Number(error.responseCode ?? String(error.response ?? '').match(/^\d{3}/)?.[0]);
+  return Number.isInteger(code) ? code : undefined;
+}
+
+// Classifies an email send failure:
+// - 'retry': nothing was handed to the SMTP server; retry later and forget the send-log row.
+// - 'rejected': the server permanently refused the envelope (5xx to MAIL FROM or RCPT TO), so
+//   nothing was sent; cancel without retrying and forget the send-log row.
+// - 'uncertain': the message may have been sent (DATA or later, or an unknown point); never retry.
+export function classifyEmailSendError(error) {
+  if (!error || typeof error !== 'object') return 'uncertain';
+  const command = typeof error.command === 'string' ? error.command : undefined;
+  if (command === 'DATA') return 'uncertain';
+  if (command && beforeBodyCommands.test(command)) {
+    const replyCode = smtpReplyCode(error);
+    if ((command === 'MAIL FROM' || command === 'RCPT TO') && replyCode >= 500) return 'rejected';
+    return 'retry';
+  }
+  if (command && command !== 'CONN' && command !== 'API') return 'uncertain';
+  if (beforeBodyCodes.has(error.code)) return 'retry';
+  if (error.code === 'ETIMEDOUT' && command === 'CONN' && setupTimeoutTypes.has(error.timeoutType)) {
+    return 'retry';
+  }
+  if (error.code !== 'ECONNECTION' && error.code !== 'ESOCKET') return 'uncertain';
+  if (connectFailureCodes.has(error.originalCode)) return 'retry';
+  if (error.response) return 'uncertain';
   // A socket reset or close mid-session may have happened after the message body was sent.
   return error.code === 'ECONNECTION'
     && !error.originalCode
-    && !/unexpected|closed|reset|ended|timed? ?out/i.test(String(error.message));
+    && !/unexpected|closed|reset|ended|timed? ?out/i.test(String(error.message))
+    ? 'retry'
+    : 'uncertain';
 }
 
-export async function sendDelivery(delivery, database = getDatabase()) {
+// True only when nodemailer definitely never handed the message to the SMTP server.
+export function isUnsentEmailError(error) {
+  return classifyEmailSendError(error) !== 'uncertain';
+}
+
+export async function sendDelivery(
+  delivery,
+  database = getDatabase(),
+  { transaction = withMongoTransaction } = {},
+) {
   const occurrenceId = delivery.notification?.sourceOccurrenceId
     ?? delivery.notification?.occurrenceId;
   if (occurrenceId) {
@@ -109,27 +154,31 @@ export async function sendDelivery(delivery, database = getDatabase()) {
       console.error(`Notification delivery ${delivery._id} was interrupted mid-send; not resending email`);
       return false;
     }
-    if (await emailLimitReached(delivery.userId, database)) {
-      throw new PermanentDeliveryError('Daily email limit reached');
-    }
     if (!await markDeliverySendStarted(delivery, database)) return false;
     // Counted before sending: an attempt counts once it may have gone out, whatever later
     // happens to the delivery row. A failed write throws before anything is sent.
-    const attemptId = await recordEmailSendAttempt(delivery, database);
+    const attemptId = await reserveEmailSendAttempt(delivery, database, { transaction });
+    if (!attemptId) throw new PermanentDeliveryError('Daily email limit reached');
     try {
       await withTimeout(emailTransport().sendMail({
         from: process.env.EMAIL_FROM,
         to: user.email,
         subject: delivery.title,
         text: delivery.body,
-      }), sendTimeoutMs, 'Email send');
+      }), emailSendTimeoutMs, 'Email send');
     } catch (error) {
-      // Nothing reached the server: fail normally so the retry path clears sendStartedAt.
-      if (isUnsentEmailError(error)) {
+      const outcome = classifyEmailSendError(error);
+      const message = error instanceof Error ? error.message : 'SMTP send failed';
+      if (outcome !== 'uncertain') {
+        // Nothing reached the server, so the attempt does not count toward the daily limit.
         await forgetEmailSendAttempt(attemptId, delivery.userId, database);
+        // A permanent refusal is cancelled; otherwise fail normally so the retry path clears
+        // sendStartedAt.
+        if (outcome === 'rejected') {
+          throw new PermanentDeliveryError(`Email was refused by the mail server: ${message}`);
+        }
         throw error;
       }
-      const message = error instanceof Error ? error.message : 'SMTP send failed';
       console.error(
         `Email delivery ${delivery._id} has an uncertain send outcome; not retrying to avoid a duplicate: ${message}`,
       );
@@ -199,15 +248,37 @@ export async function sendDelivery(delivery, database = getDatabase()) {
 // Every email send attempt that may have reached the SMTP server is logged in emailSendLog, which
 // no user action deletes (deliveries and notifications can be deleted or replaced, so counting
 // them would let a user reset the limit). Rows expire through a TTL index after a day plus margin.
-export async function recordEmailSendAttempt(delivery, database, now = new Date()) {
-  const _id = randomUUID();
-  await database.collection('emailSendLog').insertOne({
-    _id,
-    userId: delivery.userId,
-    deliveryId: delivery._id,
-    sentAt: now,
+//
+// Checking the limit and logging the attempt is one transaction that also writes the user's
+// document. Two instances reserving for the same user then conflict on that write, and MongoDB
+// retries the loser, which sees the winner's row; a plain count-then-insert could let both pass.
+// Returns the new log row's id, or null when the user already reached EMAIL_DAILY_LIMIT.
+export async function reserveEmailSendAttempt(
+  delivery,
+  database,
+  { transaction = withMongoTransaction, now = new Date() } = {},
+) {
+  const since = new Date(now.getTime() - 24 * 60 * 60_000);
+  const limit = emailDailyLimit();
+  return transaction(async (session) => {
+    const user = await database.collection('users').updateOne(
+      { _id: delivery.userId },
+      { $set: { emailSendCheckedAt: now } },
+      { session },
+    );
+    if (!user.matchedCount) throw new PermanentDeliveryError('Notification recipient no longer exists');
+    const sendLog = database.collection('emailSendLog');
+    const count = await sendLog.countDocuments({ userId: delivery.userId, sentAt: { $gte: since } }, { session });
+    if (count >= limit) return null;
+    const _id = randomUUID();
+    await sendLog.insertOne({
+      _id,
+      userId: delivery.userId,
+      deliveryId: delivery._id,
+      sentAt: now,
+    }, { session });
+    return _id;
   });
-  return _id;
 }
 
 // Only for errors that prove nothing was handed to the SMTP server.
@@ -217,17 +288,6 @@ async function forgetEmailSendAttempt(attemptId, userId, database) {
   } catch (error) {
     console.error(`Failed to remove an unsent email attempt from the send log: ${error instanceof Error ? error.message : 'unknown error'}`);
   }
-}
-
-// Counts emails sent (or possibly sent) to this user in the last 24 hours. One user's deliveries
-// are processed sequentially, so this check never races that user's own sends.
-export async function emailLimitReached(userId, database, now = new Date()) {
-  const since = new Date(now.getTime() - 24 * 60 * 60_000);
-  const count = await database.collection('emailSendLog').countDocuments({
-    userId,
-    sentAt: { $gte: since },
-  });
-  return count >= emailDailyLimit();
 }
 
 async function markDeliverySendStarted(delivery, database) {
@@ -264,18 +324,25 @@ async function recordDeliveryFailure(claimed, collection, error, missingConfigur
     errorMessage: message,
     missingConfiguration,
   });
+  // priorSendStartedAt stays: it records that an earlier claim may already have sent this email,
+  // and only a requested resend (which queues a fresh delivery) may clear it.
   await collection.updateOne(
     deliveryClaimFilter(claimed),
     {
       ...update,
-      $unset: { ...update.$unset, sendStartedAt: '', priorSendStartedAt: '' },
+      $unset: { ...update.$unset, sendStartedAt: '' },
     },
   );
 }
 
 export async function processClaimedDelivery(
   claimed,
-  { database, collection, send = sendDelivery },
+  {
+    database,
+    collection,
+    transaction = withMongoTransaction,
+    send = (delivery) => sendDelivery(delivery, database, { transaction }),
+  },
 ) {
   let notification;
   try {
@@ -292,13 +359,34 @@ export async function processClaimedDelivery(
     return;
   }
 
+  let delivered;
   try {
-    const delivered = await send({
+    delivered = await send({
       ...claimed,
       title: notification.title,
       body: notification.body,
       notification,
     });
+  } catch (error) {
+    if (error instanceof PermanentDeliveryError) {
+      await collection.updateOne(deliveryClaimFilter(claimed), {
+        $set: { status: 'cancelled', lastError: error.message.slice(0, 1000), updatedAt: new Date() },
+        $unset: { sendStartedAt: '' },
+      });
+      return;
+    }
+    // Missing configuration or a not-yet-registered browser waits without using attempts.
+    const missingConfiguration = error instanceof NoPushSubscriptionError
+      || (claimed.channel === 'email' ? !emailConfigured() : !pushConfigured());
+    await recordDeliveryFailure(claimed, collection, error, missingConfiguration);
+    return;
+  }
+
+  // The send has finished, so a failure to record it must not be treated as a send failure (that
+  // would clear sendStartedAt and resend). The row stays 'sending' with sendStartedAt; once the
+  // claim goes stale it is reclaimed as possibly sent (email) or with its delivered browsers
+  // remembered (push), so nothing is sent twice.
+  try {
     await collection.updateOne(
       deliveryClaimFilter(claimed),
       {
@@ -310,17 +398,7 @@ export async function processClaimedDelivery(
       },
     );
   } catch (error) {
-    if (error instanceof PermanentDeliveryError) {
-      await collection.updateOne(deliveryClaimFilter(claimed), {
-        $set: { status: 'cancelled', lastError: error.message.slice(0, 1000), updatedAt: new Date() },
-        $unset: { sendStartedAt: '', priorSendStartedAt: '' },
-      });
-      return;
-    }
-    // Missing configuration or a not-yet-registered browser waits without using attempts.
-    const missingConfiguration = error instanceof NoPushSubscriptionError
-      || (claimed.channel === 'email' ? !emailConfigured() : !pushConfigured());
-    await recordDeliveryFailure(claimed, collection, error, missingConfiguration);
+    console.error(`Notification delivery ${claimed._id} finished but its status could not be saved: ${error instanceof Error ? error.message : 'unknown error'}`);
   }
 }
 
@@ -328,6 +406,7 @@ export async function processDeliveryOutbox({
   database = getDatabase(),
   now = new Date(),
   isActive = () => true,
+  transaction = withMongoTransaction,
 } = {}) {
   const collection = database.collection('notificationDeliveries');
   const staleSendingBefore = new Date(now.getTime() - 5 * 60_000);
@@ -401,22 +480,36 @@ export async function processDeliveryOutbox({
         attempts: { $lt: maxDeliveryAttempts },
         retryAfter: { $lte: now },
       };
-    // Remember that a stale claim had begun sending so the new claim does not blindly resend.
-    const priorSendStartedAt = stale ? delivery.sendStartedAt : undefined;
-    const claimed = await collection.findOneAndUpdate(
-      filter,
-      {
-        $set: {
-          status: 'sending',
-          claimId: randomUUID(),
-          updatedAt: new Date(),
-          ...(priorSendStartedAt ? { priorSendStartedAt } : {}),
+    const claimId = randomUUID();
+    // A stale claim may have begun sending: carry its sendStartedAt (or an earlier claim's marker)
+    // into priorSendStartedAt in the same atomic write, so the new claim never blindly resends.
+    // Other claims leave priorSendStartedAt untouched for the same reason.
+    const claimed = stale
+      ? await collection.findOneAndUpdate(
+        filter,
+        [
+          {
+            $set: {
+              status: 'sending',
+              claimId,
+              updatedAt: new Date(),
+              priorSendStartedAt: { $ifNull: ['$sendStartedAt', '$priorSendStartedAt'] },
+              attempts: { $add: [{ $ifNull: ['$attempts', 0] }, 1] },
+            },
+          },
+          { $unset: ['sendStartedAt'] },
+        ],
+        { returnDocument: 'after' },
+      )
+      : await collection.findOneAndUpdate(
+        filter,
+        {
+          $set: { status: 'sending', claimId, updatedAt: new Date() },
+          $unset: { sendStartedAt: '' },
+          $inc: { attempts: 1 },
         },
-        $unset: { sendStartedAt: '', ...(priorSendStartedAt ? {} : { priorSendStartedAt: '' }) },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after' },
-    );
+        { returnDocument: 'after' },
+      );
     if (!claimed) return;
 
     const heartbeat = setInterval(() => {
@@ -427,15 +520,14 @@ export async function processDeliveryOutbox({
     }, claimRenewIntervalMs);
     heartbeat.unref();
     try {
-      await processClaimedDelivery(claimed, { database, collection });
+      await processClaimedDelivery(claimed, { database, collection, transaction });
     } catch (error) {
       console.error(`Notification delivery ${claimed._id} processing failed: ${error instanceof Error ? error.message : 'unknown error'}`);
     } finally {
       clearInterval(heartbeat);
     }
   };
-  // Different users are delivered concurrently (bounded); one user's deliveries stay in order so
-  // the per-user daily email limit check is never racing its own sends.
+  // Different users are delivered concurrently (bounded); one user's deliveries stay in order.
   const byUser = new Map();
   for (const delivery of deliveries) {
     const key = delivery.userId ?? delivery._id;

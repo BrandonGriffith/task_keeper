@@ -1128,14 +1128,15 @@ test('creating a task is refused once the per-user task limit is reached', async
 // A mock database for completeOccurrence/snoozeOccurrence. Records the filter the
 // occurrence update used and any task-level update.
 function occurrenceActionDatabase(occurrence, task, { updateResult } = {}) {
-  const calls = { occurrenceFilter: null, taskUpdate: null, taskLookups: 0 };
+  const calls = { occurrenceFilter: null, occurrenceUpdate: null, taskUpdate: null, taskLookups: 0 };
   const database = {
     collection(name) {
       if (name === 'occurrences') {
         return {
           findOne: async () => occurrence,
-          findOneAndUpdate: async (filter) => {
+          findOneAndUpdate: async (filter, update) => {
             calls.occurrenceFilter = filter;
+            calls.occurrenceUpdate = update;
             return updateResult === undefined ? { ...occurrence, status: 'completed' } : updateResult;
           },
         };
@@ -1290,6 +1291,58 @@ test('snooze refuses a not-yet-due pending occurrence before locking the task', 
       database: lostRace.database, transaction: runInline, now: new Date('2026-11-12T19:00:00.000Z'),
     }),
     { statusCode: 404 },
+  );
+});
+
+// Evaluates the snoozedUntil expression the way MongoDB would for one stored occurrence.
+function evaluateSnoozedUntil(update, stored, now) {
+  const value = (expression) => {
+    if (expression === '$$NOW') return now;
+    if (typeof expression === 'string' && expression.startsWith('$')) return stored[expression.slice(1)];
+    if (expression instanceof Date || typeof expression === 'number') return expression;
+    if ('$literal' in expression) return expression.$literal;
+    if ('$ifNull' in expression) return value(expression.$ifNull[0]) ?? value(expression.$ifNull[1]);
+    if ('$add' in expression) return new Date(expression.$add.reduce((sum, item) => sum + Number(value(item)), 0));
+    const items = (expression.$min ?? expression.$max).map(value).filter((item) => item != null);
+    const pick = expression.$min ? Math.min : Math.max;
+    return new Date(pick(...items.map(Number)));
+  };
+  return value(update[0].$set.snoozedUntil);
+}
+
+test('snoozing a pending occurrence late on its due day stops at the end of that day', async () => {
+  const task = { _id: 'task', frequency: 'daily', timezone: 'America/New_York' };
+  const now = new Date('2026-11-13T04:50:00.000Z'); // 23:50 in New York on the due day
+  const dayEnd = new Date('2026-11-13T05:00:00.000Z');
+  const pending = occurrenceActionDatabase(actionOccurrence(), task, { updateResult: { snoozedUntil: dayEnd } });
+  await snoozeOccurrence('user', 'occ', { database: pending.database, transaction: runInline, now });
+
+  const update = pending.calls.occurrenceUpdate;
+  assert.deepEqual(update[0].$set.snoozedUntil.$min.at(-1), { $literal: dayEnd });
+  assert.deepEqual(evaluateSnoozedUntil(update, actionOccurrence(), now), dayEnd);
+
+  // Earlier in the day the 30-minute step still stacks on an existing snooze.
+  const earlier = new Date('2026-11-12T20:00:00.000Z');
+  const stacked = occurrenceActionDatabase(actionOccurrence(), task, { updateResult: {} });
+  await snoozeOccurrence('user', 'occ', { database: stacked.database, transaction: runInline, now: earlier });
+  assert.deepEqual(
+    evaluateSnoozedUntil(
+      stacked.calls.occurrenceUpdate,
+      actionOccurrence({ snoozedUntil: new Date('2026-11-12T20:30:00.000Z') }),
+      earlier,
+    ),
+    new Date('2026-11-12T21:00:00.000Z'),
+  );
+
+  // The 24-hour cap still applies, and a stored missedExpiresAt still caps a missed occurrence.
+  const capped = buildSnoozeUpdate(earlier, new Date('2026-11-20T05:00:00.000Z'));
+  assert.deepEqual(
+    evaluateSnoozedUntil(capped, { snoozedUntil: new Date('2026-11-13T19:50:00.000Z') }, earlier),
+    new Date('2026-11-13T20:00:00.000Z'),
+  );
+  assert.deepEqual(
+    evaluateSnoozedUntil(capped, { missedExpiresAt: dayEnd, snoozedUntil: new Date('2026-11-13T04:45:00.000Z') }, earlier),
+    dayEnd,
   );
 });
 

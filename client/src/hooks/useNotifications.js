@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { friendlyErrorMessage } from '../api.js';
+import { friendlyErrorMessage, savedButNotLoadedMessage } from '../api.js';
 import {
   foregroundReminderToast,
   loadNewUnreadNotifications,
@@ -28,6 +28,26 @@ export function sameNotifications(current, next) {
   });
 }
 
+// The open view as one key: 'tasks', 'agenda', 'calendar', 'history' or 'notifications'.
+export function openViewName(tab, agendaSection) {
+  return tab === 'agenda' ? agendaSection : tab;
+}
+
+// Decides what a background reload of the open view means for its Loading/Retry panel.
+// My tasks, History and Notifications use that panel. Agenda and the Calendar month
+// report their own outcome (App's view effect), so a reload there never clears it; the
+// Calendar day view's task actions do need the task list, so a failed task reload while
+// tasks are still missing brings back Retry there too.
+//   'loaded': the view's data was applied, so the panel and load alert can clear.
+//   'failed': the reload failed while the view still has no data, so Retry must show.
+//   null: nothing to report (skipped, superseded, or earlier data is still on screen).
+export function openViewLoadOutcome({ view, applied = false, failed = false, viewLoaded = false }) {
+  if (view === 'calendar') return failed && !viewLoaded ? 'failed' : null;
+  if (view !== 'tasks' && view !== 'history' && view !== 'notifications') return null;
+  if (failed) return viewLoaded ? null : 'failed';
+  return applied ? 'loaded' : null;
+}
+
 // Owns the notification list, the polling loop, toasts and foreground browser alerts.
 // Preferences and push setup come from useNotificationSettings. Cross-slice inputs are
 // passed as arguments.
@@ -43,6 +63,8 @@ export function useNotifications({
   agendaSection,
   pageLabel = '',
   refreshTasks,
+  tasksLoaded = false,
+  historyLoaded = false,
   showArchived = false,
   archivedLoaded = false,
   refreshArchivedTasks = () => Promise.resolve(),
@@ -51,6 +73,7 @@ export function useNotifications({
   refreshCalendar,
   refreshSavedData,
   onViewLoaded = () => {},
+  onViewLoadFailed = () => {},
 }) {
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
@@ -123,6 +146,28 @@ export function useNotifications({
     }, 3200);
   }
 
+  // Reports a background reload of `requestView` to App, but only while that view is still
+  // open: the Loading/Retry state is shared, so another view's result must not change it.
+  const openView = openViewName(tab, agendaSection);
+  const viewStateRef = useRef(null);
+  viewStateRef.current = {
+    view: openView,
+    tasks: tasksLoaded,
+    // The Calendar reloads the task list for its day view's actions.
+    calendar: tasksLoaded,
+    history: historyLoaded,
+    notifications: notificationsLoaded,
+  };
+  const viewCallbacksRef = useRef(null);
+  viewCallbacksRef.current = { onViewLoaded, onViewLoadFailed };
+  function reportViewLoad(requestView, isCurrent, result) {
+    const state = viewStateRef.current;
+    if (!isCurrent() || state.view !== requestView) return;
+    const outcome = openViewLoadOutcome({ view: requestView, ...result, viewLoaded: Boolean(state[requestView]) });
+    if (outcome === 'loaded') viewCallbacksRef.current.onViewLoaded();
+    else if (outcome === 'failed') viewCallbacksRef.current.onViewLoadFailed();
+  }
+
   // The poll body is rebuilt every render so it always sees the latest tab/settings,
   // while the interval below depends only on the signed-in user and never resets.
   pollNotificationsRef.current = async (isActive, { notificationsOnly = false } = {}) => {
@@ -138,32 +183,34 @@ export function useNotifications({
       return;
     }
     const active = () => isActive() && activeUserId.current === requestUserId;
-    // A successful reload of the open view clears an earlier load-failure alert.
-    const loaded = () => {
-      if (active()) onViewLoaded();
+    const requestView = openView;
+    // A reload that applied the open view's data clears its load failure; a failed one
+    // on a view with no data yet brings back its Retry panel.
+    const reportApplied = (applied) => reportViewLoad(requestView, active, { applied });
+    const reportFailed = (message) => (error) => {
+      if (!active()) return;
+      console.error(message, error);
+      reportViewLoad(requestView, active, { failed: true });
     };
     function refreshViews() {
       // Only the data behind the current view is reloaded; other views reload when opened.
       if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) {
-        void refreshTasks().then(loaded, (error) => {
-          if (active()) console.error('Task refresh failed; it will retry automatically.', error);
-        });
+        void refreshTasks().then(reportApplied, reportFailed('Task refresh failed; it will retry automatically.'));
       }
       // An archived list that has loaded is refreshed quietly; an unloaded one is still
       // being opened (with its own loading panel) by useTasks.
       if (tab === 'tasks' && showArchived && archivedLoaded) {
-        void refreshArchivedTasks().then(loaded, (error) => {
+        void refreshArchivedTasks().catch((error) => {
           if (active()) console.error('Archived task refresh failed; it will retry automatically.', error);
         });
       }
       if (tab === 'history') {
-        void pollHistory().then(loaded, (error) => {
-          if (active()) console.error('History refresh failed; it will retry automatically.', error);
-        });
+        void pollHistory().then(reportApplied, reportFailed('History refresh failed; it will retry automatically.'));
       }
+      // Agenda and Calendar loads report their own outcome in App's view effect.
       if (tab === 'agenda') {
         const refresh = agendaSection === 'calendar' ? refreshCalendar : refreshAgenda;
-        void refresh().then(loaded, (error) => {
+        void refresh().catch((error) => {
           if (active()) console.error('Agenda refresh failed; it will retry automatically.', error);
         });
       }
@@ -194,7 +241,7 @@ export function useNotifications({
       setNotificationNextCursor(keepIfSame(result.next_cursor));
       setUnreadCount(result.unread_count);
       setNotificationsLoaded(true);
-      if (tab === 'notifications') onViewLoaded();
+      if (requestView === 'notifications') reportApplied(true);
       // Advance the cursor before delivering so a failed delivery is attempted once,
       // not re-fetched and re-alerted on every poll.
       if (notificationCursor.current === null) {
@@ -235,7 +282,10 @@ export function useNotifications({
         }
       }
     } catch (error) {
-      if (active()) console.error('Notification polling failed; it will retry automatically.', error);
+      if (active()) {
+        console.error('Notification polling failed; it will retry automatically.', error);
+        if (requestView === 'notifications') reportViewLoad(requestView, active, { failed: true });
+      }
     } finally {
       if (notificationPollInFlight.current === token) notificationPollInFlight.current = null;
     }
@@ -271,33 +321,48 @@ export function useNotifications({
 
   // Data for a view is not polled while it is hidden, so reload it when the view opens.
   // The ref is rebuilt every render; the effect depends only on what identifies the view.
+  // It resolves true only when the open view's own data was applied.
   const refreshOpenViewRef = useRef(null);
-  const onViewLoadedRef = useRef(onViewLoaded);
-  onViewLoadedRef.current = onViewLoaded;
   refreshOpenViewRef.current = () => {
     if (tab === 'tasks' && showArchived && archivedLoaded) {
-      return Promise.all([refreshTasks(), refreshArchivedTasks()]);
+      // The archived list has its own error panel; a failure here is only logged.
+      void refreshArchivedTasks().catch((error) => {
+        console.error('Archived task refresh failed; it will retry automatically.', error);
+      });
     }
     if (tab === 'tasks' || (tab === 'agenda' && agendaSection === 'calendar')) return refreshTasks();
     if (tab === 'history') return pollHistory();
     // Notifications are otherwise loaded only by the poll; load them now if still missing.
     if (tab === 'notifications' && !notificationsLoaded) return refreshNotificationsOnly();
-    return Promise.resolve();
+    return Promise.resolve(false);
   };
   const openViewKey = useRef(`${tab}|${agendaSection}`);
+  const openViewUserId = useRef(null);
   useEffect(() => {
     const key = `${tab}|${agendaSection}`;
+    const userId = user?.id ?? null;
+    // Signing in (or switching users) restores the saved view in the same render; the
+    // startup combined refresh loads its data, so only record the view here. This effect
+    // runs before App's startup effect, so dataRefreshInFlight cannot tell yet.
+    if (openViewUserId.current !== userId) {
+      openViewUserId.current = userId;
+      openViewKey.current = key;
+      return;
+    }
     if (openViewKey.current === key) return;
     openViewKey.current = key;
     // A running combined refresh is already loading this data.
     if (!user || dataRefreshInFlight.current > 0) return;
     const requestUserId = activeUserId.current;
-    refreshOpenViewRef.current().then(() => {
-      if (activeUserId.current === requestUserId) onViewLoadedRef.current();
+    const isCurrent = () => activeUserId.current === requestUserId;
+    refreshOpenViewRef.current().then((applied) => {
+      reportViewLoad(openView, isCurrent, { applied });
     }, (error) => {
+      if (!isCurrent()) return;
       console.error('View refresh failed; it will retry automatically.', error);
+      reportViewLoad(openView, isCurrent, { failed: true });
     });
-  }, [user, tab, agendaSection, activeUserId, dataRefreshInFlight]);
+  }, [user, tab, agendaSection, openView, activeUserId, dataRefreshInFlight]);
 
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
@@ -317,19 +382,33 @@ export function useNotifications({
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
-  // Reloads only the notification list (used after mark-read and delete).
+  // Reloads the list after a successful mark-read or delete. A failed reload must not look
+  // like a failed action, so it shows the "saved, but not loaded" warning instead.
+  async function refreshAfterNotificationChange(requestUserId) {
+    try {
+      await refreshNotificationsOnly();
+    } catch (error) {
+      if (activeUserId.current !== requestUserId) return;
+      console.error('Could not refresh notifications after a successful change.', error);
+      setPageError(savedButNotLoadedMessage);
+    }
+  }
+
+  // Reloads only the notification list (used after mark-read and delete). Resolves true
+  // when the response was applied, false when it was superseded.
   async function refreshNotificationsOnly() {
     const requestUserId = activeUserId.current;
-    if (!requestUserId) return;
+    if (!requestUserId) return false;
     const requestGeneration = ++notificationGeneration.current;
     const result = await loadNotificationPages(api, { pageCount: notificationPageCount.current });
-    if (activeUserId.current !== requestUserId || notificationGeneration.current !== requestGeneration) return;
+    if (activeUserId.current !== requestUserId || notificationGeneration.current !== requestGeneration) return false;
     setNotifications((current) => (
       sameNotifications(current, result.notifications) ? current : result.notifications
     ));
     setNotificationNextCursor(keepIfSame(result.next_cursor));
     setUnreadCount(result.unread_count);
     setNotificationsLoaded(true);
+    return true;
   }
 
   function beginNotificationRequest(id) {
@@ -354,13 +433,18 @@ export function useNotifications({
     // rest of its results (its stale notification page is dropped by this generation).
     notificationGeneration.current += 1;
     try {
-      await api(`/notifications/${notification.id}`, { method: 'DELETE' });
+      try {
+        await api(`/notifications/${notification.id}`, { method: 'DELETE' });
+      } catch (error) {
+        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+        return;
+      }
       if (activeUserId.current !== requestUserId) return;
-      await refreshNotificationsOnly();
+      // The delete succeeded, so confirm it even if the reload afterwards failed.
+      await refreshAfterNotificationChange(requestUserId);
+      if (activeUserId.current !== requestUserId) return;
       notify('Notification deleted.');
       restoreFocus(focusTarget);
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
     } finally {
       endNotificationRequest(notification.id);
     }
@@ -396,12 +480,15 @@ export function useNotifications({
     const requestUserId = activeUserId.current;
     notificationGeneration.current += 1;
     try {
-      await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
+      try {
+        await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
+      } catch (error) {
+        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+        return;
+      }
       if (activeUserId.current !== requestUserId) return;
-      await refreshNotificationsOnly();
-      restoreFocus(focusTarget);
-    } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      await refreshAfterNotificationChange(requestUserId);
+      if (activeUserId.current === requestUserId) restoreFocus(focusTarget);
     } finally {
       endNotificationRequest(notification.id);
     }

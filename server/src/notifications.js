@@ -198,19 +198,54 @@ router.get('/notifications', async (request, response) => {
   return response.json(result);
 });
 
+export const notificationClearBatchSize = 1000;
+
+// Clears one batch of a user's notifications and their deliveries inside its own transaction;
+// returns how many notifications it removed.
+export async function clearNotificationsBatch(
+  database,
+  userId,
+  session,
+  batchSize = notificationClearBatchSize,
+) {
+  const notifications = database.collection('notifications');
+  const batch = await notifications.find(
+    { userId },
+    { projection: { _id: 1 }, limit: batchSize, session },
+  ).toArray();
+  if (!batch.length) return 0;
+  const notificationIds = batch.map((notification) => notification._id);
+  await database.collection('notificationDeliveries').deleteMany(
+    { userId, notificationId: { $in: notificationIds } },
+    { session },
+  );
+  await notifications.deleteMany(
+    { userId, _id: { $in: notificationIds } },
+    { session },
+  );
+  return batch.length;
+}
+
+export async function clearNotifications(
+  database,
+  userId,
+  { transaction = withMongoTransaction, batchSize = notificationClearBatchSize } = {},
+) {
+  // Every batch deletes the rows it found, so the loop always ends.
+  let cleared;
+  do {
+    cleared = await transaction((session) => (
+      clearNotificationsBatch(database, userId, session, batchSize)
+    ));
+  } while (cleared === batchSize);
+}
+
 router.delete('/notifications', async (request, response) => {
-  const database = getDatabase();
-  await withMongoTransaction(async (session) => {
-    await database.collection('notificationDeliveries').deleteMany(
-      { userId: request.user.id },
-      { session },
-    );
-    await database.collection('notifications').deleteMany(
-      { userId: request.user.id },
-      { session },
-    );
-  });
-  await invalidateUserReadCache(request.user.id);
+  try {
+    await clearNotifications(getDatabase(), request.user.id);
+  } finally {
+    await invalidateUserReadCache(request.user.id);
+  }
   return response.status(204).end();
 });
 

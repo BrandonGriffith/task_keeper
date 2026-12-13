@@ -16,7 +16,7 @@ export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, 
   }
 
   return (
-    <div className="agenda-list">
+    <div className="agenda-list" data-focus-list>
       {groups.map((group) => (
         <section className="agenda-day" key={group.dateKey} aria-label={group.label}>
           <h2 className="agenda-day-heading">{group.label}</h2>

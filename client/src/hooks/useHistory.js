@@ -39,39 +39,42 @@ export function useHistory({
   const historyNextCursorRef = useRef(null);
   historyNextCursorRef.current = historyNextCursor;
 
+  // Resolves true when the response was applied, false when it was skipped or superseded.
   const refreshHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
-    if (!requestUserId || historyLoadInFlight.current) return;
+    if (!requestUserId || historyLoadInFlight.current) return false;
     const requestGeneration = ++historyGeneration.current;
     const result = await loadHistoryPages(api, historyPageCount.current);
-    if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-      setHistory(keepIfSame(result.occurrences));
-      setHistoryNextCursor(keepIfSame(result.next_cursor));
-      setHistoryLoaded(true);
-    }
+    if (activeUserId.current !== requestUserId || historyGeneration.current !== requestGeneration) return false;
+    setHistory(keepIfSame(result.occurrences));
+    setHistoryNextCursor(keepIfSame(result.next_cursor));
+    setHistoryLoaded(true);
+    return true;
   }, [api, activeUserId]);
 
   // Light poll for the open History tab: fetch only the newest page and reload the full
   // list (every page already shown) only when that page differs from what is on screen.
+  // Resolves true when the shown list is confirmed current (reloaded or unchanged), false
+  // when the poll was skipped or superseded.
   const historyRef = useRef(history);
   historyRef.current = history;
   const historyLoadedRef = useRef(historyLoaded);
   historyLoadedRef.current = historyLoaded;
   const pollHistory = useCallback(async () => {
     const requestUserId = activeUserId.current;
-    if (!requestUserId || historyLoadInFlight.current) return;
+    if (!requestUserId || historyLoadInFlight.current) return false;
     const observedGeneration = historyGeneration.current;
     const first = await loadHistoryPages(api, 1);
-    if (activeUserId.current !== requestUserId || historyGeneration.current !== observedGeneration) return;
+    if (activeUserId.current !== requestUserId || historyGeneration.current !== observedGeneration) return false;
     if (!historyPollNeedsReload({
       loaded: historyLoadedRef.current,
       shown: historyRef.current,
       shownNextCursor: historyNextCursorRef.current,
       firstPage: first,
     })) {
-      return;
+      return true;
     }
-    await refreshHistory();
+    return refreshHistory();
   }, [api, activeUserId, refreshHistory]);
 
   // Used by the combined data refresh: begin() claims a generation, apply() commits it.

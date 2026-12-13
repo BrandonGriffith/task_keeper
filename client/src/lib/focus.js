@@ -8,16 +8,26 @@ export function pickFocusKey(keys, removedKey) {
   return keys[index + 1] ?? keys[index - 1] ?? null;
 }
 
+// Keys of the items in `item`'s list, in page order. A list whose items sit in separate
+// groups (the Agenda's day sections) marks its root with data-focus-list, so the last
+// item of one group still has the first item of the next group as its neighbour.
+// Without a marked root, the item's parent element is the list.
+export function focusListKeys(item) {
+  const root = item?.closest?.('[data-focus-list]') ?? item?.parentElement;
+  if (!root) return [];
+  return [...root.querySelectorAll('[data-focus-item]')]
+    .map((element) => element.dataset?.focusItem)
+    .filter(Boolean);
+}
+
 // Call when the user triggers the action, before the list changes. Items carry
-// data-focus-item="<id>"; siblings are read from the same parent element.
+// data-focus-item="<id>"; neighbours come from focusListKeys.
 // preferSelector names a control inside the item to focus if the item stays on screen
 // (for example a notification's Delete button once Mark as read is disabled).
 export function captureFocusTarget(trigger, { preferSelector = null } = {}) {
   const item = trigger?.closest?.('[data-focus-item]');
   if (!item?.parentElement) return null;
-  const keys = [...item.parentElement.children]
-    .map((child) => child.dataset?.focusItem)
-    .filter(Boolean);
+  const keys = focusListKeys(item);
   return {
     removedKey: item.dataset.focusItem,
     nextKey: pickFocusKey(keys, item.dataset.focusItem),
@@ -26,8 +36,13 @@ export function captureFocusTarget(trigger, { preferSelector = null } = {}) {
   };
 }
 
-function focusableIn(element) {
-  return element.querySelector('button:not(:disabled), a[href], input, select, textarea') ?? element;
+// The item's first usable control, else the item itself made programmatically focusable
+// (an upcoming item whose buttons are all disabled would otherwise drop focus to the body).
+export function focusableIn(element) {
+  const control = element.querySelector('button:not(:disabled), a[href], input, select, textarea');
+  if (control) return control;
+  if (!element.hasAttribute('tabindex')) element.tabIndex = -1;
+  return element;
 }
 
 // Focus counts as lost when it fell back to the page body, left the document, or sits on

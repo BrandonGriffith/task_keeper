@@ -13,6 +13,7 @@ import {
 } from '../lib/format.js';
 
 // Stable ref callback: runs once when the day view mounts, so focus moves to its heading.
+// Skipped for a day view restored from the saved view after a reload (focusDayHeading).
 function focusOnMount(element) {
   element?.focus();
 }
@@ -21,6 +22,11 @@ export function CalendarView({
   month,
   occurrences,
   tasks = [],
+  // Task actions in the day view need the task list; while it is missing the day view
+  // explains why (loading, or failed with Retry) instead of quietly hiding the actions.
+  tasksLoaded = true,
+  tasksError = false,
+  onRetryTasks,
   onMonthChange,
   onGoToToday,
   onEdit,
@@ -32,6 +38,8 @@ export function CalendarView({
   onCreateTask,
   selectedDate: selectedDateProp,
   onSelectedDateChange,
+  // False while the selected day was restored rather than opened by the user here.
+  focusDayHeading = true,
   now = new Date(),
   busy = false,
   loading = false,
@@ -103,6 +111,10 @@ export function CalendarView({
         onCreateTask={onCreateTask}
         pendingActions={pendingActions}
         loading={loading}
+        focusHeadingOnMount={focusDayHeading}
+        tasksLoaded={tasksLoaded}
+        tasksError={tasksError}
+        onRetryTasks={onRetryTasks}
         now={now}
       />
     );
@@ -215,6 +227,11 @@ export function CalendarDayView({
   // True while the selected day's month range is still loading (for example right after
   // Today from another month); the day then shows a loading status, not "No tasks".
   loading = false,
+  // Move focus to the day heading when the view mounts (the user just opened this day).
+  focusHeadingOnMount = true,
+  tasksLoaded = true,
+  tasksError = false,
+  onRetryTasks,
   now = new Date(),
 }) {
   const timezone = localTimezone();
@@ -233,7 +250,7 @@ export function CalendarDayView({
       <div className="calendar-day-view-header">
         <div className="calendar-day-view-copy">
           <p className="eyebrow">Tasks for this day</p>
-          <h2 ref={focusOnMount} tabIndex={-1}>{label}</h2>
+          <h2 ref={focusHeadingOnMount ? focusOnMount : undefined} tabIndex={-1}>{label}</h2>
           <p className="muted">
             {showLoading
               ? 'Loading tasks…'
@@ -250,8 +267,22 @@ export function CalendarDayView({
           </button>
         )}
       </div>
+      {occurrences.length > 0 && !tasksLoaded && (
+        tasksError ? (
+          <div className="calendar-day-actions-note">
+            <p>Task actions are unavailable until your tasks load.</p>
+            {onRetryTasks && (
+              <button type="button" className="secondary-button small-button" onClick={onRetryTasks}>
+                Retry
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="calendar-day-actions-note" role="status">Loading task actions…</p>
+        )
+      )}
       {occurrences.length > 0 ? (
-        <div className="calendar-day-task-list">
+        <div className="calendar-day-task-list" data-focus-list>
           {occurrences.map((occurrence) => {
             if (occurrence.task) {
               return (

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { documentTitleFor, sameNotifications } from '../src/hooks/useNotifications.js';
+import {
+  documentTitleFor, openViewLoadOutcome, openViewName, sameNotifications,
+} from '../src/hooks/useNotifications.js';
 
 const base = {
   id: 'n1', occurrence_id: 'o1', kind: 'reminder', title: 't', body: 'b',
@@ -58,4 +60,29 @@ test('historyPollNeedsReload reloads unloaded history and changed first pages on
     shownNextCursor: null,
     firstPage: cursorPage,
   }), false);
+});
+
+test('openViewLoadOutcome clears the panel only when the open view applied data', () => {
+  for (const view of ['tasks', 'history', 'notifications']) {
+    assert.equal(openViewLoadOutcome({ view, applied: true }), 'loaded');
+    // Superseded or skipped reloads (the refresh resolved without applying) report nothing.
+    assert.equal(openViewLoadOutcome({ view, applied: false }), null);
+    assert.equal(openViewLoadOutcome({ view }), null);
+    // A failure brings back Retry only while the view has nothing to show.
+    assert.equal(openViewLoadOutcome({ view, failed: true, viewLoaded: false }), 'failed');
+    assert.equal(openViewLoadOutcome({ view, failed: true, viewLoaded: true }), null);
+  }
+  // Agenda reports through its own effect.
+  assert.equal(openViewLoadOutcome({ view: 'agenda', applied: true }), null);
+  assert.equal(openViewLoadOutcome({ view: 'agenda', failed: true }), null);
+  // Calendar never clears the shared panel, but a failed task reload without tasks shows Retry.
+  assert.equal(openViewLoadOutcome({ view: 'calendar', applied: true }), null);
+  assert.equal(openViewLoadOutcome({ view: 'calendar', failed: true, viewLoaded: false }), 'failed');
+  assert.equal(openViewLoadOutcome({ view: 'calendar', failed: true, viewLoaded: true }), null);
+});
+
+test('openViewName folds the Agenda section into the view key', () => {
+  assert.equal(openViewName('agenda', 'calendar'), 'calendar');
+  assert.equal(openViewName('agenda', 'agenda'), 'agenda');
+  assert.equal(openViewName('history', 'calendar'), 'history');
 });
