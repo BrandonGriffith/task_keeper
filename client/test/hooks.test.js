@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sameNotifications } from '../src/hooks/useNotifications.js';
+import { documentTitleFor, sameNotifications } from '../src/hooks/useNotifications.js';
 
 const base = {
   id: 'n1', occurrence_id: 'o1', kind: 'reminder', title: 't', body: 'b',
@@ -23,4 +23,11 @@ test('calendar grid covers whole weeks and the range spans it', () => {
   const range = calendarRangeForGrid(grid);
   assert.equal(range.startAt.getTime(), grid[0].getTime());
   assert.equal(range.endAt.getTime(), localCalendarDate(2026, 1, 1 + grid.length).getTime());
+});
+
+test('documentTitleFor keeps the unread prefix ahead of the page name', () => {
+  assert.equal(documentTitleFor(0, ''), 'task_keeper');
+  assert.equal(documentTitleFor(0, 'Calendar'), 'Calendar – task_keeper');
+  assert.equal(documentTitleFor(3, 'History'), '(3) History – task_keeper');
+  assert.equal(documentTitleFor(2, ''), '(2) task_keeper');
 });

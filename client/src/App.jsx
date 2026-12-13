@@ -267,6 +267,7 @@ export default function App() {
     setPageError,
     tab,
     agendaSection,
+    pageLabel: currentPageDetails(tab, agendaSection, showArchived).label,
     refreshTasks,
     pollHistory,
     refreshAgenda,
@@ -333,6 +334,20 @@ export default function App() {
     });
     return () => { cancelled = true; };
   }, [user, tab, agendaSection, refreshAgenda, refreshCalendar, viewRetry, activeUserId, showLoadError, clearLoadError]);
+
+  // Move focus to the page heading when the user switches pages (not on first load), so
+  // keyboard and screen reader users land on the new content.
+  const focusedPageKey = useRef(null);
+  useEffect(() => {
+    if (!user) {
+      focusedPageKey.current = null;
+      return;
+    }
+    const key = `${tab}|${agendaSection}`;
+    const previous = focusedPageKey.current;
+    focusedPageKey.current = key;
+    if (previous !== null && previous !== key) document.querySelector('.main-area h1')?.focus();
+  }, [user, tab, agendaSection]);
 
   const pageAlertRef = useRef(null);
   // The alert sits at the top of the page. When the user has scrolled past it, repeat the
@@ -670,7 +685,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(now)}</p>
-                <h1>{showArchived ? 'Archived tasks' : 'Your tasks'}</h1>
+                <h1 tabIndex={-1}>{showArchived ? 'Archived tasks' : 'Your tasks'}</h1>
                 <p className="muted">
                   {showArchived ? 'Past schedules stay here, with their history intact.' : 'One-time tasks and recurring routines, all in view.'}
                 </p>
@@ -757,7 +772,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">Every attempt counts</p>
-                <h1>Task history</h1>
+                <h1 tabIndex={-1}>Task history</h1>
                 <p className="muted">Completed and missed occurrences stay here.</p>
               </div>
               {historyLoaded && history.length > 0 && (
@@ -825,7 +840,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">{agendaSection === 'calendar' ? 'Plan the month ahead' : 'Plan the week ahead'}</p>
-                <h1>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
+                <h1 tabIndex={-1}>{agendaSection === 'calendar' ? 'Calendar' : 'Upcoming agenda'}</h1>
                 <p className="muted">
                   {agendaSection === 'calendar'
                     ? 'Browse scheduled tasks by month; times are shown in your time zone.'
@@ -905,7 +920,7 @@ export default function App() {
             <div className="page-intro">
               <div>
                 <p className="eyebrow">A gentle nudge</p>
-                <h1>Notifications</h1>
+                <h1 tabIndex={-1}>Notifications</h1>
                 <p className="muted">Reminders and schedule updates from your tasks.</p>
               </div>
               {notifications.length > 0 && (

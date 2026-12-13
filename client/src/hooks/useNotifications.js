@@ -9,6 +9,12 @@ import { captureFocusTarget, restoreFocus } from '../lib/focus.js';
 import { keepIfSame } from '../lib/equality.js';
 import { useNotificationSettings } from './useNotificationSettings.js';
 
+// Tab title: unread count prefix first, then the current page, then the app name.
+export function documentTitleFor(unreadCount, pageLabel) {
+  const page = pageLabel ? `${pageLabel} – ` : '';
+  return `${unreadCount > 0 ? `(${unreadCount}) ` : ''}${page}task_keeper`;
+}
+
 export function sameNotifications(current, next) {
   return current.length === next.length && current.every((notification, index) => {
     const candidate = next[index];
@@ -34,6 +40,7 @@ export function useNotifications({
   setPageError,
   tab,
   agendaSection,
+  pageLabel = '',
   refreshTasks,
   pollHistory,
   refreshAgenda,
@@ -274,8 +281,8 @@ export function useNotifications({
   }, []);
 
   useEffect(() => {
-    document.title = unreadCount > 0 ? `(${unreadCount}) task_keeper` : 'task_keeper';
-  }, [unreadCount]);
+    document.title = documentTitleFor(unreadCount, user ? pageLabel : '');
+  }, [unreadCount, pageLabel, user]);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
