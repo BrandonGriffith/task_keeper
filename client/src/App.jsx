@@ -271,14 +271,29 @@ export default function App() {
     refreshSavedData,
   });
 
+  // A load failure's alert is cleared once a later load succeeds (other alerts are left alone).
+  const loadErrorMessage = useRef('');
+  function showLoadError(message) {
+    loadErrorMessage.current = message;
+    setPageError(message);
+  }
+  function clearLoadError() {
+    const message = loadErrorMessage.current;
+    if (!message) return;
+    loadErrorMessage.current = '';
+    setPageError((current) => (current === message ? '' : current));
+  }
+
   useEffect(() => {
     if (!user) return;
     const requestUserId = user.id;
     setDataError(false);
-    refreshData().catch((error) => {
+    refreshData().then(() => {
+      if (activeUserId.current === requestUserId) clearLoadError();
+    }, (error) => {
       if (activeUserId.current !== requestUserId) return;
       setDataError(true);
-      setPageError(friendlyErrorMessage(error));
+      showLoadError(friendlyErrorMessage(error));
     });
   }, [user, refreshData, activeUserId, setPageError, dataRetry]);
 
@@ -291,10 +306,12 @@ export default function App() {
     setError(false);
     if (isCalendar) setCalendarRefreshing(true);
     const request = isCalendar ? refreshCalendar() : refreshAgenda();
-    request.catch((error) => {
+    request.then(() => {
+      if (activeUserId.current === requestUserId) clearLoadError();
+    }, (error) => {
       if (activeUserId.current !== requestUserId) return;
       setError(true);
-      setPageError(friendlyErrorMessage(error));
+      showLoadError(friendlyErrorMessage(error));
     }).finally(() => {
       if (isCalendar && !cancelled) setCalendarRefreshing(false);
     });
