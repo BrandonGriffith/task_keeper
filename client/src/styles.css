@@ -1184,6 +1184,12 @@ h3,
   border: 1px solid color-mix(in srgb, var(--accent-teal) 25%, var(--line));
   border-radius: 13px;
   background: var(--line);
+  transition: opacity 120ms ease;
+}
+
+/* Dim the grid while a different month is loading so stale events are not mistaken for current ones. */
+.calendar-grid[aria-busy='true'] {
+  opacity: 0.55;
 }
 
 .calendar-weekdays,
