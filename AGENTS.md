@@ -50,7 +50,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
 - `client/src/App.jsx`: the app shell. It owns the active tab, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the pieces below.
 - `client/src/components/`: presentational views (`TaskForm`, `TaskCard`, `AgendaView`, `CalendarView` with the day view, `AuthScreen`, `NotificationSettings`, `ThemeFooter`). `App.jsx` re-exports the ones `client/test/taskForm.test.js` imports from the App module.
-- `client/src/hooks/`: state slices extracted from `App()` (`useAuthSession`, `useNotifications`, `useTasks`, `useAgenda`, `useCalendar`, `useHistory`). Keep their generation counters and `isCurrentSession` guards; the notification poll uses a ref plus a stable interval, so do not put changing callbacks in its dependencies.
+- `client/src/hooks/`: state slices extracted from `App()` (`useAuthSession`, `useNotifications` with `useNotificationSettings`, `useTasks`, `useAgenda`, `useCalendar`, `useHistory`). Keep their generation counters and `isCurrentSession` guards; the notification poll uses a ref plus a stable interval, so do not put changing callbacks in its dependencies.
 - `client/src/lib/format.js` and `client/src/calendarDates.js`: shared date/format and Calendar grid helpers.
 - `client/public/theme-init.js`: CSP-safe pre-paint theme script (the server CSP forbids inline scripts).
 - `client/src/viewPreferences.js`: validated same-tab persistence for the active view, Calendar month/day, and archived-task mode.

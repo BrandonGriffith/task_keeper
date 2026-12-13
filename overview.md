@@ -136,7 +136,7 @@ The root package uses npm workspaces to coordinate the client and server:
 │   │   ├── App.jsx
 │   │   ├── calendarDates.js
 │   │   ├── components/   (AgendaView, AuthScreen, BrandMark, CalendarView, NotificationSettings, TaskCard, TaskForm, ThemeFooter)
-│   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotifications, useTasks)
+│   │   ├── hooks/        (useAgenda, useAuthSession, useCalendar, useHistory, useNotificationSettings, useNotifications, useTasks)
 │   │   ├── lib/format.js
 │   │   ├── feeds.js
 │   │   ├── main.jsx
@@ -218,7 +218,7 @@ The root package uses npm workspaces to coordinate the client and server:
 
 - `client/src/App.jsx` is the app shell: it owns the active page, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the components and hooks below. Email remains a server-side integration without UI controls.
 - `client/src/components/` holds the views: `AuthScreen`, `TaskForm` (new/edit dialog, timezone-aware, with an inert background while open), `TaskCard`, `AgendaView` (seven-day Agenda), `CalendarView` (monthly Calendar and the day view), `NotificationSettings` (reminder settings, foreground alerts, background push controls), and `ThemeFooter`.
-- `client/src/hooks/` holds state extracted from the shell: `useAuthSession` (sign-in/out, expiry, startup retry), `useNotifications` (the 15-second poll, toasts, foreground alerts, push), `useTasks`, `useAgenda`, `useCalendar`, and `useHistory`. Each data hook guards against stale responses with a generation counter, and the poll uses a ref plus a stable interval.
+- `client/src/hooks/` holds state extracted from the shell: `useAuthSession` (sign-in/out, expiry, startup retry), `useNotifications` (the 15-second poll, toasts, foreground alerts) with `useNotificationSettings` (preferences and browser/background push setup), `useTasks`, `useAgenda`, `useCalendar`, and `useHistory`. Each data hook guards against stale responses with a generation counter, and the poll uses a ref plus a stable interval.
 - `client/src/lib/format.js` and `client/src/calendarDates.js` contain shared date/format and Calendar grid helpers.
 - `client/public/theme-init.js` sets the theme before first paint without an inline script, and `client/public/sw.js` handles push and only opens same-origin relative notification URLs.
 - `client/src/feeds.js` loads cursor-paginated history and notification pages, including unread notifications used by foreground alerts.
