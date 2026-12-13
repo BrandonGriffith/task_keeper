@@ -50,7 +50,7 @@ test('a repeat reminder refreshes the existing notification instead of inserting
   const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database });
   assert.equal(ok, true);
   assert.deepEqual(events, [
-    'cancel', 'refresh notification', 'clear finished deliveries', 'create delivery', 'create delivery',
+    'cancel', 'refresh notification', 'clear finished deliveries', 'create delivery',
   ]);
 });
 
@@ -58,7 +58,7 @@ test('a repeat reminder inserts a notification when none exists yet', async () =
   const events = [];
   const ok = await insertReminder(occurrence, task, user, {}, { repeated: true, now, database: mockDatabase(events) });
   assert.equal(ok, true);
-  assert.deepEqual(events, ['cancel', 'refresh notification', 'insert notification', 'create delivery', 'create delivery']);
+  assert.deepEqual(events, ['cancel', 'refresh notification', 'insert notification', 'create delivery']);
 });
 
 test('the first reminder does not cancel or look up anything', async () => {
@@ -75,4 +75,21 @@ test('a snooze-expiry reminder refreshes the existing notification with the due 
   await insertReminder(occurrence, task, user, {}, { now, database });
   assert.ok(!events.includes('insert notification'));
   assert.deepEqual(events.slice(0, 3), ['cancel', 'refresh notification', 'clear finished deliveries']);
+});
+
+test('repeat reminders create only the system delivery while snooze expiry also emails', async () => {
+  const channels = async (options) => {
+    const created = [];
+    const base = mockDatabase([], { title: options.repeated ? 'Task still missed' : 'Task due' });
+    const database = {
+      collection: (name) => ({
+        ...base.collection(name),
+        updateOne: async (filter) => created.push(filter.channel),
+      }),
+    };
+    await insertReminder(occurrence, task, user, {}, { now, database, ...options });
+    return created;
+  };
+  assert.deepEqual(await channels({ repeated: true }), ['system']);
+  assert.deepEqual(await channels({}), ['system', 'email']);
 });

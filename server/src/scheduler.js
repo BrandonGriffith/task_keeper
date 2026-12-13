@@ -354,7 +354,9 @@ export async function insertReminder(
   }
   const channels = [];
   if (preferences.systemEnabled) channels.push('system');
-  if (preferences.emailEnabled) channels.push('email');
+  // 10-minute repeats only re-send the push/system alert; email goes out on the first reminder
+  // and on snooze expiry, so repeats cannot exhaust EMAIL_DAILY_LIMIT.
+  if (preferences.emailEnabled && !repeated) channels.push('email');
   for (const channel of channels) {
     await database.collection('notificationDeliveries').updateOne(
       { notificationId: notification._id, channel },
