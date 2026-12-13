@@ -274,6 +274,21 @@ export function buildHistoryRestoreUpdate() {
   return { $unset: { historyDeletedAt: '' } };
 }
 
+// Brings a task's current missed occurrences back into History (clears any
+// historyDeletedAt) when the task is archived or restored.
+async function restoreMissedOccurrencesToHistory(database, userId, taskId, session) {
+  await database.collection('occurrences').updateMany(
+    {
+      taskId,
+      userId,
+      status: 'missed',
+      supersededAt: { $exists: false },
+    },
+    buildHistoryRestoreUpdate(),
+    { session },
+  );
+}
+
 export function buildSupersedeOccurrenceUpdate(now) {
   return {
     $set: { snoozedUntil: null, supersededAt: now, activeSlot: randomUUID() },
@@ -823,16 +838,7 @@ router.delete('/:id', async (request, response) => {
       task._id,
       session,
     );
-    await database.collection('occurrences').updateMany(
-      {
-        taskId: task._id,
-        userId: request.user.id,
-        status: 'missed',
-        supersededAt: { $exists: false },
-      },
-      buildHistoryRestoreUpdate(),
-      { session },
-    );
+    await restoreMissedOccurrencesToHistory(database, request.user.id, task._id, session);
   });
   await invalidateUserReadCache(request.user.id);
   return response.status(204).end();
@@ -868,16 +874,7 @@ router.post('/:id/restore', async (request, response) => {
     if (task.archived) {
       await restoreArchivedTask(database, task, new Date(), session);
     }
-    await database.collection('occurrences').updateMany(
-      {
-        taskId: task._id,
-        userId: request.user.id,
-        status: 'missed',
-        supersededAt: { $exists: false },
-      },
-      buildHistoryRestoreUpdate(),
-      { session },
-    );
+    await restoreMissedOccurrencesToHistory(database, request.user.id, task._id, session);
   });
   await invalidateUserReadCache(request.user.id);
   return response.status(204).end();
