@@ -1291,3 +1291,23 @@ test('history page size rejects out-of-range or non-integer limits', () => {
   }
   assert.deepEqual(parseHistoryPagination({ limit: '200' }), { limit: 200, offset: 0 });
 });
+
+test('agenda occurrences use their own timezone and fall back to the task timezone', async () => {
+  const { toApiAgendaOccurrence } = await import('../src/tasks.js');
+  const dueAt = new Date('2026-05-10T09:00:00.000Z');
+  const task = { title: 'Water plants', timezone: 'Europe/Paris' };
+  const base = { _id: 'o1', taskId: 't1', dueAt, status: 'pending' };
+
+  assert.deepEqual(toApiAgendaOccurrence({ ...base, timezone: 'UTC' }, task), {
+    id: 'o1',
+    task_id: 't1',
+    title: 'Water plants',
+    timezone: 'UTC',
+    due_at: dueAt,
+    status: 'pending',
+    date_adjusted: false,
+    missed_at: null,
+    snoozed_until: null,
+  });
+  assert.equal(toApiAgendaOccurrence(base, task).timezone, 'Europe/Paris');
+});
