@@ -202,14 +202,37 @@ export function useNotifications({
     if (!user) return undefined;
     let active = true;
     const run = () => pollNotificationsRef.current?.(() => active);
+    // Skip scheduled polls in hidden tabs; catch up as soon as the tab or network returns.
+    const runIfVisible = () => {
+      if (document.visibilityState !== 'hidden') run();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') run();
+    };
     const initial = window.setTimeout(run, 0);
-    const interval = window.setInterval(run, 15_000);
+    const interval = window.setInterval(runIfVisible, 15_000);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', run);
     return () => {
       active = false;
       window.clearTimeout(initial);
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', run);
     };
   }, [user]);
+
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    update();
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   useEffect(() => {
     document.title = unreadCount > 0 ? `(${unreadCount}) task_keeper` : 'task_keeper';
@@ -308,6 +331,7 @@ export function useNotifications({
     loadingOlderNotifications,
     clearingNotifications,
     toast,
+    online,
     notify,
     resetForActivation,
     clearNotificationData,

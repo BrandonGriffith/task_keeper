@@ -2233,3 +2233,13 @@ h3,
     font-size: 16px;
   }
 }
+
+.offline-note {
+  margin: 12px clamp(22px, 5vw, 66px) 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.78rem;
+}

@@ -238,6 +238,7 @@ export default function App() {
     browserAlertsReady,
     backgroundPushReady,
     toast,
+    online,
     notify,
     setSettings,
     resetForActivation: resetNotificationsForActivation,
@@ -589,6 +590,12 @@ export default function App() {
             <button className="primary-button add-button" onClick={() => openNewTask()}>＋ New task</button>
           )}
         </header>
+
+        {!online && (
+          <p className="offline-note" role="status">
+            You’re offline — changes will sync when you’re back.
+          </p>
+        )}
 
         {pageError && (
           <div className="page-alert" role="alert">
