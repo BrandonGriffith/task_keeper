@@ -9,6 +9,7 @@ export function AuthScreen({
   darkMode,
   onThemeChange,
   startupError,
+  canRetryStartup = true,
   onRetryStartup,
   onClearStartupError,
 }) {
@@ -77,9 +78,11 @@ export function AuthScreen({
           {startupError && (
             <>
               <p className="error-message" role="alert">{startupError}</p>
-              <button type="button" className="text-button" onClick={onRetryStartup}>
-                Retry connection
-              </button>
+              {canRetryStartup && (
+                <button type="button" className="text-button" onClick={onRetryStartup}>
+                  Retry connection
+                </button>
+              )}
             </>
           )}
           {error && <p className="error-message" role="alert">{error}</p>}

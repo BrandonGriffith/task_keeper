@@ -80,6 +80,7 @@ export default function App() {
     authChecked,
     pageError,
     setPageError,
+    startupRetryable,
     activeUserId,
     sessionGeneration,
     refreshGeneration,
@@ -447,6 +448,7 @@ export default function App() {
         darkMode={darkMode}
         onThemeChange={setDarkMode}
         startupError={pageError}
+        canRetryStartup={startupRetryable}
         onClearStartupError={() => setPageError('')}
         onRetryStartup={retryStartup}
       />
