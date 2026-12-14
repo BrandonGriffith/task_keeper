@@ -66,6 +66,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Input validation uses zod in `server/src/validation.js`.
 - Tests and fixtures must never contain secret-like literals (long random-looking keys, tokens, JWT secrets, VAPID keys, credentialed URIs), even fake ones: secret scanners flag them and they are costly to scrub from history. Generate such values at run time (for example `crypto.randomBytes`), or use obviously readable placeholders. If a secret-like value is ever committed, remove it and rewrite history so it never existed.
 - Users must never see raw server or stack errors. Show short friendly messages.
+- The repository owner has GitHub's "Keep my email addresses private" and "Block command line pushes that expose my email" turned on (since 2026-12-13). Anything that must carry the owner's email uses `20675458+BrandonGriffith@users.noreply.github.com`. Never put any other personal email address in a commit, file, or pull request. This does not change how agents author their own commits.
 - Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup change.
 
 ## UI rules (the user cares about these)
