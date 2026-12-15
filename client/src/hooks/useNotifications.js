@@ -266,6 +266,7 @@ export function useNotifications({
                   icon: '/icon.svg',
                   badge: '/icon.svg',
                   tag: notification.id,
+                  renotify: true,
                   data: { url: '/' },
                 },
               )));
