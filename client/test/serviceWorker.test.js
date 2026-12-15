@@ -219,9 +219,11 @@ test('push shows the payload title, or a fallback reminder when the title is mis
   assert.equal(full.title, 'Water plants');
   assert.equal(full.options.body, 'Due now');
   assert.equal(full.options.tag, 'n1');
+  assert.equal(full.options.renotify, true);
   const untitled = await push(json({ body: 'Due now' }));
   assert.equal(untitled.title, 'task_keeper reminder');
   assert.equal(untitled.options.body, 'Due now');
+  assert.equal('renotify' in untitled.options, false);
   const invalid = await push({ json: () => { throw new SyntaxError('bad'); } });
   assert.equal(invalid.title, 'task_keeper reminder');
   assert.equal(invalid.options.body, undefined);

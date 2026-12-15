@@ -26,7 +26,8 @@ self.addEventListener('push', (event) => {
       data: { url: typeof payload.url === 'string' ? payload.url : '/' },
       icon: '/icon.svg',
       badge: '/icon.svg',
-      ...(typeof payload.tag === 'string' && payload.tag ? { tag: payload.tag } : {}),
+      // A repeat reminder reuses its tag; renotify makes it pop up again instead of swapping silently.
+      ...(typeof payload.tag === 'string' && payload.tag ? { tag: payload.tag, renotify: true } : {}),
     }),
   );
 });
