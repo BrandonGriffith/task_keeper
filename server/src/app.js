@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
@@ -15,8 +15,23 @@ import historyRouter from './history.js';
 import tasksRouter from './tasks.js';
 import { isSchedulerHealthy } from './scheduler.js';
 
-const app = express();
 const clientDist = resolve(fileURLToPath(new URL('../../build/', import.meta.url)));
+
+// Vite puts content-hashed files under assets/, so they never change and can be cached
+// for a year. Everything else (index.html, sw.js, icons) is revalidated on each load so a
+// new release reaches browsers right away.
+export function staticCacheControl(filePath, root = clientDist) {
+  const relativePath = relative(root, filePath);
+  return relativePath.startsWith(`assets${sep}`)
+    ? 'public, max-age=31536000, immutable'
+    : 'no-cache';
+}
+
+function setStaticCacheHeaders(response, filePath) {
+  response.setHeader('Cache-Control', staticCacheControl(filePath));
+}
+
+const app = express();
 
 configureProxyTrust(app);
 app.disable('x-powered-by');
@@ -103,8 +118,9 @@ app.use('/api/tasks', requireAuth, apiLimiter, historyRouter, tasksRouter);
 app.use('/api', requireAuth, apiLimiter, notificationsRouter);
 
 if (existsSync(clientDist)) {
-  app.use(express.static(clientDist));
+  app.use(express.static(clientDist, { setHeaders: setStaticCacheHeaders }));
   app.get(/^(?!\/api).*/, (_request, response) => {
+    response.setHeader('Cache-Control', 'no-cache');
     response.sendFile(resolve(clientDist, 'index.html'));
   });
 }

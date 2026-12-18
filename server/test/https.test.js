@@ -38,3 +38,16 @@ test('production rejects plain HTTP and accepts HTTPS forwarded by a trusted pro
     'max-age=15552000; includeSubDomains',
   );
 });
+
+test('hashed build assets are cached long-term and everything else is revalidated', async () => {
+  const { staticCacheControl } = await import('../src/app.js');
+  const { join } = await import('node:path');
+  const root = join('srv', 'build');
+  assert.equal(
+    staticCacheControl(join(root, 'assets', 'index-abc123.js'), root),
+    'public, max-age=31536000, immutable',
+  );
+  assert.equal(staticCacheControl(join(root, 'index.html'), root), 'no-cache');
+  assert.equal(staticCacheControl(join(root, 'sw.js'), root), 'no-cache');
+  assert.equal(staticCacheControl(join(root, 'brand-icons', 'assets.png'), root), 'no-cache');
+});

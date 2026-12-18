@@ -44,7 +44,7 @@ export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, 
                         {formatAgendaTime(dueAt, occurrence.timezone)}
                       </time>
                       <span className={`agenda-status ${isMissed ? 'agenda-status-missed' : ''}`}>
-                        {isMissed ? 'Missed' : dueNow ? 'Due' : 'Upcoming'}
+                        {isMissed ? 'Missed' : isSnoozed ? 'Snoozed' : dueNow ? 'Due' : 'Upcoming'}
                       </span>
                     </div>
                     {isSnoozed && (

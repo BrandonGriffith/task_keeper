@@ -149,7 +149,7 @@ export function CalendarView({
         </button>
       </div>
       {occurrences.length === 0 && (
-        <p className="muted calendar-empty-note">No tasks are scheduled in these calendar dates.</p>
+        <p className="muted calendar-empty-note">No tasks are scheduled for the dates shown.</p>
       )}
       <div className="calendar-grid" aria-busy={busy || undefined}>
         <div className="calendar-weekdays" aria-hidden="true">
