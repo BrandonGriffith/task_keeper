@@ -724,7 +724,7 @@ export default function App() {
 
         {!online && (
           <p className="offline-note" role="status">
-            You’re offline — changes will sync when you’re back.
+            You’re offline. Changes can’t be saved until you reconnect.
           </p>
         )}
 
@@ -780,9 +780,20 @@ export default function App() {
                     type="search"
                     value={taskSearch}
                     onChange={(event) => setTaskSearch(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && taskSearch) {
+                        event.preventDefault();
+                        setTaskSearch('');
+                      }
+                    }}
                     placeholder="Search tasks"
                   />
                 </label>
+                {taskSearch.trim() && visibleTasks.length > 0 && (
+                  <p className="muted task-search-count" role="status">
+                    Showing {visibleTasks.length} of {currentTasks.length} {currentTasks.length === 1 ? 'task' : 'tasks'}
+                  </p>
+                )}
                 {visibleTasks.length ? (
                   <div className="task-list" data-focus-list>
                     {visibleTasks.map((task) => (

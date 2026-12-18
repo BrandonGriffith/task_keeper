@@ -16,6 +16,7 @@ export function AuthScreen({
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -62,15 +63,26 @@ export function AuthScreen({
           </label>
           <label>
             Password
-            <input
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              type="password"
-              minLength="10"
-              maxLength="128"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
+            <span className="password-field">
+              <input
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                type={showPassword ? 'text' : 'password'}
+                minLength="10"
+                maxLength="128"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="quiet-button password-toggle"
+                aria-pressed={showPassword}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((current) => !current)}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </span>
             {mode === 'signup' && (
               <small>Use at least 10 characters and no more than 72 UTF-8 bytes.</small>
             )}

@@ -903,6 +903,22 @@ h3,
   outline-offset: 2px;
 }
 
+.task-search-count {
+  margin: -8px 0 14px;
+  font-size: 0.8rem;
+}
+
+.password-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.password-toggle {
+  min-height: 42px;
+}
+
 .task-card {
   --task-accent: var(--accent-teal);
   padding: 20px 22px 17px;

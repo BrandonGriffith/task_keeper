@@ -26,7 +26,7 @@ export async function api(path, options = {}) {
       },
     });
   } catch {
-    throw new ApiError('Could not connect to Task Keeper. Check your connection and try again.');
+    throw new ApiError('Could not connect to task_keeper. Check your connection and try again.');
   }
 
   if (response.status === 204) return null;

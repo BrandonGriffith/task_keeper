@@ -33,7 +33,7 @@ export function NotificationSettings({
   if (!('Notification' in window) || !('serviceWorker' in navigator)) {
     browserAlertStatus = 'Not supported by this browser';
   } else if (!window.isSecureContext) {
-    browserAlertStatus = 'Requires HTTPS or localhost';
+    browserAlertStatus = 'Browsers allow alerts only on HTTPS or localhost addresses, so they are blocked at this address';
   } else if (browserPermission === 'granted') {
     browserAlertStatus = browserAlertsReady
       ? 'Allowed; task reminders appear as browser alerts while this app is open'
@@ -45,7 +45,9 @@ export function NotificationSettings({
     ? 'No push subscription is set up in this browser'
     : 'Permission is needed to set up background push';
   if (!supportsBackgroundPush) {
-    backgroundPushStatus = 'Requires a supported browser and HTTPS or localhost';
+    backgroundPushStatus = window.isSecureContext
+      ? 'Not supported by this browser'
+      : 'Browsers allow push only on HTTPS or localhost addresses, so it is blocked at this address';
   } else if (browserPermission === 'denied') {
     backgroundPushStatus = 'Blocked in browser site settings';
   } else if (backgroundPushReady) {
