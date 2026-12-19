@@ -27,6 +27,7 @@ import {
   formatDue,
   localCalendarDate,
   localMonthString,
+  snoozeMessage,
 } from './lib/format.js';
 
 import { AgendaView } from './components/AgendaView.jsx';
@@ -96,6 +97,19 @@ export default function App() {
     handleSignedIn,
     retryStartup,
   } = useAuthSession({ resetForActivation, clearForSignOut });
+
+  // A failed action's alert is cleared when the next action starts (other alerts are left alone).
+  const actionErrorMessage = useRef('');
+  const showActionError = useCallback((message) => {
+    actionErrorMessage.current = message;
+    setPageError(message);
+  }, [setPageError]);
+  const clearActionError = useCallback(() => {
+    const message = actionErrorMessage.current;
+    if (!message) return;
+    actionErrorMessage.current = '';
+    setPageError((current) => (current === message ? '' : current));
+  }, [setPageError]);
 
   // Hoisted function declarations: they run only after the slice hooks below have rendered.
   function resetForActivation(nextUser) {
@@ -194,7 +208,7 @@ export default function App() {
     applyTaskRefresh,
     resetForActivation: resetTasksForActivation,
     clearTaskData,
-  } = useTasks({ api, activeUserId, setPageError, user, tab });
+  } = useTasks({ api, activeUserId, showActionError, clearActionError, user, tab });
 
   const {
     agenda,
@@ -236,7 +250,8 @@ export default function App() {
     api,
     activeUserId,
     refreshGeneration,
-    setPageError,
+    showActionError,
+    clearActionError,
     refreshSavedData,
     notify: (message) => notify(message),
   });
@@ -278,7 +293,8 @@ export default function App() {
     sessionGeneration,
     refreshGeneration,
     dataRefreshInFlight,
-    setPageError,
+    showActionError,
+    clearActionError,
     tab,
     agendaSection,
     pageLabel: currentPageDetails(tab, agendaSection, showArchived).label,
@@ -310,19 +326,6 @@ export default function App() {
     const message = loadErrorMessage.current;
     if (!message) return;
     loadErrorMessage.current = '';
-    setPageError((current) => (current === message ? '' : current));
-  }, [setPageError]);
-
-  // Same idea for a failed task action: it is cleared when the next action starts.
-  const actionErrorMessage = useRef('');
-  const showActionError = useCallback((message) => {
-    actionErrorMessage.current = message;
-    setPageError(message);
-  }, [setPageError]);
-  const clearActionError = useCallback(() => {
-    const message = actionErrorMessage.current;
-    if (!message) return;
-    actionErrorMessage.current = '';
     setPageError((current) => (current === message ? '' : current));
   }, [setPageError]);
 
@@ -457,7 +460,8 @@ export default function App() {
   }
 
   // Runs a task action for the signed-in user: call the API, refresh, then
-  // confirm. Errors are shown only if the same user is still signed in.
+  // confirm. successMessage may be a function of the API result. Errors are shown only if
+  // the same user is still signed in.
   async function runTaskAction(key, request, successMessage, onSuccess = () => {}, focusTarget = null) {
     if (pendingActionKeys.current.has(key)) return;
     pendingActionKeys.current.add(key);
@@ -465,9 +469,11 @@ export default function App() {
     const requestUserId = activeUserId.current;
     clearActionError();
     try {
-      await request();
+      const result = await request();
       onSuccess();
-      if (await refreshSavedData()) notify(successMessage);
+      if (await refreshSavedData()) {
+        notify(typeof successMessage === 'function' ? successMessage(result) : successMessage);
+      }
       restoreFocus(focusTarget);
     } catch (error) {
       if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
@@ -499,7 +505,7 @@ export default function App() {
     return runTaskAction(
       id,
       () => api(`/tasks/occurrences/${id}/snooze`, { method: 'POST', body: '{}' }),
-      'Reminder snoozed for 30 minutes.',
+      (result) => snoozeMessage(result?.occurrence?.snoozed_until),
       undefined,
       focusTarget,
     );

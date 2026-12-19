@@ -58,7 +58,8 @@ export function useNotifications({
   sessionGeneration,
   refreshGeneration,
   dataRefreshInFlight = { current: 0 },
-  setPageError,
+  showActionError,
+  clearActionError,
   tab,
   agendaSection,
   pageLabel = '',
@@ -391,7 +392,7 @@ export function useNotifications({
     } catch (error) {
       if (activeUserId.current !== requestUserId) return;
       console.error('Could not refresh notifications after a successful change.', error);
-      setPageError(savedButNotLoadedMessage);
+      showActionError(savedButNotLoadedMessage);
     }
   }
 
@@ -414,6 +415,7 @@ export function useNotifications({
 
   function beginNotificationRequest(id) {
     if (pendingNotificationKeys.current.has(id)) return false;
+    clearActionError();
     pendingNotificationKeys.current.add(id);
     setPendingNotificationIds(new Set(pendingNotificationKeys.current));
     return true;
@@ -437,7 +439,7 @@ export function useNotifications({
       try {
         await api(`/notifications/${notification.id}`, { method: 'DELETE' });
       } catch (error) {
-        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+        if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
         return;
       }
       if (activeUserId.current !== requestUserId) return;
@@ -460,6 +462,7 @@ export function useNotifications({
     notificationGeneration.current += 1;
     notificationLoadInFlight.current = false;
     setLoadingOlderNotifications(false);
+    clearActionError();
     setClearingNotifications(true);
     try {
       await api('/notifications', { method: 'DELETE' });
@@ -468,7 +471,7 @@ export function useNotifications({
       if (await refreshSavedData()) notify('Notifications cleared.');
       focusHeadingIfLost();
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
     } finally {
       setClearingNotifications(false);
     }
@@ -484,7 +487,7 @@ export function useNotifications({
       try {
         await api(`/notifications/${notification.id}/read`, { method: 'PATCH', body: '{}' });
       } catch (error) {
-        if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+        if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
         return;
       }
       if (activeUserId.current !== requestUserId) return;
@@ -501,6 +504,7 @@ export function useNotifications({
     const requestGeneration = ++notificationGeneration.current;
     const request = {};
     notificationLoadInFlight.current = request;
+    clearActionError();
     setLoadingOlderNotifications(true);
     try {
       const query = new URLSearchParams({
@@ -516,7 +520,7 @@ export function useNotifications({
       notificationPageCount.current += 1;
     } catch (error) {
       if (activeUserId.current === requestUserId && notificationGeneration.current === requestGeneration) {
-        setPageError(friendlyErrorMessage(error));
+        showActionError(friendlyErrorMessage(error));
       }
     } finally {
       if (notificationLoadInFlight.current === request) {

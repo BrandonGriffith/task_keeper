@@ -128,6 +128,17 @@ export function formatCalendarTime(instant) {
   }).format(new Date(instant));
 }
 
+// Snoozing again extends the current snooze, and a snooze never runs past the due day, so the
+// confirmation names the actual time instead of assuming 30 minutes.
+export function snoozeMessage(snoozedUntil, now = new Date()) {
+  if (!snoozedUntil) return 'Reminder snoozed.';
+  const until = new Date(snoozedUntil);
+  const day = localDateKey(until) === localDateKey(now)
+    ? ''
+    : ` on ${new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(until)}`;
+  return `Reminder snoozed until ${formatCalendarTime(until)}${day}.`;
+}
+
 export function localCalendarDate(year, monthIndex, day) {
   const date = new Date(0);
   date.setFullYear(year, monthIndex, day);

@@ -3,7 +3,7 @@ import { friendlyErrorMessage } from '../api.js';
 import { keepIfSame } from '../lib/equality.js';
 
 // Active and archived task lists, task search, and the archived-view restore effect.
-export function useTasks({ api, activeUserId, setPageError, user, tab }) {
+export function useTasks({ api, activeUserId, showActionError, clearActionError, user, tab }) {
   const [tasks, setTasks] = useState([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskSearch, setTaskSearch] = useState('');
@@ -50,6 +50,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     const request = ++archivedOpenGeneration.current;
     const isCurrent = () => activeUserId.current === requestUserId
       && archivedOpenGeneration.current === request;
+    clearActionError();
     setLoadingArchived(true);
     setArchivedError(false);
     try {
@@ -61,7 +62,7 @@ export function useTasks({ api, activeUserId, setPageError, user, tab }) {
     } catch (error) {
       if (isCurrent()) {
         setArchivedError(true);
-        setPageError(friendlyErrorMessage(error));
+        showActionError(friendlyErrorMessage(error));
       }
     } finally {
       if (isCurrent()) setLoadingArchived(false);

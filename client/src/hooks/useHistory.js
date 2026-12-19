@@ -20,7 +20,8 @@ export function useHistory({
   api,
   activeUserId,
   refreshGeneration,
-  setPageError,
+  showActionError,
+  clearActionError,
   refreshSavedData,
   notify,
 }) {
@@ -115,6 +116,7 @@ export function useHistory({
     if (pendingDeleteIds.current.has(item.id)) return;
     const focusTarget = captureFocusTarget(document.activeElement);
     const requestUserId = activeUserId.current;
+    clearActionError();
     pendingDeleteIds.current.add(item.id);
     setPendingHistoryIds(new Set(pendingDeleteIds.current));
     refreshGeneration.current += 1;
@@ -127,7 +129,7 @@ export function useHistory({
       if (await refreshSavedData()) notify('History entry deleted.');
       restoreFocus(focusTarget);
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
     } finally {
       pendingDeleteIds.current.delete(item.id);
       setPendingHistoryIds(new Set(pendingDeleteIds.current));
@@ -143,6 +145,7 @@ export function useHistory({
     historyGeneration.current += 1;
     historyLoadInFlight.current = false;
     setLoadingOlderHistory(false);
+    clearActionError();
     setClearingHistory(true);
     try {
       await api('/tasks/history', { method: 'DELETE' });
@@ -151,7 +154,7 @@ export function useHistory({
       if (await refreshSavedData()) notify('History cleared.');
       focusHeadingIfLost();
     } catch (error) {
-      if (activeUserId.current === requestUserId) setPageError(friendlyErrorMessage(error));
+      if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
     } finally {
       setClearingHistory(false);
     }
@@ -163,6 +166,7 @@ export function useHistory({
     const requestGeneration = ++historyGeneration.current;
     const request = {};
     historyLoadInFlight.current = request;
+    clearActionError();
     setLoadingOlderHistory(true);
     try {
       const query = new URLSearchParams({
@@ -177,7 +181,7 @@ export function useHistory({
       historyPageCount.current += 1;
     } catch (error) {
       if (activeUserId.current === requestUserId && historyGeneration.current === requestGeneration) {
-        setPageError(friendlyErrorMessage(error));
+        showActionError(friendlyErrorMessage(error));
       }
     } finally {
       if (historyLoadInFlight.current === request) {

@@ -92,3 +92,13 @@ test('time labels name the zone only when the task zone differs from the viewer 
   assert.ok(formatAgendaTime(instant, other).includes('task time'));
   assert.equal(formatCalendarTime(instant, other), formatCalendarTime(instant, local));
 });
+
+test('snooze confirmation names the actual snooze time, and the day when it is not today', async () => {
+  const { snoozeMessage, formatCalendarTime } = await import('../src/lib/format.js');
+  const now = new Date(2030, 0, 15, 23, 45);
+  const sameDay = new Date(2030, 0, 15, 23, 59);
+  const nextDay = new Date(2030, 0, 16, 0, 0);
+  assert.equal(snoozeMessage(sameDay.toISOString(), now), `Reminder snoozed until ${formatCalendarTime(sameDay)}.`);
+  assert.match(snoozeMessage(nextDay.toISOString(), now), / on \S+\.$/);
+  assert.equal(snoozeMessage(undefined, now), 'Reminder snoozed.');
+});

@@ -61,10 +61,13 @@ export function AuthScreen({
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
-          <label>
-            Password
+          {/* The label names only the input; wrapping the button too would add it to the name. */}
+          <div className="form-field">
+            <label htmlFor="auth-password">Password</label>
             <span className="password-field">
               <input
+                id="auth-password"
+                aria-describedby={mode === 'signup' ? 'auth-password-help' : undefined}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 type={showPassword ? 'text' : 'password'}
                 minLength="10"
@@ -84,9 +87,9 @@ export function AuthScreen({
               </button>
             </span>
             {mode === 'signup' && (
-              <small>Use at least 10 characters and no more than 72 UTF-8 bytes.</small>
+              <small id="auth-password-help">Use at least 10 characters and no more than 72 UTF-8 bytes.</small>
             )}
-          </label>
+          </div>
           {startupError && (
             <>
               <p className="error-message" role="alert">{startupError}</p>

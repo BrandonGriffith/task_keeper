@@ -30,6 +30,9 @@ function requestWithContinue(url, headers) {
 test('the development proxy supplies a trustworthy client IP for authentication limits', async (t) => {
   const app = express();
   configureProxyTrust(app, 'loopback');
+  // Read each body before replying, as the real API does. Replying first closes the socket with
+  // unread data, which can reset it and make the proxy answer 502.
+  app.use(express.raw({ type: () => true }));
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 10 }));
   app.use('/api', (request, response) => {
     response.json({
