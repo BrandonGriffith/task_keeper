@@ -1344,6 +1344,22 @@ h3,
   font-size: 0.68rem;
 }
 
+.calendar-event-status {
+  color: var(--accent-teal);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.calendar-event-missed {
+  border-left-color: var(--accent-coral);
+  background: color-mix(in srgb, var(--accent-coral) 10%, var(--paper));
+}
+
+.calendar-event-missed time,
+.calendar-event-missed .calendar-event-status {
+  color: var(--accent-coral);
+}
+
 .calendar-day-view {
   display: grid;
   gap: 20px;
@@ -2296,6 +2312,7 @@ h3,
   }
 
   .calendar-event time,
+  .calendar-event-status,
   .calendar-event-adjusted {
     font-size: 0.62rem;
   }

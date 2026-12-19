@@ -25,7 +25,9 @@ export function TaskCard({
   const canComplete = dueDay !== null
     && dueDay === dateKeyInTimezone(now, task.timezone);
   const completeHelpId = `complete-help-${task.id}-${task.occurrence_id ?? task.due_at ?? 'none'}`;
-  const completeHelp = task.archived || canComplete && isOpen ? null
+  // Past Calendar entries carry their outcome without an open occurrence to act on.
+  const isFinished = !isOpen && (task.occurrence_status === 'completed' || task.occurrence_status === 'missed');
+  const completeHelp = task.archived || isFinished || canComplete && isOpen ? null
     : isOpen ? 'Can be completed on the due day'
       : showDisabledComplete ? 'Only the current occurrence can be completed' : null;
   const isMissed = task.occurrence_status === 'missed';
@@ -33,6 +35,7 @@ export function TaskCard({
   const dueLabel = isSnoozed
     ? 'Snoozed until'
     : isMissed ? 'Missed occurrence'
+      : task.occurrence_status === 'completed' ? 'Completed'
       : isOpen ? 'Next due'
         : task.frequency === 'once'
           ? task.one_time_completed_at ? 'Completed' : task.next_due_at ? 'Scheduled for' : 'No upcoming occurrence'
@@ -71,7 +74,7 @@ export function TaskCard({
           {completeHelp && <p className="helper-text" id={completeHelpId}>{completeHelp}</p>}
         </div>
         <div className="task-actions">
-          {!task.archived && (isOpen || showDisabledComplete) && (
+          {!task.archived && (isOpen || (showDisabledComplete && !isFinished)) && (
             <>
               <button
                 className="secondary-button small-button"

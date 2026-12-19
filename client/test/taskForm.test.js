@@ -356,6 +356,41 @@ test('calendar renders a full month grid, navigation, and scheduled task entries
   });
 });
 
+test('calendar marks completed and missed occurrences in the grid and day view', async () => {
+  await withAppModule(async ({ CalendarView }) => {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const task = {
+      id: 'task-1', title: 'Water plants', description: '', frequency: 'daily', due_time: '09:00', timezone, archived: false,
+    };
+    const entry = (day, status) => ({
+      id: `task-1:${day}`, task_id: 'task-1', title: 'Water plants', timezone,
+      due_at: new Date(2030, 0, day, 9).toISOString(), date_adjusted: false, status,
+    });
+    const props = {
+      month: new Date(2030, 0, 1),
+      now: new Date(2030, 0, 15, 8),
+      occurrences: [entry(13, 'completed'), entry(14, 'missed'), entry(15, null)],
+      tasks: [task],
+      onMonthChange: () => {},
+      onGoToToday: () => {},
+    };
+    const render = (extra) => renderToStaticMarkup(React.createElement(CalendarView, { ...props, ...extra }));
+
+    const grid = render({ selectedDate: null });
+    assert.match(grid, /Water plants \(completed\)/);
+    assert.match(grid, /Water plants \(missed\)/);
+    assert.equal((grid.match(/class="calendar-event-status"/g) ?? []).length, 2);
+
+    const completed = render({ selectedDate: '2030-01-13' });
+    assert.match(completed, /class="due-label">Completed</);
+    assert.doesNotMatch(completed, />Complete<\/button>/);
+    const missed = render({ selectedDate: '2030-01-14' });
+    assert.match(missed, /class="due-label">Missed occurrence</);
+    assert.doesNotMatch(missed, />Complete<\/button>/);
+    assert.match(render({ selectedDate: '2030-01-15' }), /disabled="">Complete<\/button>/);
+  });
+});
+
 test("calendar Today button opens today's task list", async () => {
   await withAppModule(async ({ CalendarView }, setSaving) => {
     let selectedDate = null;

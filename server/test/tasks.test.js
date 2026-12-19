@@ -22,6 +22,7 @@ import {
   deleteArchivedTaskBatch,
   firstOccurrenceForTaskEdit,
   loadAgendaOccurrences,
+  calendarOutcomes,
   loadCalendarOccurrences,
   occurrenceCanBeActedOn,
   restoreArchivedTask,
@@ -34,8 +35,21 @@ import {
 
 test('calendar schedule projection includes only active tasks owned by the user', async () => {
   let filter;
+  let occurrenceFilter;
   const database = {
     collection(name) {
+      if (name === 'occurrences') {
+        return {
+          find: (query) => {
+            occurrenceFilter = query;
+            return {
+              toArray: async () => [{
+                taskId: 'task-1', dueAt: new Date('2026-02-28T09:00:00.000Z'), status: 'completed',
+              }],
+            };
+          },
+        };
+      }
       assert.equal(name, 'tasks');
       return {
         find: (query) => {
@@ -62,6 +76,14 @@ test('calendar schedule projection includes only active tasks owned by the user'
   );
 
   assert.deepEqual(filter, { userId: 'user-1', archived: false });
+  assert.deepEqual(occurrenceFilter, {
+    userId: 'user-1',
+    dueAt: {
+      $gte: new Date('2026-02-01T00:00:00.000Z'),
+      $lt: new Date('2026-03-01T00:00:00.000Z'),
+    },
+  });
+  assert.equal(occurrences[0].status, 'completed');
   assert.deepEqual(occurrences.map((occurrence) => ({
     task_id: occurrence.task_id,
     title: occurrence.title,
@@ -73,6 +95,20 @@ test('calendar schedule projection includes only active tasks owned by the user'
     due_at: '2026-02-28T09:00:00.000Z',
     date_adjusted: true,
   }]);
+});
+
+test('calendar outcomes keep expired misses and let reopened occurrences win', () => {
+  const dueAt = new Date('2026-02-28T09:00:00.000Z');
+  const outcome = (...rows) => calendarOutcomes(
+    rows.map((row) => ({ taskId: 'task', dueAt, ...row })),
+  ).get(`task:${dueAt.toISOString()}`);
+  const supersededAt = new Date('2026-03-01T00:00:00.000Z');
+
+  assert.equal(outcome({ status: 'missed', supersededAt }), 'missed');
+  assert.equal(outcome({ status: 'missed', supersededAt }, { status: 'completed' }), 'completed');
+  assert.equal(outcome({ status: 'completed' }, { status: 'pending' }), null);
+  assert.equal(outcome({ status: 'completed' }, { status: 'pending', supersededAt }), 'completed');
+  assert.equal(outcome({ status: 'pending', supersededAt }), undefined);
 });
 
 function occurrenceDatabase(rows) {

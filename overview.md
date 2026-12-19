@@ -330,7 +330,7 @@ All endpoints use the `/api` prefix and return JSON except where noted. In devel
 | `GET` | `/api/tasks` | Lists active tasks |
 | `GET` | `/api/tasks?archived=true` | Lists archived tasks |
 | `GET` | `/api/tasks/agenda` | Lists active open occurrences due within the next seven days or still actionable on their local due day |
-| `GET` | `/api/tasks/calendar?start_at=...&end_at=...` | Projects active task schedules into a validated calendar range of up to 43 days |
+| `GET` | `/api/tasks/calendar?start_at=...&end_at=...` | Projects active task schedules into a validated calendar range of up to 43 days; each entry's `status` is `completed`, `missed`, or `null` (open or upcoming) |
 | `POST` | `/api/tasks` | Creates a one-time or recurring task |
 | `PATCH` | `/api/tasks/:id` | Updates a task and its open future schedule |
 | `DELETE` | `/api/tasks/:id` | Archives a task without deleting history |

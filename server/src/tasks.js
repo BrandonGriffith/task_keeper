@@ -334,10 +334,32 @@ export async function loadAgendaOccurrences(database, userId, now = new Date()) 
   });
 }
 
+// What became of each scheduled time that already has an occurrence row: 'completed', 'missed',
+// or null while it is still open. Expired missed rows are superseded but still count as missed;
+// a reopened (pending) row outranks an earlier outcome for the same time.
+export function calendarOutcomes(occurrences) {
+  const rank = { missed: 1, completed: 2, pending: 3 };
+  const statuses = new Map();
+  for (const occurrence of occurrences) {
+    if (occurrence.status === 'pending' && occurrence.supersededAt) continue;
+    const key = `${occurrence.taskId}:${occurrence.dueAt.toISOString()}`;
+    const known = statuses.get(key);
+    if (!known || rank[occurrence.status] > rank[known]) statuses.set(key, occurrence.status);
+  }
+  return new Map([...statuses].map(([key, status]) => [key, status === 'pending' ? null : status]));
+}
+
 export async function loadCalendarOccurrences(database, userId, startAt, endAt) {
   const tasks = await database.collection('tasks')
     .find({ userId, archived: false })
     .toArray();
+  if (!tasks.length) return [];
+  const outcomes = calendarOutcomes(await database.collection('occurrences')
+    .find(
+      { userId, dueAt: { $gte: startAt, $lt: endAt } },
+      { projection: { taskId: 1, dueAt: 1, status: 1, supersededAt: 1 } },
+    )
+    .toArray());
   return tasks
     .flatMap((task) => scheduledOccurrencesBetween(task, startAt, endAt)
       .map(({ dueAt, dateAdjusted }) => ({
@@ -347,6 +369,7 @@ export async function loadCalendarOccurrences(database, userId, startAt, endAt) 
         timezone: task.timezone,
         due_at: dueAt,
         date_adjusted: dateAdjusted,
+        status: outcomes.get(`${task._id}:${dueAt.toISOString()}`) ?? null,
       })))
     .sort((left, right) => (
       left.due_at - right.due_at || left.id.localeCompare(right.id)

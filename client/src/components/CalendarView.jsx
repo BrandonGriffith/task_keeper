@@ -171,7 +171,9 @@ export function CalendarView({
                 key={dateKey}
                 data-date={localDateString(day)}
                 aria-label={`View tasks for ${dayLabel}${dayOccurrences.length
-                  ? `: ${dayOccurrences.map((occurrence) => occurrence.title).join(', ')}`
+                  ? `: ${dayOccurrences.map((occurrence) => (
+                    occurrence.status ? `${occurrence.title} (${occurrence.status})` : occurrence.title
+                  )).join(', ')}`
                   : ': no tasks'}`}
                 disabled={!isSupportedDate}
                 onClick={() => setSelectedDate(localDateString(day))}
@@ -186,7 +188,7 @@ export function CalendarView({
                       const dueAt = new Date(occurrence.due_at);
                       return (
                         <span
-                          className="calendar-event"
+                          className={`calendar-event ${occurrence.status ? `calendar-event-${occurrence.status}` : ''}`}
                           key={occurrence.id}
                           title={`${occurrence.title} · ${formatAgendaTime(dueAt, occurrence.timezone)}`}
                           aria-label={`${occurrence.title}, ${formatAgendaTime(dueAt, occurrence.timezone)}`}
@@ -195,6 +197,11 @@ export function CalendarView({
                             {formatCalendarTime(dueAt, occurrence.timezone)}
                           </time>
                           <span>{occurrence.title}</span>
+                          {occurrence.status && (
+                            <small className="calendar-event-status">
+                              {occurrence.status === 'completed' ? '✓ Done' : 'Missed'}
+                            </small>
+                          )}
                           {occurrence.date_adjusted && (
                             <small className="calendar-event-adjusted">Adjusted</small>
                           )}
@@ -292,7 +299,7 @@ export function CalendarDayView({
                     ...occurrence.task,
                     due_at: occurrence.due_at,
                     occurrence_id: occurrence.open_occurrence_id,
-                    occurrence_status: occurrence.open_occurrence_status,
+                    occurrence_status: occurrence.open_occurrence_status ?? occurrence.status ?? null,
                     snoozed_until: occurrence.open_snoozed_until,
                     date_adjusted: occurrence.date_adjusted,
                   }}
