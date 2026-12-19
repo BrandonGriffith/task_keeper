@@ -908,6 +908,11 @@ h3,
   font-size: 0.8rem;
 }
 
+.form-field {
+  display: grid;
+  gap: 8px;
+}
+
 .password-field {
   display: grid;
   grid-template-columns: 1fr auto;
