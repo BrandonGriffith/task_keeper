@@ -51,6 +51,9 @@ export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, 
                         {isMissed ? 'Missed' : isSnoozed ? 'Snoozed' : dueNow ? 'Due' : 'Upcoming'}
                       </span>
                     </div>
+                    {occurrence.description && (
+                      <p className="agenda-notes">{occurrence.description}</p>
+                    )}
                     {isSnoozed && (
                       <p className="agenda-snooze-note">
                         Snoozed until {formatAgendaTime(occurrence.snoozed_until, occurrence.timezone)}

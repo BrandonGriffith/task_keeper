@@ -133,6 +133,14 @@ export function formatCalendarTime(instant) {
   }).format(new Date(instant));
 }
 
+// How a History entry ended. A task completed after being marked missed is a success, so only
+// the label (not the missed icon or color) says it was late.
+export function historyOutcome({ status, missed_at: missedAt }) {
+  if (status === 'completed') return { missed: false, label: missedAt ? 'Completed late' : 'Completed' };
+  if (status === 'missed') return { missed: true, label: 'Missed' };
+  return { missed: false, label: 'Upcoming' };
+}
+
 // Snoozing again extends the current snooze, and a snooze never runs past the due day, so the
 // confirmation names the actual time instead of assuming 30 minutes.
 export function snoozeMessage(snoozedUntil, now = new Date()) {

@@ -26,9 +26,11 @@ export function useTasks({ api, activeUserId, showActionError, clearActionError,
     setLoadingArchived(false);
   }
 
-  // Leaving the archived view also cancels an open that is still loading.
+  // Leaving the archived view also cancels an open that is still loading. A search belongs to
+  // the list it was typed for, so switching lists starts unfiltered.
   function setShowArchived(value) {
     if (!value) cancelArchivedOpen();
+    if (value !== showArchived) setTaskSearch('');
     setShowArchivedState(value);
   }
 
@@ -58,6 +60,7 @@ export function useTasks({ api, activeUserId, showActionError, clearActionError,
       if (!isCurrent()) return;
       setArchivedTasks(result.tasks.map((task) => ({ ...task, archived: true })));
       setArchivedLoaded(true);
+      if (!showArchived) setTaskSearch('');
       setShowArchivedState(true);
     } catch (error) {
       if (isCurrent()) {

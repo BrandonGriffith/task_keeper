@@ -3,6 +3,10 @@ self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
+// Browsers do not reliably draw SVG notification icons, so use a PNG. No badge is set: it must
+// be a one-color silhouette, and without one the browser shows its own.
+const notificationIcon = '/brand-icons/metal.png';
+
 const fallbackNotificationTitle = 'task_keeper reminder';
 
 // Every push shows a notification (browsers require it for push subscriptions); a payload
@@ -24,8 +28,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       ...(typeof payload.body === 'string' ? { body: payload.body } : {}),
       data: { url: typeof payload.url === 'string' ? payload.url : '/' },
-      icon: '/icon.svg',
-      badge: '/icon.svg',
+      icon: notificationIcon,
       // A repeat reminder reuses its tag; renotify makes it pop up again instead of swapping silently.
       ...(typeof payload.tag === 'string' && payload.tag ? { tag: payload.tag, renotify: true } : {}),
     }),

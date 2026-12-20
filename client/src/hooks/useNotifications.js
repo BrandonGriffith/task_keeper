@@ -15,6 +15,12 @@ export function documentTitleFor(unreadCount, pageLabel) {
   return `${unreadCount > 0 ? `(${unreadCount}) ` : ''}${page}task_keeper`;
 }
 
+// Short confirmations stay 3.2 seconds; longer messages such as reminders get reading time,
+// up to 10 seconds.
+export function toastDurationMs(message) {
+  return Math.min(Math.max(3_200, 1_000 + String(message).length * 65), 10_000);
+}
+
 export function sameNotifications(current, next) {
   return current.length === next.length && current.every((notification, index) => {
     const candidate = next[index];
@@ -144,7 +150,7 @@ export function useNotifications({
     toastTimer.current = window.setTimeout(() => {
       toastTimer.current = null;
       setToast('');
-    }, 3200);
+    }, toastDurationMs(message));
   }
 
   // Reports a background reload of `requestView` to App, but only while that view is still
@@ -264,8 +270,8 @@ export function useNotifications({
                 notification.title,
                 {
                   body: notification.body,
-                  icon: '/icon.svg',
-                  badge: '/icon.svg',
+                  // A PNG without a badge, for the same reasons as in public/sw.js.
+                  icon: '/brand-icons/metal.png',
                   tag: notification.id,
                   renotify: true,
                   data: { url: '/' },

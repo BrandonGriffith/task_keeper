@@ -696,3 +696,22 @@ test('archived cards show the paused schedule, not a stale due date or missed st
     assert.doesNotMatch(completed, /Schedule paused/);
   });
 });
+
+test('agenda items show the task notes when there are any', async () => {
+  await withAppModule(async ({ AgendaView }) => {
+    const occurrence = {
+      title: 'Water the plants', timezone: 'UTC', due_at: '2030-01-02T12:00:00.000Z', status: 'pending',
+    };
+    const html = renderToStaticMarkup(React.createElement(AgendaView, {
+      now: new Date('2030-01-02T10:00:00.000Z'),
+      occurrences: [
+        { ...occurrence, id: 'with-notes', description: 'Use the blue can' },
+        { ...occurrence, id: 'without-notes', description: '' },
+      ],
+      onComplete: () => {},
+      onSnooze: () => {},
+    }));
+    assert.equal((html.match(/class="agenda-notes"/g) ?? []).length, 1);
+    assert.match(html, /Use the blue can/);
+  });
+});
