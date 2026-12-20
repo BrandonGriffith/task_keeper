@@ -906,6 +906,11 @@ export async function snoozeOccurrence(userId, occurrenceId, {
       { ...taskSchedule(task), timezone },
       occurrence.dueAt,
     );
+    // Already snoozed to the end of the due day: another snooze would change nothing but the
+    // snooze history, so say so instead of reporting success.
+    if (occurrence.snoozedUntil && occurrence.snoozedUntil >= dueDayEndsAt) {
+      throw new HttpError(409, 'This task is already snoozed until the end of its due day');
+    }
     return database.collection('occurrences').findOneAndUpdate(
       filter,
       buildSnoozeUpdate(now, dueDayEndsAt),

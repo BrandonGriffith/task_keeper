@@ -72,11 +72,16 @@ export function formatDue(instant, timezone) {
   return formatterFor(foreign ? dueZonedFormatters : dueFormatters, timezone, options).format(new Date(instant));
 }
 
-export function formatOneTimeSchedule(date, time) {
+// A saved HH:MM time, naming the task's zone only when it differs from the viewer's.
+export function formatScheduleTime(time, timezone) {
+  if (!time) return 'No open occurrence';
+  const text = oneTimeTimeFormatter.format(new Date(`2000-01-01T${time.slice(0, 5)}:00.000Z`));
+  return isForeignTimezone(timezone) ? `${text} (${timezone})` : text;
+}
+
+export function formatOneTimeSchedule(date, time, timezone) {
   if (!date || !time) return 'No open occurrence';
-  return `${oneTimeDateFormatter.format(new Date(`${date}T00:00:00.000Z`))} · ${
-    oneTimeTimeFormatter.format(new Date(`2000-01-01T${time}:00.000Z`))
-  }`;
+  return `${oneTimeDateFormatter.format(new Date(`${date}T00:00:00.000Z`))} · ${formatScheduleTime(time, timezone)}`;
 }
 
 export function dateKeyInTimezone(instant, timezone) {

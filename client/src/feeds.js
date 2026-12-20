@@ -1,10 +1,12 @@
 import { ApiError } from './api.js';
 
-export async function loadHistoryPages(api, pageCount) {
+// status is 'all', 'completed' or 'missed'.
+export async function loadHistoryPages(api, pageCount, status = 'all') {
   let cursor = null;
   const occurrences = [];
   for (let page = 0; page < pageCount; page += 1) {
     const query = new URLSearchParams({ limit: '100' });
+    if (status !== 'all') query.set('status', status);
     if (cursor) {
       query.set('before_due_at', cursor.due_at);
       query.set('before_id', cursor.id);

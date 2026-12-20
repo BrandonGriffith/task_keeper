@@ -2,6 +2,7 @@ import {
   dateKeyInTimezone,
   formatDue,
   formatOneTimeSchedule,
+  formatScheduleTime,
   frequencyLabel,
 } from '../lib/format.js';
 
@@ -17,7 +18,10 @@ export function TaskCard({
   busy = false,
   now = new Date(),
 }) {
-  const isOpen = Boolean(task.occurrence_id);
+  // Archiving pauses a task but keeps its open occurrence, whose date soon goes stale. An
+  // archived card therefore shows the saved schedule instead of that occurrence's state.
+  const isOpen = !task.archived && Boolean(task.occurrence_id);
+  const occurrenceStatus = task.archived ? null : task.occurrence_status;
   const dueNow = task.due_at && new Date(task.due_at) <= now;
   const dueDay = task.due_at && task.timezone
     ? dateKeyInTimezone(new Date(task.due_at), task.timezone)
@@ -26,16 +30,18 @@ export function TaskCard({
     && dueDay === dateKeyInTimezone(now, task.timezone);
   const completeHelpId = `complete-help-${task.id}-${task.occurrence_id ?? task.due_at ?? 'none'}`;
   // Past Calendar entries carry their outcome without an open occurrence to act on.
-  const isFinished = !isOpen && (task.occurrence_status === 'completed' || task.occurrence_status === 'missed');
+  const isFinished = !isOpen && (occurrenceStatus === 'completed' || occurrenceStatus === 'missed');
   const completeHelp = task.archived || isFinished || canComplete && isOpen ? null
     : isOpen ? 'Can be completed on the due day'
       : showDisabledComplete ? 'Only the current occurrence can be completed' : null;
-  const isMissed = task.occurrence_status === 'missed';
-  const isSnoozed = task.snoozed_until && new Date(task.snoozed_until) > now;
+  const isMissed = occurrenceStatus === 'missed';
+  const isSnoozed = !task.archived && task.snoozed_until && new Date(task.snoozed_until) > now;
   const dueLabel = isSnoozed
     ? 'Snoozed until'
     : isMissed ? 'Missed occurrence'
-      : task.occurrence_status === 'completed' ? 'Completed'
+      : occurrenceStatus === 'completed' ? 'Completed'
+      : task.archived && (task.frequency !== 'once' || (task.next_due_at && !task.one_time_completed_at))
+        ? 'Schedule paused'
       : isOpen ? 'Next due'
         : task.frequency === 'once'
           ? task.one_time_completed_at ? 'Completed' : task.next_due_at ? 'Scheduled for' : 'No upcoming occurrence'
@@ -43,8 +49,10 @@ export function TaskCard({
   const displayedDue = isSnoozed ? task.snoozed_until : task.due_at;
   // A finished entry may come from an earlier date of a one-time task, so show its own due time.
   const dueText = task.frequency === 'once' && !isOpen && !isFinished
-    ? formatOneTimeSchedule(task.due_date, task.due_time)
-    : formatDue(displayedDue, task.timezone);
+    ? formatOneTimeSchedule(task.due_date, task.due_time, task.timezone)
+    : task.archived
+      ? formatScheduleTime(task.due_time, task.timezone)
+      : formatDue(displayedDue, task.timezone);
   return (
     <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`} data-focus-item={task.id}>
       <div className="task-card-top">
@@ -69,7 +77,7 @@ export function TaskCard({
         <div>
           <p className="due-label">{dueLabel}</p>
           <p className="due-date">{dueText}</p>
-          {task.date_adjusted && (
+          {task.date_adjusted && !task.archived && (
             <p className="adjustment-note">Moved to this month’s last day; see notification history.</p>
           )}
           {completeHelp && <p className="helper-text" id={completeHelpId}>{completeHelp}</p>}
