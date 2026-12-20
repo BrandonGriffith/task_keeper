@@ -1140,8 +1140,10 @@ test('agenda includes upcoming slots and actionable same-day occurrences for act
     collection(name) {
       if (name === 'tasks') {
         return {
-          find(filter) {
+          find(filter, options) {
             taskFilter = filter;
+            // The notes shown in the Agenda must be part of what is loaded.
+            assert.equal(options.projection.description, 1);
             return { toArray: async () => [task] };
           },
         };
@@ -1430,13 +1432,14 @@ test('history page size rejects out-of-range or non-integer limits', () => {
 test('agenda occurrences use their own timezone and fall back to the task timezone', async () => {
   const { toApiAgendaOccurrence } = await import('../src/tasks.js');
   const dueAt = new Date('2026-05-10T09:00:00.000Z');
-  const task = { title: 'Water plants', timezone: 'Europe/Paris' };
+  const task = { title: 'Water plants', description: 'Use the blue can', timezone: 'Europe/Paris' };
   const base = { _id: 'o1', taskId: 't1', dueAt, status: 'pending' };
 
   assert.deepEqual(toApiAgendaOccurrence({ ...base, timezone: 'UTC' }, task), {
     id: 'o1',
     task_id: 't1',
     title: 'Water plants',
+    description: 'Use the blue can',
     timezone: 'UTC',
     due_at: dueAt,
     status: 'pending',

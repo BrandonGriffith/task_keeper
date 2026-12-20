@@ -25,6 +25,7 @@ import {
   notificationDateFormatter,
   filterTasksByQuery,
   formatDue,
+  historyOutcome,
   localCalendarDate,
   localMonthString,
   snoozeMessage,
@@ -884,8 +885,11 @@ export default function App() {
                 <div className="history-list" data-focus-list>
                   {history.map((item) => (
                     <article key={item.id} className="history-item" data-focus-item={item.id}>
-                      <span className={`history-icon ${item.missed_at ? 'history-missed' : 'history-complete'}`}>
-                        {item.missed_at ? '!' : '✓'}
+                      <span
+                        className={`history-icon ${historyOutcome(item).missed ? 'history-missed' : 'history-complete'}`}
+                        aria-hidden="true"
+                      >
+                        {historyOutcome(item).missed ? '!' : '✓'}
                       </span>
                       <div className="history-main">
                         <h3 title={item.title}>{item.title}</h3>
@@ -899,10 +903,8 @@ export default function App() {
                           <p>Completed {formatDue(item.completed_at, item.timezone)}</p>
                         )}
                       </div>
-                      <span className={`history-status ${item.status === 'missed' ? 'missed-text' : ''}`}>
-                        {item.status === 'completed'
-                          ? item.missed_at ? 'Completed late' : 'Completed'
-                          : item.status === 'missed' ? 'Missed' : 'Upcoming'}
+                      <span className={`history-status ${historyOutcome(item).missed ? 'missed-text' : ''}`}>
+                        {historyOutcome(item).label}
                       </span>
                       <button
                         className="quiet-button danger-button history-delete"

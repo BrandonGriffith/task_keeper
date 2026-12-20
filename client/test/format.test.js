@@ -120,3 +120,11 @@ test('saved schedule times name the timezone only when it is not the viewer’s'
   assert.doesNotMatch(formatScheduleTime('09:00', localTimezone()), /\(/);
   assert.doesNotMatch(formatOneTimeSchedule('2026-03-01', '09:00', localTimezone()), /\(/);
 });
+
+test('a task completed late counts as completed in History, not missed', async () => {
+  const { historyOutcome } = await import('../src/lib/format.js');
+  const missedAt = '2026-03-01T09:01:00.000Z';
+  assert.deepEqual(historyOutcome({ status: 'completed', missed_at: missedAt }), { missed: false, label: 'Completed late' });
+  assert.deepEqual(historyOutcome({ status: 'completed', missed_at: null }), { missed: false, label: 'Completed' });
+  assert.deepEqual(historyOutcome({ status: 'missed', missed_at: missedAt }), { missed: true, label: 'Missed' });
+});

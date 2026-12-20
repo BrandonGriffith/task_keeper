@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
@@ -220,6 +220,9 @@ test('push shows the payload title, or a fallback reminder when the title is mis
   assert.equal(full.options.body, 'Due now');
   assert.equal(full.options.tag, 'n1');
   assert.equal(full.options.renotify, true);
+  assert.match(full.options.icon, /\.png$/);
+  assert.ok(existsSync(new URL(`../public${full.options.icon}`, import.meta.url)));
+  assert.equal('badge' in full.options, false);
   const untitled = await push(json({ body: 'Due now' }));
   assert.equal(untitled.title, 'task_keeper reminder');
   assert.equal(untitled.options.body, 'Due now');

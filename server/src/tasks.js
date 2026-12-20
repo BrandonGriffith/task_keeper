@@ -82,6 +82,7 @@ export function toApiAgendaOccurrence(occurrence, task) {
     id: occurrence._id,
     task_id: occurrence.taskId,
     title: task.title,
+    description: task.description ?? '',
     timezone: occurrence.timezone ?? task.timezone,
     due_at: occurrence.dueAt,
     status: occurrence.status,
@@ -308,7 +309,7 @@ export async function loadAgendaOccurrences(database, userId, now = new Date()) 
   const tasks = await database.collection('tasks')
     .find(
       { userId, archived: false },
-      { projection: { _id: 1, title: 1, timezone: 1 } },
+      { projection: { _id: 1, title: 1, description: 1, timezone: 1 } },
     )
     .toArray();
   if (!tasks.length) return [];

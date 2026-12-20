@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  documentTitleFor, openViewLoadOutcome, openViewName, sameNotifications,
+  documentTitleFor, openViewLoadOutcome, openViewName, sameNotifications, toastDurationMs,
 } from '../src/hooks/useNotifications.js';
 
 const base = {
@@ -85,4 +85,11 @@ test('openViewName folds the Agenda section into the view key', () => {
   assert.equal(openViewName('agenda', 'calendar'), 'calendar');
   assert.equal(openViewName('agenda', 'agenda'), 'agenda');
   assert.equal(openViewName('history', 'calendar'), 'history');
+});
+
+test('long toasts such as reminders stay up long enough to read', () => {
+  assert.equal(toastDurationMs('Task added.'), 3_200);
+  const reminder = 'Reminder: “Water the plants” was due at 9:00 AM EST. Mark it complete or snooze it for 30 minutes.';
+  assert.ok(toastDurationMs(reminder) > 7_000);
+  assert.equal(toastDurationMs('x'.repeat(500)), 10_000);
 });
