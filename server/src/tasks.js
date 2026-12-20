@@ -219,6 +219,9 @@ export const maxSnoozeHistory = 50;
 export const maxTasksPerUser = 500;
 
 export const maxSnoozeAheadMs = 24 * 60 * 60_000;
+// Shown when Complete or Snooze targets an occurrence that is no longer open, for example
+// one already completed on another device.
+export const staleOccurrenceMessage = 'This task was already completed or has moved on';
 
 // dueDayEndsAt is the end of the occurrence's scheduled local due day, computed by the caller:
 // a pending occurrence has no missedExpiresAt yet, so the stored field alone cannot cap it.
@@ -817,7 +820,7 @@ async function loadOpenOccurrenceForAction(database, userId, occurrenceId, now, 
     supersededAt: { $exists: false },
   };
   const occurrence = await database.collection('occurrences').findOne(filter, { session });
-  if (!occurrence) throw new HttpError(404, 'Open task occurrence not found');
+  if (!occurrence) throw new HttpError(404, staleOccurrenceMessage);
   beforeTaskLookup(occurrence);
   const task = await activeTaskForOccurrence(database, occurrence, userId, now, session);
   const timezone = occurrence.timezone ?? task.timezone;
@@ -859,7 +862,7 @@ export async function completeOccurrence(userId, occurrenceId, {
       buildCompletionUpdate(now),
       { returnDocument: 'after', session },
     );
-    if (!completed) throw new HttpError(404, 'Open task occurrence not found');
+    if (!completed) throw new HttpError(404, staleOccurrenceMessage);
     if (task.frequency === 'once') {
       await database.collection('tasks').updateOne(
         { _id: task._id, userId },
@@ -918,7 +921,7 @@ export async function snoozeOccurrence(userId, occurrenceId, {
       { returnDocument: 'after', session },
     );
   });
-  if (!updated) throw new HttpError(404, 'Open task occurrence not found');
+  if (!updated) throw new HttpError(404, staleOccurrenceMessage);
   return updated;
 }
 

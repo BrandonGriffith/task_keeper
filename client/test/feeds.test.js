@@ -105,3 +105,23 @@ test('the Unread only filter hides notifications that have been read', async () 
   assert.deepEqual(visibleNotifications([unread, read], 'unread'), [unread]);
   assert.deepEqual(visibleNotifications([unread, read], 'all'), [unread, read]);
 });
+
+test('an open reminder due today offers Complete, and Snooze once due', async () => {
+  const { reminderTaskActions } = await import('../src/feeds.js');
+  const now = new Date('2026-12-20T15:00:00.000Z');
+  const reminder = { id: 'n1', kind: 'reminder', occurrence_id: 'o1' };
+  const due = {
+    id: 't1', occurrence_id: 'o1', archived: false, timezone: 'UTC',
+    due_at: '2026-12-20T14:50:00.000Z', occurrence_status: 'pending',
+  };
+  assert.deepEqual(reminderTaskActions(reminder, [due], now), { task: due, canSnooze: true });
+
+  const later = { ...due, due_at: '2026-12-20T18:00:00.000Z' };
+  assert.deepEqual(reminderTaskActions(reminder, [later], now), { task: later, canSnooze: false });
+
+  // Finished, moved to another day, archived, or not a reminder: no buttons.
+  assert.equal(reminderTaskActions(reminder, [], now), null);
+  assert.equal(reminderTaskActions(reminder, [{ ...due, due_at: '2026-12-21T14:50:00.000Z' }], now), null);
+  assert.equal(reminderTaskActions(reminder, [{ ...due, archived: true }], now), null);
+  assert.equal(reminderTaskActions({ ...reminder, kind: 'schedule_adjustment' }, [due], now), null);
+});

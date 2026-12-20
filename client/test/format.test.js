@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { frequencyLabel } from '../src/lib/format.js';
+import { characterCountText, frequencyLabel, isLongNote } from '../src/lib/format.js';
 
 test('yearly schedules are labelled with the month name, not an ambiguous m/d', () => {
   assert.equal(
@@ -127,4 +127,19 @@ test('a task completed late counts as completed in History, not missed', async (
   assert.deepEqual(historyOutcome({ status: 'completed', missed_at: missedAt }), { missed: false, label: 'Completed late' });
   assert.deepEqual(historyOutcome({ status: 'completed', missed_at: null }), { missed: false, label: 'Completed' });
   assert.deepEqual(historyOutcome({ status: 'missed', missed_at: missedAt }), { missed: true, label: 'Missed' });
+});
+
+test('notes over four lines or about 320 characters count as long', () => {
+  assert.equal(isLongNote(''), false);
+  assert.equal(isLongNote('Buy milk'), false);
+  assert.equal(isLongNote('1\n2\n3\n4'), false);
+  assert.equal(isLongNote('1\n2\n3\n4\n5'), true);
+  assert.equal(isLongNote('x'.repeat(321)), true);
+});
+
+test('the character count appears only within 20% of the limit', () => {
+  assert.equal(characterCountText('x'.repeat(95), 120), null);
+  assert.equal(characterCountText('x'.repeat(96), 120), '96/120');
+  assert.equal(characterCountText('x'.repeat(120), 120), '120/120');
+  assert.equal(characterCountText(undefined, 120), null);
 });

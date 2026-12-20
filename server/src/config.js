@@ -152,6 +152,19 @@ export function registrationEnabled(env = process.env) {
   return String(env.REGISTRATION_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
 }
 
+// The app's public web address (APP_URL), linked from reminder emails. Only http(s) URLs
+// are used; anything else is ignored.
+export function appUrl(env = process.env) {
+  const value = env.APP_URL?.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function pushConfigured() {
   return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 }
