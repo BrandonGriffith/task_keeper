@@ -124,6 +124,10 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
   };
   const [error, setError] = useState('');
   const today = dateStringInTimezone(now, form.timezone);
+  // Offer this device's zone when the task uses another one (for example after moving), and a
+  // way back to the saved zone before saving.
+  const deviceTimezone = localTimezone();
+  const otherTimezone = form.timezone !== deviceTimezone ? deviceTimezone : initialForm.current.timezone;
   const yearDays = new Date(2000, form.yearlyMonth, 0).getDate();
   const allowedYearDays = form.yearlyMonth === 2 ? Math.min(yearDays, 28) : yearDays;
 
@@ -306,9 +310,22 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
               </div>
             )}
           </fieldset>
-          <p className="timezone-note">
-            Times follow this task's timezone: <strong>{form.timezone}</strong>
-          </p>
+          <div className="timezone-note">
+            <p>Times follow this task's timezone: <strong>{form.timezone}</strong></p>
+            {otherTimezone !== form.timezone && (
+              <>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => setForm({ ...form, timezone: otherTimezone })}
+                >
+                  {otherTimezone === deviceTimezone ? 'Use my timezone' : 'Keep the original timezone'} ({otherTimezone})
+                </button>
+                <p>The due time stays {form.dueTime || 'the same'} on the clock, in the timezone you choose.</p>
+              </>
+            )}
+          </div>
           {error && <p id="task-form-error" className="error-message" role="alert">{error}</p>}
           <div className="form-actions">
             <button type="button" className="secondary-button" disabled={busy} onClick={() => closeRef.current()}>Cancel</button>

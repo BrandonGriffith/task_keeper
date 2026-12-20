@@ -621,3 +621,35 @@ test('calendar day view explains missing task actions while tasks load or after 
     assert.match(failed, /Water plants/);
   });
 });
+
+test('a finished Calendar entry of a one-time task shows its own date, not the rescheduled one', async () => {
+  await withAppModule(async ({ TaskCard }) => {
+    const html = renderToStaticMarkup(React.createElement(TaskCard, {
+      task: {
+        id: 'once', title: 'Dentist', description: '', frequency: 'once', due_date: '2031-06-20', due_time: '09:00',
+        timezone: 'UTC', archived: false, occurrence_id: null, occurrence_status: 'completed', due_at: '2030-01-05T09:00:00.000Z',
+      },
+      showDisabledComplete: true,
+    }));
+    assert.match(html, /2030/);
+    assert.doesNotMatch(html, /2031/);
+  });
+});
+
+test('the task form offers the device timezone only when the task uses another one', async () => {
+  await withAppModule(async ({ TaskForm }) => {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const other = device === 'Asia/Tokyo' ? 'Europe/Paris' : 'Asia/Tokyo';
+    const render = (timezone) => renderToStaticMarkup(React.createElement(TaskForm, {
+      task: {
+        id: 'task', title: 'Walk', description: '', frequency: 'daily', due_time: '08:00', timezone,
+      },
+      onClose: () => {},
+      onSave: () => {},
+    }));
+    const foreign = render(other);
+    assert.ok(foreign.includes(`Use my timezone (${device})`));
+    assert.match(foreign, /The due time stays 08:00 on the clock/);
+    assert.doesNotMatch(render(device), /Use my timezone|Keep the original timezone/);
+  });
+});

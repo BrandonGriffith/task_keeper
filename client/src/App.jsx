@@ -283,6 +283,7 @@ export default function App() {
     enableBackgroundPush,
     disableBackgroundPush,
     markRead,
+    markAllRead,
     deleteNotification,
     clearNotifications,
     loadOlderNotifications,
@@ -1004,13 +1005,24 @@ export default function App() {
                 <p className="muted">Reminders and schedule updates from your tasks.</p>
               </div>
               {notifications.length > 0 && (
-                <button
-                  className="quiet-button danger-button clear-all-button"
-                  onClick={clearNotifications}
-                  disabled={clearingNotifications}
-                >
-                  {clearingNotifications ? 'Clearing…' : 'Clear notifications'}
-                </button>
+                <div className="page-intro-actions">
+                  {unreadCount > 0 && (
+                    <button
+                      className="quiet-button"
+                      onClick={markAllRead}
+                      disabled={clearingNotifications || pendingNotificationIds.has('all')}
+                    >
+                      Mark all as read
+                    </button>
+                  )}
+                  <button
+                    className="quiet-button danger-button"
+                    onClick={clearNotifications}
+                    disabled={clearingNotifications}
+                  >
+                    {clearingNotifications ? 'Clearing…' : 'Clear notifications'}
+                  </button>
+                </div>
               )}
             </div>
             <NotificationSettings

@@ -41,7 +41,8 @@ export function TaskCard({
           ? task.one_time_completed_at ? 'Completed' : task.next_due_at ? 'Scheduled for' : 'No upcoming occurrence'
           : 'Schedule';
   const displayedDue = isSnoozed ? task.snoozed_until : task.due_at;
-  const dueText = task.frequency === 'once' && !isOpen
+  // A finished entry may come from an earlier date of a one-time task, so show its own due time.
+  const dueText = task.frequency === 'once' && !isOpen && !isFinished
     ? formatOneTimeSchedule(task.due_date, task.due_time)
     : formatDue(displayedDue, task.timezone);
   return (

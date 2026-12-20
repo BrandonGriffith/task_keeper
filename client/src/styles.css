@@ -1800,6 +1800,15 @@ h3,
   font-size: 0.72rem;
 }
 
+.timezone-note p {
+  margin: 0;
+}
+
+.timezone-note .text-button {
+  margin: 6px 0 4px;
+  text-align: left;
+}
+
 .timezone-note strong {
   color: var(--secondary-ink);
   font-weight: 600;

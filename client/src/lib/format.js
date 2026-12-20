@@ -177,6 +177,13 @@ export function localMonthString(date) {
   return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// "Today" or "Tomorrow" for a viewer-local date key (see localDateKey), otherwise null.
+export function relativeDayLabel(dateKey, now = new Date()) {
+  if (dateKey === localDateKey(now)) return 'Today';
+  const tomorrow = localCalendarDate(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return dateKey === localDateKey(tomorrow) ? 'Tomorrow' : null;
+}
+
 export function groupAgendaOccurrences(occurrences) {
   const viewerTimezone = localTimezone();
   const groups = new Map();

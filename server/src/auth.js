@@ -34,22 +34,45 @@ export const sessionStore = {
   },
 };
 
-function tokenFor(user) {
-  return jwt.sign(
-    { sub: user._id, email: user.email, tv: user.tokenVersion ?? 0 },
-    process.env.JWT_SECRET,
-    { algorithm: 'HS256', expiresIn: '7d' },
-  );
-}
+const daySeconds = 24 * 60 * 60;
+// A session ends after 7 days without use. Using the app renews it (at most once a day), but
+// never past 30 days after the password was last entered.
+export const sessionIdleSeconds = 7 * daySeconds;
+export const sessionRenewAfterSeconds = daySeconds;
+export const sessionMaxSeconds = 30 * daySeconds;
 
-function setToken(response, user) {
-  response.cookie('task_keeper_session', tokenFor(user), {
+// `at` is when the password was entered; renewals carry it forward unchanged.
+function setToken(response, user, { now = Math.floor(Date.now() / 1000), signedInAt = now } = {}) {
+  const expiresAt = Math.min(now + sessionIdleSeconds, signedInAt + sessionMaxSeconds);
+  const token = jwt.sign(
+    {
+      sub: user._id, email: user.email, tv: user.tokenVersion ?? 0, at: signedInAt, iat: now, exp: expiresAt,
+    },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256' },
+  );
+  response.cookie('task_keeper_session', token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: (expiresAt - now) * 1000,
     path: '/',
   });
+}
+
+// Call only with claims that were just verified against the stored token version.
+function renewSession(response, claims) {
+  const now = Math.floor(Date.now() / 1000);
+  if (!claims.exp || now - claims.iat < sessionRenewAfterSeconds) return;
+  // Sessions from before `at` existed count from when they were issued, which was the sign-in.
+  const signedInAt = claims.at ?? claims.iat;
+  // Near the 30-day limit a renewal would not add any time.
+  if (signedInAt + sessionMaxSeconds <= claims.exp) return;
+  setToken(
+    response,
+    { _id: claims.sub, email: claims.email, tokenVersion: claims.tv },
+    { now, signedInAt },
+  );
 }
 
 const authLimiter = rateLimit({
@@ -237,7 +260,7 @@ router.post('/logout', async (request, response) => {
   return response.status(204).end();
 });
 
-export async function requireAuth(request, _response, next) {
+export async function requireAuth(request, response, next) {
   const token = request.cookies?.task_keeper_session;
   if (!token) return next(new HttpError(401, 'Sign in to continue'));
   try {
@@ -247,6 +270,7 @@ export async function requireAuth(request, _response, next) {
       return next(new HttpError(401, 'Your session has expired; sign in again'));
     }
     request.user = { id: claims.sub, email: claims.email };
+    renewSession(response, claims);
     return next();
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError) {
