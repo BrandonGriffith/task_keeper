@@ -111,6 +111,43 @@ test('calendar outcomes keep expired misses and let reopened occurrences win', (
   assert.equal(outcome({ status: 'pending', supersededAt }), undefined);
 });
 
+test('calendar keeps results recorded before a schedule edit, without ghosts of rescheduled misses', async () => {
+  const at = (value) => new Date(value);
+  const collections = {
+    tasks: [{
+      _id: 'task', title: 'Walk', frequency: 'daily', dueTime: '10:00', timezone: 'UTC',
+      createdAt: at('2026-03-01T00:00:00.000Z'), scheduleChangedAt: at('2026-03-04T09:30:00.000Z'),
+    }],
+    occurrences: [
+      { taskId: 'task', dueAt: at('2026-03-02T09:00:00.000Z'), status: 'completed', dateAdjusted: false },
+      {
+        taskId: 'task', dueAt: at('2026-03-03T09:00:00.000Z'), status: 'missed',
+        missedExpiresAt: at('2026-03-04T00:00:00.000Z'), supersededAt: at('2026-03-04T00:00:10.000Z'),
+      },
+      // Still actionable when the task was moved to 10:00 the same day.
+      {
+        taskId: 'task', dueAt: at('2026-03-04T09:00:00.000Z'), status: 'missed',
+        missedExpiresAt: at('2026-03-05T00:00:00.000Z'), supersededAt: at('2026-03-04T09:30:00.000Z'),
+      },
+      { taskId: 'task', dueAt: at('2026-03-04T10:00:00.000Z'), status: 'pending' },
+      { taskId: 'archived-task', dueAt: at('2026-03-02T09:00:00.000Z'), status: 'completed' },
+    ],
+  };
+  const database = {
+    collection: (name) => ({ find: () => ({ toArray: async () => collections[name] }) }),
+  };
+  const entries = await loadCalendarOccurrences(
+    database, 'user-1', at('2026-03-01T00:00:00.000Z'), at('2026-03-06T00:00:00.000Z'),
+  );
+  assert.deepEqual(entries.map((entry) => [entry.due_at.toISOString(), entry.status]), [
+    ['2026-03-02T09:00:00.000Z', 'completed'],
+    ['2026-03-03T09:00:00.000Z', 'missed'],
+    ['2026-03-04T10:00:00.000Z', null],
+    ['2026-03-05T10:00:00.000Z', null],
+  ]);
+  assert.ok(entries.every((entry) => entry.task_id === 'task'));
+});
+
 function occurrenceDatabase(rows) {
   return {
     collection(name) {

@@ -349,18 +349,33 @@ export function calendarOutcomes(occurrences) {
   return new Map([...statuses].map(([key, status]) => [key, status === 'pending' ? null : status]));
 }
 
+// A result that still stands after its schedule was edited: anything completed, or a miss whose
+// due day ended before the edit. A missed occurrence replaced by an edit on its own due day was
+// rescheduled, not missed, so it must not come back as a ghost.
+function isLastingOutcome({ status, supersededAt, missedExpiresAt }) {
+  if (status === 'completed') return true;
+  return status === 'missed'
+    && Boolean(supersededAt && missedExpiresAt)
+    && supersededAt >= missedExpiresAt;
+}
+
 export async function loadCalendarOccurrences(database, userId, startAt, endAt) {
   const tasks = await database.collection('tasks')
     .find({ userId, archived: false })
     .toArray();
   if (!tasks.length) return [];
-  const outcomes = calendarOutcomes(await database.collection('occurrences')
+  const recorded = await database.collection('occurrences')
     .find(
       { userId, dueAt: { $gte: startAt, $lt: endAt } },
-      { projection: { taskId: 1, dueAt: 1, status: 1, supersededAt: 1 } },
+      {
+        projection: {
+          taskId: 1, dueAt: 1, status: 1, supersededAt: 1, missedExpiresAt: 1, dateAdjusted: 1, timezone: 1,
+        },
+      },
     )
-    .toArray());
-  return tasks
+    .toArray();
+  const outcomes = calendarOutcomes(recorded);
+  const scheduled = tasks
     .flatMap((task) => scheduledOccurrencesBetween(task, startAt, endAt)
       .map(({ dueAt, dateAdjusted }) => ({
         id: `${task._id}:${dueAt.toISOString()}`,
@@ -370,7 +385,28 @@ export async function loadCalendarOccurrences(database, userId, startAt, endAt) 
         due_at: dueAt,
         date_adjusted: dateAdjusted,
         status: outcomes.get(`${task._id}:${dueAt.toISOString()}`) ?? null,
-      })))
+      })));
+
+  // The projection starts when the current schedule took effect, so add the results recorded
+  // under earlier schedules; otherwise editing a task would wipe its past from the Calendar.
+  const tasksById = new Map(tasks.map((task) => [task._id, task]));
+  const entries = new Map(scheduled.map((entry) => [entry.id, entry]));
+  for (const occurrence of recorded) {
+    const task = tasksById.get(occurrence.taskId);
+    const id = `${occurrence.taskId}:${occurrence.dueAt.toISOString()}`;
+    const status = outcomes.get(id);
+    if (!task || !status || entries.has(id) || !isLastingOutcome(occurrence)) continue;
+    entries.set(id, {
+      id,
+      task_id: task._id,
+      title: task.title,
+      timezone: occurrence.timezone ?? task.timezone,
+      due_at: occurrence.dueAt,
+      date_adjusted: occurrence.dateAdjusted ?? false,
+      status,
+    });
+  }
+  return [...entries.values()]
     .sort((left, right) => (
       left.due_at - right.due_at || left.id.localeCompare(right.id)
     ));

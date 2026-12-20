@@ -498,6 +498,33 @@ export function useNotifications({
     }
   }
 
+  async function markAllRead() {
+    const newest = notifications[0];
+    const key = 'all';
+    if (!newest || !beginNotificationRequest(key)) return;
+    const requestUserId = activeUserId.current;
+    notificationGeneration.current += 1;
+    try {
+      try {
+        await api('/notifications/read', {
+          method: 'PATCH',
+          body: JSON.stringify({ through: newest.created_at }),
+        });
+      } catch (error) {
+        if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
+        return;
+      }
+      if (activeUserId.current !== requestUserId) return;
+      await refreshAfterNotificationChange(requestUserId);
+      if (activeUserId.current !== requestUserId) return;
+      notify('All notifications marked as read.');
+      // The button goes away once nothing is unread.
+      focusHeadingIfLost();
+    } finally {
+      endNotificationRequest(key);
+    }
+  }
+
   async function loadOlderNotifications() {
     if (!notificationNextCursor || notificationLoadInFlight.current) return;
     const requestUserId = activeUserId.current;
@@ -547,6 +574,7 @@ export function useNotifications({
     beginNotificationRefresh,
     applyNotificationRefresh,
     markRead,
+    markAllRead,
     deleteNotification,
     clearNotifications,
     loadOlderNotifications,

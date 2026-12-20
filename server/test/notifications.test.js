@@ -3,7 +3,7 @@ import test from 'node:test';
 import { HttpError } from '../src/errors.js';
 import {
   clearNotifications, isTrustedPushEndpoint, loadNotificationPage, maxPushSubscriptionsPerUser, parseNotificationQuery,
-  reserveNotificationSequence, upsertPushSubscription,
+  markAllNotificationsRead, parseMarkAllRead, reserveNotificationSequence, upsertPushSubscription,
 } from '../src/notifications.js';
 
 const subscription = {
@@ -284,4 +284,22 @@ test('clearing notifications deletes them and their deliveries in bounded transa
   });
   assert.equal(exactTransactions, 3);
   assert.equal(exact.state.notifications.length, 0);
+});
+
+test('marking all notifications read covers only the user\'s unread ones up to the newest shown', async () => {
+  const calls = [];
+  const database = {
+    collection: (name) => ({ updateMany: async (...args) => { calls.push([name, ...args]); } }),
+  };
+  const through = parseMarkAllRead({ through: '2030-01-02T03:04:05.678Z' });
+  const now = new Date('2030-01-02T04:00:00.000Z');
+  await markAllNotificationsRead(database, 'u1', through, now);
+  assert.deepEqual(calls, [[
+    'notifications',
+    { userId: 'u1', readAt: null, createdAt: { $lte: new Date('2030-01-02T03:04:05.678Z') } },
+    { $set: { readAt: now } },
+  ]]);
+  for (const body of [undefined, {}, { through: 'yesterday' }, { through: { $gt: '' } }]) {
+    assert.throws(() => parseMarkAllRead(body), { name: 'ZodError' });
+  }
 });

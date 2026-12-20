@@ -249,6 +249,26 @@ router.delete('/notifications', async (request, response) => {
   return response.status(204).end();
 });
 
+// Marks everything up to the newest notification the user has on screen, so a reminder that
+// arrives in the meantime stays unread.
+export function parseMarkAllRead(body) {
+  const { through } = z.object({ through: z.iso.datetime() }).parse(body);
+  return new Date(through);
+}
+
+export async function markAllNotificationsRead(database, userId, through, now = new Date()) {
+  await database.collection('notifications').updateMany(
+    { userId, readAt: null, createdAt: { $lte: through } },
+    { $set: { readAt: now } },
+  );
+}
+
+router.patch('/notifications/read', async (request, response) => {
+  await markAllNotificationsRead(getDatabase(), request.user.id, parseMarkAllRead(request.body));
+  await invalidateUserReadCache(request.user.id);
+  return response.status(204).end();
+});
+
 router.patch('/notifications/:id/read', async (request, response) => {
   const notifications = getDatabase().collection('notifications');
   const now = new Date();

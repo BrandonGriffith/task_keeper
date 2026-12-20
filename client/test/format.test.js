@@ -102,3 +102,12 @@ test('snooze confirmation names the actual snooze time, and the day when it is n
   assert.match(snoozeMessage(nextDay.toISOString(), now), / on \S+\.$/);
   assert.equal(snoozeMessage(undefined, now), 'Reminder snoozed.');
 });
+
+test('agenda days are labelled Today and Tomorrow, across month and year ends', async () => {
+  const { relativeDayLabel } = await import('../src/lib/format.js');
+  const now = new Date(2030, 11, 31, 23, 30);
+  assert.equal(relativeDayLabel(20301231, now), 'Today');
+  assert.equal(relativeDayLabel(20310101, now), 'Tomorrow');
+  assert.equal(relativeDayLabel(20310102, now), null);
+  assert.equal(relativeDayLabel(20301230, now), null);
+});

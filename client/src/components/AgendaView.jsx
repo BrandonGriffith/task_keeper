@@ -2,10 +2,14 @@ import {
   dateKeyInTimezone,
   formatAgendaTime,
   groupAgendaOccurrences,
+  relativeDayLabel,
 } from '../lib/format.js';
 
 export function AgendaView({ occurrences, onComplete, onSnooze, pendingActions, now = new Date() }) {
-  const groups = groupAgendaOccurrences(occurrences);
+  const groups = groupAgendaOccurrences(occurrences).map((group) => {
+    const relativeDay = relativeDayLabel(group.dateKey, now);
+    return relativeDay ? { ...group, label: `${relativeDay} · ${group.label}` } : group;
+  });
   if (!groups.length) {
     return (
       <div className="empty-state">
