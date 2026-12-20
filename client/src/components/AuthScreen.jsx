@@ -112,8 +112,13 @@ export function AuthScreen({
             type="button"
             className="text-button"
             onClick={() => {
+              // Start the other form fresh: no password carried over or left visible, and no
+              // message that belonged to the previous form.
               setMode(mode === 'signup' ? 'login' : 'signup');
+              setPassword('');
+              setShowPassword(false);
               setError('');
+              onClearStartupError();
             }}
           >
             {mode === 'signup' ? 'Sign in' : 'Create an account'}

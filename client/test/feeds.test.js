@@ -97,3 +97,11 @@ test('a history selection is sent with every page, and all entries send none', a
   for (const path of missed) assert.match(path, /status=missed/);
   for (const path of await load('all')) assert.doesNotMatch(path, /status=/);
 });
+
+test('the Unread only filter hides notifications that have been read', async () => {
+  const { visibleNotifications } = await import('../src/feeds.js');
+  const unread = { id: 'n1', read_at: null };
+  const read = { id: 'n2', read_at: '2026-12-20T09:00:00.000Z' };
+  assert.deepEqual(visibleNotifications([unread, read], 'unread'), [unread]);
+  assert.deepEqual(visibleNotifications([unread, read], 'all'), [unread, read]);
+});

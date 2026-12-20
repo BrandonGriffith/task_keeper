@@ -998,6 +998,8 @@ h3,
 .task-description {
   min-width: 0;
   overflow-wrap: anywhere;
+  /* Keep the line breaks typed into the notes box. */
+  white-space: pre-line;
   margin: 12px 0 0 24px;
   font-size: 0.82rem;
   line-height: 1.55;
@@ -1555,6 +1557,7 @@ h3,
   font-size: 0.78rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
+  white-space: pre-line;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
@@ -1647,8 +1650,22 @@ h3,
   font-size: 0.73rem;
 }
 
-.history-main p + p {
+.history-main p + p,
+.history-main p + .snooze-history,
+.snooze-history + p {
   margin-top: 3px;
+}
+
+.snooze-history summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 0.73rem;
+  cursor: pointer;
+}
+
+.snooze-history p {
+  margin-top: 3px;
+  padding-left: 14px;
 }
 
 .history-status {

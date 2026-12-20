@@ -3,6 +3,7 @@ import { ApiError, friendlyErrorMessage } from '../api.js';
 import {
   applicationServerKeyFromBase64Url,
   removeCurrentPushSubscription,
+  subscriptionUsesKey,
 } from '../push.js';
 import { createSessionGuard } from '../sessionGuard.js';
 
@@ -17,6 +18,7 @@ export function useNotificationSettings({ api, user, activeUserId, sessionGenera
   ));
   const [browserAlertsReady, setBrowserAlertsReady] = useState(false);
   const [backgroundPushReady, setBackgroundPushReady] = useState(false);
+  const publicKey = settings?.publicKey ?? null;
 
   // Called when a user is activated or cleared (through useNotifications).
   function resetSettings() {
@@ -59,7 +61,8 @@ export function useNotificationSettings({ api, user, activeUserId, sessionGenera
       try {
         const registration = await navigator.serviceWorker.getRegistration();
         const subscription = await registration?.pushManager.getSubscription();
-        if (active) setBackgroundPushReady(Boolean(subscription));
+        // A subscription made with an earlier server key no longer receives pushes.
+        if (active) setBackgroundPushReady(Boolean(subscription) && subscriptionUsesKey(subscription, publicKey));
       } catch (error) {
         if (active) console.error('Could not check browser push setup.', error);
       }
@@ -70,7 +73,7 @@ export function useNotificationSettings({ api, user, activeUserId, sessionGenera
       active = false;
       window.removeEventListener('focus', updatePushSubscription);
     };
-  }, [user]);
+  }, [user, publicKey]);
 
   async function updatePreferences(next) {
     const isCurrentSession = createSessionGuard(activeUserId, sessionGeneration);
@@ -166,6 +169,16 @@ export function useNotificationSettings({ api, user, activeUserId, sessionGenera
       setBrowserAlertsReady(true);
       let subscription = await registration.pushManager.getSubscription();
       if (!isCurrentSession()) return;
+      if (subscription && !subscriptionUsesKey(subscription, settings.publicKey)) {
+        // Made with an earlier server key, so the push service would refuse it: replace it.
+        await api('/push-subscriptions', {
+          method: 'DELETE',
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        });
+        await subscription.unsubscribe();
+        if (!isCurrentSession()) return;
+        subscription = null;
+      }
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
