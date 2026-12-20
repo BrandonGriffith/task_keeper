@@ -1,4 +1,5 @@
 import { ApiError } from './api.js';
+import { dateKeyInTimezone } from './lib/format.js';
 
 // status is 'all', 'completed' or 'missed'.
 export async function loadHistoryPages(api, pageCount, status = 'all') {
@@ -23,6 +24,17 @@ export async function loadHistoryPages(api, pageCount, status = 'all') {
 // "Unread only" is chosen takes it off the list.
 export function visibleNotifications(notifications, filter) {
   return filter === 'unread' ? notifications.filter((notification) => !notification.read_at) : notifications;
+}
+
+// A reminder whose task occurrence is still open and due today can be completed (and, once
+// due or missed, snoozed) from the Notifications page. Returns null otherwise.
+export function reminderTaskActions(notification, tasks, now = new Date()) {
+  if (notification.kind !== 'reminder' || !notification.occurrence_id) return null;
+  const task = tasks.find((item) => !item.archived && item.occurrence_id === notification.occurrence_id);
+  if (!task?.due_at || !task.timezone) return null;
+  const dueAt = new Date(task.due_at);
+  if (dateKeyInTimezone(dueAt, task.timezone) !== dateKeyInTimezone(now, task.timezone)) return null;
+  return { task, canSnooze: task.occurrence_status === 'missed' || dueAt <= now };
 }
 
 export async function loadNotificationPages(api, { pageCount = 1, unreadOnly = false } = {}) {

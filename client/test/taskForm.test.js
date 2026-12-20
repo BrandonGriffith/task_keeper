@@ -729,3 +729,49 @@ test('history lists a few snoozes in full and sums up longer lists', async () =>
     assert.equal((many.match(/<p>Snoozed /g) ?? []).length, 5);
   });
 });
+
+test('long task notes are clamped behind Show more', async () => {
+  await withAppModule(async ({ TaskCard }) => {
+    const card = (description) => renderToStaticMarkup(React.createElement(TaskCard, {
+      task: {
+        id: 'task',
+        title: 'Plan the trip',
+        frequency: 'daily',
+        due_time: '09:00',
+        timezone: 'UTC',
+        occurrence_id: null,
+        due_at: null,
+        next_due_at: null,
+        archived: false,
+        description,
+        date_adjusted: false,
+      },
+      onEdit: () => {},
+      onComplete: () => {},
+      onSnooze: () => {},
+      onArchive: () => {},
+      onRestore: () => {},
+      onDelete: () => {},
+    }));
+
+    const long = card('Line 1\nLine 2\nLine 3\nLine 4\nLine 5');
+    assert.match(long, /class="task-description task-description-clamped"/);
+    assert.match(long, /aria-expanded="false"[^>]*>Show more<\/button>/);
+
+    const short = card('Bring the passport');
+    assert.doesNotMatch(short, /task-description-clamped/);
+    assert.doesNotMatch(short, /Show more/);
+  });
+});
+
+test('the task name shows a character count near its limit', async () => {
+  await withAppModule(async ({ TaskForm }) => {
+    const form = (title) => renderToStaticMarkup(React.createElement(TaskForm, {
+      task: { title, frequency: 'daily', due_time: '09:00', timezone: 'UTC' },
+      onClose: () => {},
+      onSave: async () => {},
+    }));
+    assert.match(form('x'.repeat(100)), /<small class="character-count">100\/120<\/small>/);
+    assert.doesNotMatch(form('Water the plants'), /character-count/);
+  });
+});

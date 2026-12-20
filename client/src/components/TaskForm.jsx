@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { friendlyErrorMessage } from '../api.js';
-import { dateStringInTimezone, localTimezone, weekdays } from '../lib/format.js';
+import {
+  characterCountText,
+  dateStringInTimezone,
+  localTimezone,
+  weekdays,
+} from '../lib/format.js';
 
 export function defaultTaskSchedule(now = new Date()) {
   const suggested = new Date(now.getTime() + 10 * 60_000);
@@ -195,6 +200,9 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
                 onChange={(event) => setForm({ ...form, title: event.target.value })}
                 placeholder="e.g. Water the plants"
               />
+              {characterCountText(form.title, 120) && (
+                <small className="character-count">{characterCountText(form.title, 120)}</small>
+              )}
             </label>
             <label>
               Notes <span className="optional">(optional)</span>
@@ -204,6 +212,9 @@ export function TaskForm({ task, onClose, onSave, initialFrequency = 'daily', in
                 value={form.description}
                 onChange={(event) => setForm({ ...form, description: event.target.value })}
               />
+              {characterCountText(form.description, 2000) && (
+                <small className="character-count">{characterCountText(form.description, 2000)}</small>
+              )}
             </label>
             <div className="form-row">
               <label>

@@ -1005,6 +1005,25 @@ h3,
   line-height: 1.55;
 }
 
+.task-description-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+
+.notes-toggle {
+  margin: 4px 0 0 24px;
+  font-size: 0.8rem;
+}
+
+.character-count {
+  justify-self: end;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .task-card-bottom {
   align-items: end;
   margin-top: 17px;
@@ -1721,6 +1740,31 @@ h3,
 
 .notification-delete {
   flex: 0 0 auto;
+}
+
+.notification-task-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* On narrow screens, a reminder's task buttons drop below its text, beside Delete. */
+@media (max-width: 740px) {
+  .notification-item:has(.notification-task-actions) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 14px;
+  }
+
+  .notification-item:has(.notification-task-actions) .notification-content {
+    flex-basis: 100%;
+    padding-bottom: 10px;
+  }
+
+  .notification-item:has(.notification-task-actions) .notification-delete {
+    margin-left: auto;
+  }
 }
 
 .notification-unread {

@@ -219,3 +219,14 @@ export function groupAgendaOccurrences(occurrences) {
 
   return [...groups.values()];
 }
+
+// Notes this long are clamped on task cards behind a Show more button.
+export function isLongNote(text) {
+  return Boolean(text) && (text.length > 320 || text.split('\n').length > 4);
+}
+
+// "96/120" once a field is within 20% of its limit; null before that.
+export function characterCountText(value, max) {
+  const length = value?.length ?? 0;
+  return length >= max * 0.8 ? `${length}/${max}` : null;
+}

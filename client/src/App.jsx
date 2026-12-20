@@ -41,7 +41,7 @@ import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './b
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
 import { SnoozeHistory } from './components/SnoozeHistory.jsx';
-import { visibleNotifications } from './feeds.js';
+import { reminderTaskActions, visibleNotifications } from './feeds.js';
 
 export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate, newTaskDueDateTime };
 export { AgendaView, CalendarView, CalendarDayView, SnoozeHistory, TaskCard, TaskForm };
@@ -430,12 +430,13 @@ export default function App() {
   // Reloads data after a successful change. Resolves true when everything reloaded; on
   // failure it shows the "saved, but not loaded" warning and resolves false so callers
   // skip their success toast instead of contradicting it.
-  async function refreshSavedData() {
+  // quiet skips the "saved but not loaded" message, for reloads after a failed action.
+  async function refreshSavedData({ quiet = false } = {}) {
     const requestUserId = activeUserId.current;
     let refreshed = true;
     const reportRefreshFailure = (error) => {
       refreshed = false;
-      if (activeUserId.current === requestUserId) {
+      if (!quiet && activeUserId.current === requestUserId) {
         console.error('Could not refresh data after a successful change.', error);
         showActionError(savedButNotLoadedMessage);
       }
@@ -488,7 +489,14 @@ export default function App() {
       }
       restoreFocus(focusTarget);
     } catch (error) {
-      if (activeUserId.current === requestUserId) showActionError(friendlyErrorMessage(error));
+      if (activeUserId.current !== requestUserId) return;
+      // 404 or 409 means the card is out of date (for example, the task was completed on
+      // another device), so reload it rather than leave the stale buttons in place.
+      if (error?.status === 404 || error?.status === 409) {
+        await refreshSavedData({ quiet: true });
+        if (activeUserId.current !== requestUserId) return;
+      }
+      showActionError(friendlyErrorMessage(error));
     } finally {
       pendingActionKeys.current.delete(key);
       setPendingActions(new Set(pendingActionKeys.current));
@@ -1079,7 +1087,13 @@ export default function App() {
             {!notificationsLoaded ? loadPanel(false, 'your notifications') : visibleNotifications(notifications, notificationFilter).length ? (
               <>
                 <div className="notification-list" data-focus-list>
-                  {visibleNotifications(notifications, notificationFilter).map((notification) => (
+                  {visibleNotifications(notifications, notificationFilter).map((notification) => {
+                    const reminderActions = reminderTaskActions(notification, tasks, now);
+                    const reminderBusy = reminderActions
+                      ? pendingActions.has(reminderActions.task.id)
+                        || pendingActions.has(reminderActions.task.occurrence_id)
+                      : false;
+                    return (
                     <article
                       key={notification.id}
                       data-focus-item={notification.id}
@@ -1099,6 +1113,28 @@ export default function App() {
                         </span>
                         {!notification.read_at && <span className="unread-label">New</span>}
                       </button>
+                      {reminderActions && (
+                        <div className="notification-task-actions">
+                          <button
+                            className="secondary-button small-button"
+                            aria-label={`Complete ${reminderActions.task.title}`}
+                            onClick={() => completeOccurrence(reminderActions.task.occurrence_id)}
+                            disabled={reminderBusy}
+                          >
+                            Complete
+                          </button>
+                          {reminderActions.canSnooze && (
+                            <button
+                              className="quiet-button"
+                              aria-label={`Snooze ${reminderActions.task.title} for 30 minutes`}
+                              onClick={() => snoozeOccurrence(reminderActions.task.occurrence_id)}
+                              disabled={reminderBusy}
+                            >
+                              Snooze 30m
+                            </button>
+                          )}
+                        </div>
+                      )}
                       <button
                         className="quiet-button danger-button notification-delete"
                         aria-label={`Delete notification: ${notification.title}`}
@@ -1108,7 +1144,8 @@ export default function App() {
                         Delete
                       </button>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
                 {notificationNextCursor !== null && (
                     <button

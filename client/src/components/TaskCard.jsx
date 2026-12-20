@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import {
   dateKeyInTimezone,
   formatDue,
   formatOneTimeSchedule,
   formatScheduleTime,
   frequencyLabel,
+  isLongNote,
 } from '../lib/format.js';
 
 export function TaskCard({
@@ -53,6 +55,9 @@ export function TaskCard({
     : task.archived
       ? formatScheduleTime(task.due_time, task.timezone)
       : formatDue(displayedDue, task.timezone);
+  const [notesExpanded, setNotesExpanded] = useState(false);
+  const longNote = isLongNote(task.description);
+  const notesId = `task-notes-${task.id}-${task.occurrence_id ?? task.due_at ?? 'none'}`;
   return (
     <article className={`task-card ${isMissed ? 'task-card-missed' : ''}`} data-focus-item={task.id}>
       <div className="task-card-top">
@@ -72,7 +77,27 @@ export function TaskCard({
           Edit
         </button>
       </div>
-      {task.description && <p className="task-description">{task.description}</p>}
+      {task.description && (
+        <>
+          <p
+            id={notesId}
+            className={`task-description ${longNote && !notesExpanded ? 'task-description-clamped' : ''}`}
+          >
+            {task.description}
+          </p>
+          {longNote && (
+            <button
+              type="button"
+              className="text-button notes-toggle"
+              aria-expanded={notesExpanded}
+              aria-controls={notesId}
+              onClick={() => setNotesExpanded((expanded) => !expanded)}
+            >
+              {notesExpanded ? 'Show less' : 'Show more'}
+            </button>
+          )}
+        </>
+      )}
       <div className="task-card-bottom">
         <div>
           <p className="due-label">{dueLabel}</p>

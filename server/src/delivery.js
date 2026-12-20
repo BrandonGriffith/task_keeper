@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import * as webPush from 'web-push';
-import { emailConfigured, emailDailyLimit, pushConfigured } from './config.js';
+import { appUrl, emailConfigured, emailDailyLimit, pushConfigured } from './config.js';
 import {
   buildDeliveryFailureUpdate,
   maxDeliveryAttempts,
@@ -22,10 +22,22 @@ const sendTimeoutMs = 30_000;
 // been sent) normally wins; it stays under the scheduler's 60-second shutdown wait.
 const emailConnectionTimeoutMs = 20_000;
 const emailSocketTimeoutMs = 30_000;
+
 export const emailSendTimeoutMs = emailConnectionTimeoutMs + emailSocketTimeoutMs + 5_000;
 // A claim is stale after five minutes without an update; renew well before that.
 const claimRenewIntervalMs = 40_000;
 export const deliveryConcurrency = 5;
+
+// The email body: the reminder text, then a footer with a link back to the app (when
+// APP_URL is set) and how to turn reminder emails off.
+export function reminderEmailText(body, url = appUrl()) {
+  const footer = ['--'];
+  if (url) footer.push(`Open task_keeper: ${url}`);
+  footer.push(
+    'To stop reminder emails, turn off Email under Reminders at the top of the Notifications page.',
+  );
+  return `${body}\n\n${footer.join('\n')}`;
+}
 
 // Runs worker over items with at most `limit` in flight. Workers should handle their own errors;
 // one that escapes does not stop the other items, and the returned promise settles only after
@@ -164,7 +176,7 @@ export async function sendDelivery(
         from: process.env.EMAIL_FROM,
         to: user.email,
         subject: delivery.title,
-        text: delivery.body,
+        text: reminderEmailText(delivery.body),
       }), emailSendTimeoutMs, 'Email send');
     } catch (error) {
       const outcome = classifyEmailSendError(error);

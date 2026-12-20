@@ -238,6 +238,7 @@ test('an email whose sent status cannot be saved is not sent again', async () =>
 
     await processDeliveryOutbox({ database: outbox.database, transaction: fakeTransaction });
     assert.equal(sends.length, 1);
+    assert.match(sends[0].text, /To stop reminder emails, turn off Email/);
     assert.equal(outbox.row.status, 'sending', 'not recorded as a retryable failure');
     assert.ok(outbox.row.sendStartedAt instanceof Date, 'still marked as possibly sent');
     assert.equal(outbox.sendLog.length, 1);
