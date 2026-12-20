@@ -7,6 +7,17 @@ export function applicationServerKeyFromBase64Url(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+// Whether a browser push subscription was made with this server key. After the server's keys
+// change, the push service refuses an old subscription, so it must be replaced. A browser that
+// does not report its key is treated as matching, so it is never resubscribed needlessly.
+export function subscriptionUsesKey(subscription, publicKey) {
+  const key = subscription?.options?.applicationServerKey;
+  if (!key || !publicKey) return true;
+  const current = new Uint8Array(key);
+  const expected = applicationServerKeyFromBase64Url(publicKey);
+  return current.length === expected.length && current.every((byte, index) => byte === expected[index]);
+}
+
 export class BrowserPushUnsubscribeError extends ApiError {
   constructor(cause) {
     super('Could not unsubscribe this browser.');

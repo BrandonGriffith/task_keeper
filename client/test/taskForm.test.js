@@ -715,3 +715,17 @@ test('agenda items show the task notes when there are any', async () => {
     assert.match(html, /Use the blue can/);
   });
 });
+
+test('history lists a few snoozes in full and sums up longer lists', async () => {
+  await withAppModule(async ({ SnoozeHistory }) => {
+    const render = (snoozes) => renderToStaticMarkup(React.createElement(SnoozeHistory, { snoozes, timezone: 'UTC' }));
+    const at = (minute) => `2030-01-02T12:${String(minute).padStart(2, '0')}:00.000Z`;
+    assert.equal(render([]), '');
+    const two = render([at(0), at(30)]);
+    assert.equal((two.match(/Snoozed /g) ?? []).length, 2);
+    assert.doesNotMatch(two, /<details/);
+    const many = render([at(0), at(10), at(20), at(30), at(40)]);
+    assert.match(many, /<details class="snooze-history"><summary>Snoozed 5 times<\/summary>/);
+    assert.equal((many.match(/<p>Snoozed /g) ?? []).length, 5);
+  });
+});

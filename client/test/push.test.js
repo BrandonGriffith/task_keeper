@@ -5,6 +5,7 @@ import {
   notificationNavigationPath,
   removeCurrentPushSubscription,
   signOutWithPushCleanup,
+  subscriptionUsesKey,
   unsubscribeCurrentPushSubscription,
 } from '../src/push.js';
 
@@ -173,4 +174,14 @@ test('notificationNavigationPath accepts only same-origin navigate requests to a
   }
   assert.equal(notificationNavigationPath({ type: 'other', url: '/x' }, location), null);
   assert.equal(notificationNavigationPath(null, location), null);
+});
+
+test('a push subscription made with an earlier server key is recognised', () => {
+  const subscription = (bytes) => ({ options: { applicationServerKey: new Uint8Array(bytes).buffer } });
+  assert.equal(subscriptionUsesKey(subscription([1, 2, 3, 4]), 'AQIDBA'), true);
+  assert.equal(subscriptionUsesKey(subscription([1, 2, 3, 5]), 'AQIDBA'), false);
+  assert.equal(subscriptionUsesKey(subscription([1, 2, 3]), 'AQIDBA'), false);
+  // A browser that does not report the key is left alone.
+  assert.equal(subscriptionUsesKey({ options: {} }, 'AQIDBA'), true);
+  assert.equal(subscriptionUsesKey({}, 'AQIDBA'), true);
 });

@@ -40,9 +40,11 @@ import { BrandMark } from './components/BrandMark.jsx';
 import { brandIconLabel, nextBrandIcon, readBrandIcon, saveBrandIcon } from './brandIcon.js';
 import { NotificationSettings } from './components/NotificationSettings.jsx';
 import { ThemeFooter } from './components/ThemeFooter.jsx';
+import { SnoozeHistory } from './components/SnoozeHistory.jsx';
+import { visibleNotifications } from './feeds.js';
 
 export { filterTasksByQuery, hasUnsavedChanges, clampNewDueDate, newTaskDueDateTime };
-export { AgendaView, CalendarView, CalendarDayView, TaskCard, TaskForm };
+export { AgendaView, CalendarView, CalendarDayView, SnoozeHistory, TaskCard, TaskForm };
 
 function currentPageDetails(tab, agendaSection, showArchived) {
   if (tab === 'tasks') {
@@ -60,6 +62,7 @@ function currentPageDetails(tab, agendaSection, showArchived) {
 }
 
 export default function App() {
+  const [notificationFilter, setNotificationFilter] = useState('all');
   const [showUserEmail, setShowUserEmail] = useState(() => readUserEmailVisibility());
   const [brandIcon, setBrandIcon] = useState(() => readBrandIcon());
   const [darkMode, setDarkMode] = useState(() => {
@@ -894,11 +897,7 @@ export default function App() {
                       <div className="history-main">
                         <h3 title={item.title}>{item.title}</h3>
                         <p>Due {formatDue(item.due_at, item.timezone)}</p>
-                        {item.snooze_history.map((snoozedAt, index) => (
-                          <p key={`${snoozedAt}-${index}`}>
-                            Snoozed {formatDue(snoozedAt, item.timezone)}
-                          </p>
-                        ))}
+                        <SnoozeHistory snoozes={item.snooze_history} timezone={item.timezone} />
                         {item.completed_at && (
                           <p>Completed {formatDue(item.completed_at, item.timezone)}</p>
                         )}
@@ -1065,10 +1064,22 @@ export default function App() {
               notice={settingsNotice}
               busy={settingsBusy}
             />
-            {!notificationsLoaded ? loadPanel(false, 'your notifications') : notifications.length ? (
+            {(notificationFilter !== 'all' || (notificationsLoaded && notifications.length > 0)) && (
+              <label className="task-search-control">
+                Show
+                <select
+                  value={notificationFilter}
+                  onChange={(event) => setNotificationFilter(event.currentTarget.value)}
+                >
+                  <option value="all">All notifications</option>
+                  <option value="unread">Unread only</option>
+                </select>
+              </label>
+            )}
+            {!notificationsLoaded ? loadPanel(false, 'your notifications') : visibleNotifications(notifications, notificationFilter).length ? (
               <>
                 <div className="notification-list" data-focus-list>
-                  {notifications.map((notification) => (
+                  {visibleNotifications(notifications, notificationFilter).map((notification) => (
                     <article
                       key={notification.id}
                       data-focus-item={notification.id}
@@ -1109,6 +1120,11 @@ export default function App() {
                     </button>
                 )}
               </>
+            ) : notificationFilter === 'unread' && notifications.length > 0 ? (
+              <div className="empty-state" role="status">
+                <h2>No unread notifications</h2>
+                <p>Choose All notifications to see the ones you have read.</p>
+              </div>
             ) : <div className="empty-state"><h2>All quiet for now</h2><p>Your reminders and schedule notices will show up here.</p></div>}
           </div>
         )}

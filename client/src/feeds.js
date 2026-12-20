@@ -19,6 +19,12 @@ export async function loadHistoryPages(api, pageCount, status = 'all') {
   return { occurrences, next_cursor: cursor };
 }
 
+// The notifications the Notifications page shows for its filter. Marking one read while
+// "Unread only" is chosen takes it off the list.
+export function visibleNotifications(notifications, filter) {
+  return filter === 'unread' ? notifications.filter((notification) => !notification.read_at) : notifications;
+}
+
 export async function loadNotificationPages(api, { pageCount = 1, unreadOnly = false } = {}) {
   let cursor = null;
   let unreadCount = 0;
