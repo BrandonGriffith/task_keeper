@@ -111,3 +111,12 @@ test('agenda days are labelled Today and Tomorrow, across month and year ends', 
   assert.equal(relativeDayLabel(20310102, now), null);
   assert.equal(relativeDayLabel(20301230, now), null);
 });
+
+test('saved schedule times name the timezone only when it is not the viewer’s', async () => {
+  const { formatOneTimeSchedule, formatScheduleTime, localTimezone } = await import('../src/lib/format.js');
+  const foreign = localTimezone() === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo';
+  assert.ok(formatScheduleTime('09:00', foreign).endsWith(` (${foreign})`));
+  assert.ok(formatOneTimeSchedule('2026-03-01', '09:00', foreign).endsWith(` (${foreign})`));
+  assert.doesNotMatch(formatScheduleTime('09:00', localTimezone()), /\(/);
+  assert.doesNotMatch(formatOneTimeSchedule('2026-03-01', '09:00', localTimezone()), /\(/);
+});

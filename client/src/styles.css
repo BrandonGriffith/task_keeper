@@ -886,7 +886,8 @@ h3,
   font-weight: 600;
 }
 
-.task-search-control input {
+.task-search-control input,
+.task-search-control select {
   width: 100%;
   min-height: 42px;
   padding: 10px 13px;
@@ -898,7 +899,8 @@ h3,
   font-weight: 400;
 }
 
-.task-search-control input:focus-visible {
+.task-search-control input:focus-visible,
+.task-search-control select:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent-blue) 70%, transparent);
   outline-offset: 2px;
 }
@@ -2349,6 +2351,7 @@ h3,
   .form-row input,
   .form-row select,
   .task-search-control input,
+  .task-search-control select,
   .mobile-page-picker select {
     font-size: 16px;
   }

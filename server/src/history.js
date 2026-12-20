@@ -42,6 +42,15 @@ export function parseHistoryPagination(query) {
   return { limit, offset };
 }
 
+// Optional ?status= narrows the list to completed or missed entries.
+export function historyStatusFilter(status) {
+  if (status === undefined) return {};
+  if (status !== 'completed' && status !== 'missed') {
+    throw new HttpError(400, 'History status must be completed or missed');
+  }
+  return { status };
+}
+
 export async function loadHistoryPage(query, limit, offset) {
   const rows = await query.limit(limit + 1).toArray();
   const occurrences = rows.slice(0, limit);
@@ -120,6 +129,7 @@ historyRouter.delete('/history', async (request, response) => {
 
 historyRouter.get('/history', async (request, response) => {
   const { limit: parsedLimit, offset: parsedOffset } = parseHistoryPagination(request.query);
+  const statusFilter = historyStatusFilter(request.query.status);
   const beforeDueAt = request.query.before_due_at;
   const beforeId = request.query.before_id;
   const hasCursor = beforeDueAt !== undefined || beforeId !== undefined;
@@ -133,9 +143,10 @@ historyRouter.get('/history', async (request, response) => {
     throw new HttpError(400, 'History cursor is invalid');
   }
   const cursorDueAt = hasCursor ? new Date(beforeDueAt) : null;
+  const keyPrefix = `history:${statusFilter.status ?? 'all'}:${parsedLimit}`;
   const responseKey = hasCursor
-    ? `history:${parsedLimit}:before:${cursorDueAt.toISOString()}:${beforeId}`
-    : `history:${parsedLimit}:offset:${parsedOffset}`;
+    ? `${keyPrefix}:before:${cursorDueAt.toISOString()}:${beforeId}`
+    : `${keyPrefix}:offset:${parsedOffset}`;
 
   const result = await getCachedJsonResponse(
     request.user.id,
@@ -143,9 +154,12 @@ historyRouter.get('/history', async (request, response) => {
     async () => {
       const database = getDatabase();
       let query = database.collection('occurrences')
-        .find(hasCursor
-          ? historyCursorFilter(request.user.id, cursorDueAt, beforeId)
-          : historyClearFilter(request.user.id))
+        .find({
+          ...(hasCursor
+            ? historyCursorFilter(request.user.id, cursorDueAt, beforeId)
+            : historyClearFilter(request.user.id)),
+          ...statusFilter,
+        })
         .sort({ dueAt: -1, _id: -1 });
       if (!hasCursor) query = query.skip(parsedOffset);
       const historyPage = await loadHistoryPage(query, parsedLimit, parsedOffset);

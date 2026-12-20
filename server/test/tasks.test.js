@@ -6,6 +6,7 @@ import {
   historyClearFilter,
   historyCursorFilter,
   historyDeletionPlan,
+  historyStatusFilter,
   loadHistoryPage,
   parseHistoryPagination,
 } from '../src/history.js';
@@ -1558,4 +1559,31 @@ test('creating a one-time task in the past is rejected before anything is writte
     transaction: (callback) => callback({}),
     clock: () => new Date('2026-11-29T12:00:00.000Z'),
   }), (error) => error.statusCode === 400 && /future/.test(error.message));
+});
+
+test('snoozing a task already snoozed to the end of its due day is refused and records nothing', async () => {
+  const task = { _id: 'task', frequency: 'daily', timezone: 'America/New_York' };
+  const now = new Date('2026-11-13T04:50:00.000Z'); // 23:50 in New York on the due day
+  const dayEnd = new Date('2026-11-13T05:00:00.000Z');
+  const atLimit = occurrenceActionDatabase(actionOccurrence({ snoozedUntil: dayEnd }), task);
+  await assert.rejects(
+    snoozeOccurrence('user', 'occ', { database: atLimit.database, transaction: runInline, now }),
+    { statusCode: 409, message: 'This task is already snoozed until the end of its due day' },
+  );
+  assert.equal(atLimit.calls.occurrenceUpdate, null);
+
+  const belowLimit = occurrenceActionDatabase(
+    actionOccurrence({ snoozedUntil: new Date('2026-11-13T04:55:00.000Z') }), task, { updateResult: {} },
+  );
+  await snoozeOccurrence('user', 'occ', { database: belowLimit.database, transaction: runInline, now });
+  assert.ok(belowLimit.calls.occurrenceUpdate);
+});
+
+test('history can be narrowed to completed or missed entries only', () => {
+  assert.deepEqual(historyStatusFilter(undefined), {});
+  assert.deepEqual(historyStatusFilter('completed'), { status: 'completed' });
+  assert.deepEqual(historyStatusFilter('missed'), { status: 'missed' });
+  for (const status of ['pending', '', ['missed'], { $ne: 'missed' }]) {
+    assert.throws(() => historyStatusFilter(status), { statusCode: 400 });
+  }
 });

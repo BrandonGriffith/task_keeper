@@ -82,3 +82,18 @@ test('incremental polling rejects invalid or non-advancing cursors', async () =>
     notification_sequence: 4,
   }), 4), /invalid notification response/);
 });
+
+test('a history selection is sent with every page, and all entries send none', async () => {
+  const load = async (status) => {
+    const calls = [];
+    await loadHistoryPages(async (path) => {
+      calls.push(path);
+      return { occurrences: [{ id: 'a' }], next_cursor: { due_at: '2026-01-01', id: 'a' } };
+    }, 2, status);
+    return calls;
+  };
+  const missed = await load('missed');
+  assert.equal(missed.length, 2);
+  for (const path of missed) assert.match(path, /status=missed/);
+  for (const path of await load('all')) assert.doesNotMatch(path, /status=/);
+});

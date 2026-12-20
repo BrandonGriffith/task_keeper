@@ -172,7 +172,7 @@ export default function App() {
       await applySettled([
         { request: api('/tasks'), apply: (data) => applyTaskRefresh(data, taskRequest) },
         {
-          request: loadHistoryPages(api, historyRefresh.pageCount),
+          request: loadHistoryPages(api, historyRefresh.pageCount, historyRefresh.status),
           apply: (data) => applyHistoryRefresh(data, historyRefresh.request),
         },
         {
@@ -233,6 +233,8 @@ export default function App() {
 
   const {
     history,
+    historyFilter,
+    changeHistoryFilter,
     historyLoaded,
     historyNextCursor,
     loadingOlderHistory,
@@ -254,6 +256,11 @@ export default function App() {
     clearActionError,
     refreshSavedData,
     notify: (message) => notify(message),
+    onViewLoaded: () => {
+      setDataError(false);
+      clearLoadError();
+    },
+    onViewLoadFailed: () => setDataError(true),
   });
 
   const {
@@ -858,6 +865,20 @@ export default function App() {
                 </button>
               )}
             </div>
+            {(historyFilter !== 'all' || (historyLoaded && history.length > 0)) && (
+              <label className="task-search-control">
+                Show
+                <select
+                  value={historyFilter}
+                  onChange={(event) => void changeHistoryFilter(event.currentTarget.value)}
+                  disabled={clearingHistory}
+                >
+                  <option value="all">All entries</option>
+                  <option value="completed">Completed</option>
+                  <option value="missed">Missed</option>
+                </select>
+              </label>
+            )}
             {!historyLoaded ? loadPanel(false, 'your history') : history.length ? (
               <>
                 <div className="history-list" data-focus-list>
@@ -904,6 +925,11 @@ export default function App() {
                   </button>
                 )}
               </>
+            ) : historyFilter !== 'all' ? (
+              <div className="empty-state" role="status">
+                <h2>No {historyFilter} entries</h2>
+                <p>Choose All entries to see the rest of your history.</p>
+              </div>
             ) : <div className="empty-state"><h2>Your history starts here</h2><p>Task occurrences will appear as they come due.</p></div>}
           </div>
         )}

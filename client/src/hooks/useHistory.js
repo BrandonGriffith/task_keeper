@@ -24,8 +24,14 @@ export function useHistory({
   clearActionError,
   refreshSavedData,
   notify,
+  onViewLoaded = () => {},
+  onViewLoadFailed = () => {},
 }) {
   const [history, setHistory] = useState([]);
+  // 'all', 'completed' or 'missed'. The ref is what requests read, so a poll or refresh that
+  // starts right after a change already asks for the new selection.
+  const [historyFilter, setHistoryFilterState] = useState('all');
+  const historyFilterRef = useRef('all');
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyNextCursor, setHistoryNextCursor] = useState(null);
   const [loadingOlderHistory, setLoadingOlderHistory] = useState(false);
@@ -45,7 +51,7 @@ export function useHistory({
     const requestUserId = activeUserId.current;
     if (!requestUserId || historyLoadInFlight.current) return false;
     const requestGeneration = ++historyGeneration.current;
-    const result = await loadHistoryPages(api, historyPageCount.current);
+    const result = await loadHistoryPages(api, historyPageCount.current, historyFilterRef.current);
     if (activeUserId.current !== requestUserId || historyGeneration.current !== requestGeneration) return false;
     setHistory(keepIfSame(result.occurrences));
     setHistoryNextCursor(keepIfSame(result.next_cursor));
@@ -65,7 +71,7 @@ export function useHistory({
     const requestUserId = activeUserId.current;
     if (!requestUserId || historyLoadInFlight.current) return false;
     const observedGeneration = historyGeneration.current;
-    const first = await loadHistoryPages(api, 1);
+    const first = await loadHistoryPages(api, 1, historyFilterRef.current);
     if (activeUserId.current !== requestUserId || historyGeneration.current !== observedGeneration) return false;
     if (!historyPollNeedsReload({
       loaded: historyLoadedRef.current,
@@ -83,6 +89,7 @@ export function useHistory({
     return {
       request: ++historyGeneration.current,
       pageCount: historyPageCount.current,
+      status: historyFilterRef.current,
     };
   }
 
@@ -94,7 +101,34 @@ export function useHistory({
     }
   }
 
+  function setHistoryFilter(value) {
+    historyFilterRef.current = value;
+    setHistoryFilterState(value);
+  }
+
+  // Shows another selection from its first page. Claiming a generation discards any load of
+  // the previous selection that is still running.
+  async function changeHistoryFilter(value) {
+    if (value === historyFilterRef.current) return;
+    const requestUserId = activeUserId.current;
+    setHistoryFilter(value);
+    historyGeneration.current += 1;
+    historyPageCount.current = 1;
+    historyLoadInFlight.current = false;
+    setLoadingOlderHistory(false);
+    setHistoryLoaded(false);
+    const isCurrent = () => activeUserId.current === requestUserId && historyFilterRef.current === value;
+    try {
+      if (await refreshHistory() && isCurrent()) onViewLoaded();
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.error('Could not load the selected history.', error);
+      onViewLoadFailed();
+    }
+  }
+
   function resetForActivation() {
+    setHistoryFilter('all');
     historyGeneration.current += 1;
     historyPageCount.current = 1;
     historyLoadInFlight.current = false;
@@ -103,6 +137,7 @@ export function useHistory({
   }
 
   function clearHistoryData() {
+    setHistoryFilter('all');
     setHistory([]);
     setHistoryLoaded(false);
     setHistoryNextCursor(null);
@@ -151,6 +186,7 @@ export function useHistory({
       await api('/tasks/history', { method: 'DELETE' });
       if (activeUserId.current !== requestUserId) return;
       historyPageCount.current = 1;
+      setHistoryFilter('all');
       if (await refreshSavedData()) notify('History cleared.');
       focusHeadingIfLost();
     } catch (error) {
@@ -174,6 +210,7 @@ export function useHistory({
         before_due_at: historyNextCursor.due_at,
         before_id: historyNextCursor.id,
       });
+      if (historyFilterRef.current !== 'all') query.set('status', historyFilterRef.current);
       const page = await api(`/tasks/history?${query}`);
       if (activeUserId.current !== requestUserId || historyGeneration.current !== requestGeneration) return;
       setHistory((items) => [...items, ...page.occurrences]);
@@ -193,6 +230,8 @@ export function useHistory({
 
   return {
     history,
+    historyFilter,
+    changeHistoryFilter,
     historyLoaded,
     historyNextCursor,
     loadingOlderHistory,

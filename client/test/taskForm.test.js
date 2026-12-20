@@ -653,3 +653,46 @@ test('the task form offers the device timezone only when the task uses another o
     assert.doesNotMatch(render(device), /Use my timezone|Keep the original timezone/);
   });
 });
+
+test('archived cards show the paused schedule, not a stale due date or missed state', async () => {
+  await withAppModule(async ({ TaskCard }) => {
+    const render = (overrides) => renderToStaticMarkup(React.createElement(TaskCard, {
+      task: {
+        id: 'task',
+        title: 'Water the plants',
+        description: '',
+        frequency: 'daily',
+        due_time: '09:00',
+        due_date: null,
+        timezone: 'UTC',
+        occurrence_id: 'occurrence',
+        occurrence_status: 'missed',
+        due_at: '2026-01-05T09:00:00.000Z',
+        next_due_at: '2026-01-06T09:00:00.000Z',
+        one_time_completed_at: null,
+        date_adjusted: true,
+        archived: true,
+        ...overrides,
+      },
+      onEdit: () => {},
+      onComplete: () => {},
+      onSnooze: () => {},
+      onArchive: () => {},
+      onRestore: () => {},
+      onDelete: () => {},
+    }));
+
+    const recurring = render({});
+    assert.match(recurring, /Schedule paused/);
+    assert.match(recurring, /9:00/);
+    assert.doesNotMatch(recurring, /2026|Missed|task-card-missed|Next due|last day/);
+
+    const oneTime = { frequency: 'once', due_date: '2026-11-30', occurrence_status: 'pending' };
+    assert.match(render(oneTime), /Schedule paused.*2026/);
+    const completed = render({
+      ...oneTime, occurrence_id: null, next_due_at: null, one_time_completed_at: '2026-11-30T09:10:00.000Z',
+    });
+    assert.match(completed, /Completed/);
+    assert.doesNotMatch(completed, /Schedule paused/);
+  });
+});

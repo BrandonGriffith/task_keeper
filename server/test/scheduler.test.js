@@ -46,10 +46,10 @@ test('partial notification preferences default in-app and system on, email off',
 
 test('reminders created while in-app notifications are disabled are already read', () => {
   const now = new Date('2026-11-12T05:00:00.000Z');
-  const occurrence = { _id: 'occurrence-1', userId: 'user-1' };
+  const occurrence = { _id: 'occurrence-1', userId: 'user-1', dueAt: new Date('2026-11-12T14:00:00.000Z') };
   const notification = buildReminderNotification(
     occurrence,
-    { title: 'Water plants' },
+    { title: 'Water plants', timezone: 'UTC' },
     { now, inAppEnabled: false },
   );
 
@@ -59,8 +59,8 @@ test('reminders created while in-app notifications are disabled are already read
 
 test('reminders remain unread when in-app notifications are enabled', () => {
   const notification = buildReminderNotification(
-    { _id: 'occurrence-1', userId: 'user-1' },
-    { title: 'Water plants' },
+    { _id: 'occurrence-1', userId: 'user-1', dueAt: new Date('2026-11-12T14:00:00.000Z') },
+    { title: 'Water plants', timezone: 'UTC' },
     { now: new Date('2026-11-12T05:00:00.000Z') },
   );
 
@@ -1242,4 +1242,17 @@ test('scheduler health is judged only after startup grace and when a tick is sta
   assert.equal(await isSchedulerHealthy({ database: databaseWith(null), now: at(200), startedAt }), false);
   assert.equal(await isSchedulerHealthy({ database: databaseWith(at(190)), now: at(200), startedAt }), true);
   assert.equal(await isSchedulerHealthy({ database: databaseWith(at(10)), now: at(200), startedAt }), false);
+});
+
+test('reminders say when the task was due, in the timezone the occurrence was scheduled in', () => {
+  const occurrence = {
+    _id: 'occurrence-1', userId: 'user-1', dueAt: new Date('2026-11-12T14:00:00.000Z'),
+  };
+  const body = (extra, options) => buildReminderNotification(
+    { ...occurrence, ...extra }, { title: 'Water plants', timezone: 'UTC' }, options,
+  ).body;
+
+  assert.match(body({ timezone: 'America/New_York' }), /^“Water plants” was due at 9:00 AM EST\. Mark it complete/);
+  assert.match(body({}), /was due at 2:00 PM UTC\./);
+  assert.match(body({}, { repeated: true }), /was due at 2:00 PM UTC and is still missed\./);
 });

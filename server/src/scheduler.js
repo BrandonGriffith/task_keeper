@@ -259,11 +259,20 @@ export async function ensureNextOpenOccurrence(task, session, {
   );
 }
 
+// The due time in the task's own timezone, for example "9:00 AM EST". A reminder is only sent
+// on the due day, so the time is enough.
+function reminderDueTime(dueAt, timezone) {
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric', minute: '2-digit', timeZone: timezone, timeZoneName: 'short',
+  }).format(dueAt).replace(/\s/g, ' ');
+}
+
 export function buildReminderNotification(
   occurrence,
   task,
   { now = new Date(), repeated = false, inAppEnabled = true } = {},
 ) {
+  const dueTime = reminderDueTime(occurrence.dueAt, occurrence.timezone ?? task.timezone);
   return {
     _id: randomUUID(),
     userId: occurrence.userId,
@@ -271,8 +280,8 @@ export function buildReminderNotification(
     kind: 'reminder',
     title: repeated ? 'Task still missed' : 'Task due',
     body: repeated
-      ? `“${task.title}” is still missed. Complete it or snooze it for 30 minutes.`
-      : `“${task.title}” is due. Mark it complete or snooze it for 30 minutes.`,
+      ? `“${task.title}” was due at ${dueTime} and is still missed. Complete it or snooze it for 30 minutes.`
+      : `“${task.title}” was due at ${dueTime}. Mark it complete or snooze it for 30 minutes.`,
     readAt: inAppEnabled ? null : now,
     createdAt: now,
   };
