@@ -14,7 +14,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.6",
     "jsonwebtoken": "^9.0.2",
-    "mongodb": "^7.10.0",
+    "mongodb": "^8.0.0",
     "nodemailer": "^10.6.7",
     "rate-limit-redis": "^6.0.2",
     "redis": "^6.4.0",
