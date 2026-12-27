@@ -38,11 +38,11 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 ## Where things live
 
-- `server/src/tasks.js` and `history.js`: task, occurrence, and history routes/lifecycle.
-- `server/src/scheduler.js`, `recurrence.js`, `delivery.js`, `reminderRules.js`, `notificationDeliveries.js`, `deliveryRetry.js`, and `pushDelivery.js`: scheduling, reminders, and delivery state.
-- `server/src/notifications.js`, `auth.js`, `config.js`, `db.js`, and `shutdown.js`: notification APIs, authentication, configuration, persistence, and cleanup.
+- `server/src/tasks.js` and `server/src/history.js`: task, occurrence, and history routes/lifecycle.
+- `server/src/scheduler.js`, `server/src/recurrence.js`, `server/src/delivery.js`, `server/src/reminderRules.js`, `server/src/notificationDeliveries.js`, `server/src/deliveryRetry.js`, and `server/src/pushDelivery.js`: scheduling, reminders, and delivery state.
+- `server/src/notifications.js`, `server/src/auth.js`, `server/src/config.js`, `server/src/db.js`, and `server/src/shutdown.js`: notification APIs, authentication, configuration, persistence, and cleanup.
 - `client/src/App.jsx`: shell, view/theme preferences, and task actions. `client/src/components/` contains views; `client/src/hooks/` contains the extracted state slices.
-- `client/src/lib/format.js`, `calendarDates.js`, `viewPreferences.js`, `public/theme-init.js`, and `styles.css`: shared formatting, calendar/date helpers, saved views, pre-paint theme, and styling.
+- `client/src/lib/format.js`, `client/src/calendarDates.js`, `client/src/viewPreferences.js`, `client/public/theme-init.js`, and `client/src/styles.css`: shared formatting, calendar/date helpers, saved views, pre-paint theme, and styling.
 - `server/test/` and `client/test/`: focused Node.js regression tests.
 
 ## Conventions
