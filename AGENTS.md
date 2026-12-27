@@ -38,57 +38,40 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 
 ## Where things live
 
-- `server/src/tasks.js`: task/occurrence routes and lifecycle (create, edit, snooze, complete, archive, delete).
-- `server/src/history.js`: History list, clear, and single-entry delete routes, mounted ahead of the task router.
-- `server/src/scheduler.js`: 15-second tick that creates occurrences, marks missed, and creates notifications; it also runs the delivery loop.
-- `server/src/delivery.js`: the delivery outbox that claims, sends, retries, and records email and push deliveries.
-- `server/src/reminderRules.js`: reminder eligibility and notification-preference defaults shared by the scheduler and delivery outbox.
-- `server/src/recurrence.js`: timezone-aware next-due calculations and Calendar range projections.
-- `server/src/deliveryRetry.js` and `server/src/pushDelivery.js`: notification delivery retry state and push progress tracking.
-- `server/src/shutdown.js`: resilient ordered cleanup of services during shutdown.
-- `server/test/`: focused Node.js regression tests.
-- `server/src/notificationDeliveries.js`: shared delivery-cancellation helpers (`tasks.js` re-exports `cancelOccurrenceNotificationDeliveries`); repeat reminders use it to cancel earlier unsent deliveries.
-- `server/src/notifications.js`: in-app notifications, preferences, push subscriptions.
-- `client/src/App.jsx`: the app shell. It owns the active tab, view-preference saving, theme, and the task action handlers (complete, snooze, archive, restore, delete, save), and composes the pieces below.
-- `client/src/components/`: presentational views (`TaskForm`, `TaskCard`, `AgendaView`, `CalendarView` with the day view, `AuthScreen`, `NotificationSettings`, `ThemeFooter`). `App.jsx` re-exports the ones `client/test/taskForm.test.js` imports from the App module.
-- `client/src/hooks/`: state slices extracted from `App()` (`useAuthSession`, `useNotifications` with `useNotificationSettings`, `useTasks`, `useAgenda`, `useCalendar`, `useHistory`). Keep their generation counters and `isCurrentSession` guards; the notification poll uses a ref plus a stable interval, so do not put changing callbacks in its dependencies.
-- `client/src/lib/format.js` and `client/src/calendarDates.js`: shared date/format and Calendar grid helpers.
-- `client/public/theme-init.js`: CSP-safe pre-paint theme script (the server CSP forbids inline scripts).
-- `client/src/viewPreferences.js`: validated same-tab persistence for the active view, Calendar month/day, and archived-task mode.
-- `client/src/styles.css`: all styling, with CSS-variable light and dark themes.
+- `server/src/tasks.js` and `server/src/history.js`: task, occurrence, and history routes/lifecycle.
+- `server/src/scheduler.js`, `server/src/recurrence.js`, `server/src/delivery.js`, `server/src/reminderRules.js`, `server/src/notificationDeliveries.js`, `server/src/deliveryRetry.js`, and `server/src/pushDelivery.js`: scheduling, reminders, and delivery state.
+- `server/src/notifications.js`, `server/src/auth.js`, `server/src/config.js`, `server/src/db.js`, and `server/src/shutdown.js`: notification APIs, authentication, configuration, persistence, and cleanup.
+- `client/src/App.jsx`: shell, view/theme preferences, and task actions. `client/src/components/` contains views; `client/src/hooks/` contains the extracted state slices.
+- `client/src/lib/format.js`, `client/src/calendarDates.js`, `client/src/viewPreferences.js`, `client/public/theme-init.js`, and `client/src/styles.css`: shared formatting, calendar/date helpers, saved views, pre-paint theme, and styling.
+- `server/test/` and `client/test/`: focused Node.js regression tests.
 
 ## Conventions
 
-- Mongo documents use UUID string `_id` and camelCase fields. API responses use snake_case; keep that mapping.
-- Multi-document changes use `withMongoTransaction` (needs an Atlas or replica-set MongoDB; startup refuses a standalone server). Bulk deletes run in batches of 1,000 per transaction.
-- Scope every user-data query and mutation by the authenticated `userId`. System-wide scheduler and lease queries are not user data. One-time tasks have one scheduled occurrence and must never be advanced into a repeat.
-- Completing a one-time task sets its task-level completion timestamp so the task card remains marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
-- Input validation uses zod in `server/src/validation.js`.
-- Tests and fixtures must never contain secret-like literals (long random-looking keys, tokens, JWT secrets, VAPID keys, credentialed URIs), even fake ones: secret scanners flag them and they are costly to scrub from history. Generate such values at run time (for example `crypto.randomBytes`), or use obviously readable placeholders. If a secret-like value is ever committed, remove it and rewrite history so it never existed.
-- Users must never see raw server or stack errors. Show short friendly messages.
-- The repository owner has GitHub's "Keep my email addresses private" and "Block command line pushes that expose my email" turned on (since 2026-12-13). Anything that must carry the owner's email uses `20675458+BrandonGriffith@users.noreply.github.com`. Never put any other personal email address in a commit, file, or pull request. This does not change how agents author their own commits.
-- Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup change.
+- Mongo documents use UUID string `_id` values and camelCase fields; preserve snake_case API response fields.
+- Use `withMongoTransaction` for multi-document changes (MongoDB must be a replica set). Bulk deletes run in batches of 1,000. Scope every user-data read/write to the authenticated `userId`; only system scheduler/lease queries are global.
+- One-time tasks have one scheduled occurrence and are never advanced. Completing one sets a task-level timestamp so it stays marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
+- Validate input with zod in `server/src/validation.js`. Users must see short, friendly errors, never raw server or stack traces.
+- Never put secret-like literals in tests or fixtures, even fake ones; generate values at runtime or use readable placeholders. If one is committed, remove it and rewrite history so it never existed.
+- The repository owner uses `20675458+BrandonGriffith@users.noreply.github.com` when their email must appear. Never include another personal email address in commits, files, or pull requests; this does not change how agents author their own commits.
+- Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup changes.
 
-## UI rules (the user cares about these)
+## UI rules
 
-- Mobile must remain a full-width single column. Do not shrink it into a small box or leave large empty areas.
-- Dark mode is the default when no theme preference is saved. The switch lives in `.theme-footer` at the bottom of sign-in/sign-up and signed-in pages, in normal flow. Do not make it `fixed` or `sticky`: that has repeatedly covered content or hidden it.
-- Dark mode uses gray text (not white) and keeps colored accents. Reuse the `--accent-*` and `--task-accent` tokens instead of hard-coded hex.
-- Calendar is a separate, indented sidebar item directly below Agenda. Its Today button opens the current day's task list; its day view creates one-time tasks prefilled for the selected date, and the active view restores after reload in the same tab. The month grid uses a wider desktop content area and larger text, while staying full-width and seven columns on mobile.
-- Reminder settings live at the top of the Notifications page. Tasks, History, and Notifications show Loading/Retry panels until loaded, task actions disable while running (double-tap guard), and form fields stay 16px on small screens.
-- Verify UI changes at about 390 px and desktop widths, in both themes, on Tasks, Agenda, Calendar month/day views, History, and Notifications.
+- Keep mobile full-width and single-column. Dark mode is the default; its footer switch stays in normal flow at the bottom of sign-in/sign-up and signed-in pages, never fixed or sticky. Use gray text and the `--accent-*`/`--task-accent` tokens, not hard-coded colors.
+- Calendar is an indented sidebar item below Agenda. Today opens today's task list; a selected day creates one-time tasks for that date; restore the active view after reload in the same tab. Keep the month grid wide on desktop and full-width with seven columns on mobile.
+- Tasks, History, and Notifications show Loading/Retry until ready; disable task actions while requests run and keep form fields at 16px on small screens.
+- Verify UI changes at about 390px and desktop widths, in both themes, across Tasks, Agenda, Calendar month/day, History, and Notifications.
 
-## Verification notes
+## Verification
 
-- Run `npm test` for the server and client regression suites and `npm run build` for client build validation; use the browser-control skill for safe, user-visible workflow checks. The server and client test runners are serialized with `--test-concurrency=1` to keep resource use predictable; preserve this setting.
-- Editing server files restarts the API (`node --watch`); wait for "API listening" before checking API behavior.
-- Preserve key flows: register/login, create tasks of all four frequencies, edit after snooze or missed (no stale "snoozed until" or "missed occurrence"), keep missed tasks actionable until completion or the end of their scheduled local due day, repeated 30-minute snoozes, complete, clear history and notifications, and delete individual history/notifications/archived tasks.
+- Run `npm test` and `npm run build`; use the task-keeper-control skill for safe user-visible browser checks. Keep server/client tests serialized with `--test-concurrency=1`.
+- Editing server files restarts the API under `node --watch`; wait for `API listening` before checking API behavior.
+- Preserve key flows: register/login; create all four frequencies; edit after snooze or missed; keep missed tasks actionable through their local due day; repeat 30-minute snoozes; complete; clear history/notifications; and delete individual history, notifications, or archived tasks.
 
 ## Pitfalls
 
-- Editing a task must supersede open occurrences and clear snoozes (previous bugs: stale snooze time and ghost missed occurrences).
-- A missed occurrence stays actionable until it is completed or its scheduled local due day ends; recalculate stale expiry timestamps before advancing to the next occurrence.
-- New accounts start with email reminders off; `EMAIL_DAILY_LIMIT` caps emails per user per 24 hours, counted from the undeletable `emailSendLog` (never from delivery rows, which users can delete); `REGISTRATION_ENABLED=false` closes sign-ups (403). SMTP errors before the message body are retried, but an email that may have been sent (DATA or later, an unknown point, or an interrupted or unrecorded send) is never sent again. The 50-per-hour per-email sign-in ceiling skips browsers holding a signed `task_keeper_device` cookie for that email. Notifications expire after 90 days and finished deliveries after 30 (TTL indexes in `server/src/db.js`).
-- A missed occurrence has one reminder notification; snooze-expiry reminders and repeats refresh it rather than inserting more, and 10-minute repeats send push only (no email). Deliveries are created only for configured channels. Accounts without a stored email preference are email off. Snoozes are capped at the due day's end and 24 hours ahead. One-time tasks more than a minute in the past are rejected on create or schedule change, so browser checks that need a due task should use the current minute.
-- Monthly day 31 clamps to the month's last day and creates a schedule-adjustment notification. Yearly Feb 29 is rejected.
-- Clean up test data through the UI when safe. Do not permanently delete account data unless explicitly authorized; if the UI cannot remove a disposable test account or remaining data, disclose it. Never clean up through direct database access.
+- Editing a task must supersede obsolete open occurrences and clear snoozes. A missed occurrence stays actionable through its scheduled local due day; recalculate stale expiry before advancing.
+- New accounts and accounts without a stored preference have email reminders off. `EMAIL_DAILY_LIMIT` counts against the undeletable `emailSendLog`; deleting history or delivery rows must not reset it. `REGISTRATION_ENABLED=false` closes sign-ups with 403. The 50-per-hour per-email sign-in cap skips browsers holding that email's signed `task_keeper_device` cookie.
+- Retry SMTP failures only when delivery is known not to have reached the message body. Never resend after DATA, an unknown/interrupted outcome, or an unrecorded send. A missed occurrence has one reminder notification; snooze-expiry reminders and repeats refresh it. Ten-minute repeats send push only, and deliveries are created only for configured channels. Notifications expire after 90 days; finished deliveries after 30.
+- Snoozes stop at the local due-day end or 24 hours ahead. One-time tasks more than a minute in the past are rejected on create/reschedule; browser checks needing a due task should use the current minute. Monthly day 31 clamps to month end with an adjustment notification; yearly February 29 is rejected.
+- Clean up test data through the UI when safe. Never permanently delete account data without explicit authorization or use direct database access for cleanup; disclose any disposable data the UI cannot remove.
