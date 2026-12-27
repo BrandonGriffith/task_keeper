@@ -24,14 +24,12 @@ The application is written in JavaScript and Node.js. It consists of a React bro
 
 ## Current technology and requirements
 
-- Node.js 22.12 or newer and npm.
+- Node.js 22.12 or newer and npm (`concurrently` 10 needs Node 22+; Vite 8 needs 22.12+ on Node 22).
 - A MongoDB replica set, either MongoDB Atlas or a local replica-set deployment. The application uses multi-document transactions (snapshot read concern, majority write concern); at startup `connectToDatabase` runs `hello` and refuses a standalone server with a clear error.
 - Redis is optional; when available it shares all rate limits (registration/sign-in, failed sign-in per email+IP and per email, `/api/auth/me`, signed-in API, and health) across API instances and caches per-user task lists, Agenda, Calendar ranges, history, notifications, and notification settings for up to 10 seconds. Without Redis each limiter uses process memory and reads go to MongoDB.
 - React 19 and Vite 8 for the browser client.
 - Express 5 for the API.
 - MongoDB Node.js driver 7 for persistence.
-
-The project requires Node.js 22.12 or newer (`engines` in every `package.json`): `concurrently` 10 needs Node.js 22+, and on Node.js 22 Vite 8 needs 22.12+ (Vite accepts 20.19+ or 22.12+). MongoDB driver 7 alone needs 20.19+. A standalone local `mongod` is not sufficient for the app's transaction-based task and reminder operations.
 
 ## Features and behavior
 
@@ -444,54 +442,7 @@ Create a private `.env` file in the project root; `.env` is local configuration 
 
 ## Local development and production
 
-### MongoDB Atlas
-
-1. Create a database user in Atlas with access to the application's database.
-2. Add the API server's IP/network to the Atlas Network Access allowlist.
-3. Copy the Node.js driver URI from Atlas.
-4. Create a private `.env` file; set `MONGODB_URI`, `MONGODB_DATABASE`, and a high-entropy `JWT_SECRET` of at least 32 characters and 128 estimated bits (for example, generate one with `openssl rand -base64 48`).
-5. URL-encode any reserved characters in the database username or password used in the connection URI.
-6. Keep the private `.env` file from step 4; do not commit or share its contents. The local Redis default is `redis://localhost:6379`; no Redis setting needs to be added to `.env` unless you want to use another Redis server.
-
-7. Install dependencies, start Redis, and run the app. In WSL:
-
-   ```sh
-   npm install
-   docker compose -f compose.redis.yml up -d
-   npm run dev
-   ```
-
-   In Windows PowerShell, use `npm.cmd`:
-
-   ```powershell
-   npm.cmd install
-   docker compose -f compose.redis.yml up -d
-   npm.cmd run dev
-   ```
-
-   If Docker reports permission denied from WSL, run the Compose command with `sudo`.
-
-The frontend runs at `http://localhost:5173` and the API at `http://localhost:3001`.
-
-**Network exposure:** Both development servers bind to all interfaces by default, so development mode may be reachable by other devices on the network. Use it only on a trusted network. To restrict both servers to the local machine, set `HOST=127.0.0.1` before starting them:
-
-```sh
-HOST=127.0.0.1 npm run dev
-```
-
-In Windows PowerShell, use `$env:HOST = '127.0.0.1'` before `npm.cmd run dev`.
-
-The API begins listening before connecting to MongoDB and retries an unavailable database connection every five seconds. This keeps the local app available when Wi-Fi or internet access drops, but account and task operations still require the MongoDB database and resume when it is reachable again.
-
-For a single-process production deployment, build the client, then start Express with `NODE_ENV=production`:
-
-```powershell
-npm run build
-$env:NODE_ENV = 'production'
-npm start
-```
-
-The production client is built into the repository-root `build/` folder, which Express serves with the API on the configured `PORT` (default `3001`) when the build exists. This folder is ignored by Git and must be generated with `npm run build` on the deployment host or included as a deployment artifact alongside the server. Provide `MONGODB_URI` and `JWT_SECRET` through the server environment or a secret manager. Terminate TLS at a trusted reverse proxy, redirect HTTP to HTTPS, set `TRUST_PROXY` to the proxy's exact address or CIDR range, and keep the app listener private; production requests that Express does not recognize as secure are rejected. Production deployments should also use persistent MongoDB Atlas, restricted network access, backups, and monitoring for the API and scheduler.
+See [README.md](./README.md) for Atlas setup, development commands, WSL/Windows guidance, network exposure, and production deployment. Production also needs persistent MongoDB with restricted access, backups, and monitoring for the API and scheduler.
 
 ## Continuous integration
 
@@ -499,19 +450,7 @@ The production client is built into the repository-root `build/` folder, which E
 
 ## Scripts
 
-Run from the repository root:
-
-| Command | Effect |
-| --- | --- |
-| `npm run dev` | Starts the API in Node watch mode and the Vite development server |
-| `npm run build` | Builds the React client into the repository-root `build/` folder |
-| `npm test` | Runs all server tests serially to limit resource use, then the client regression suite |
-| `npm run docs:pdf` | Regenerates the architecture and dependencies PDF from the current project manifests |
-| `npm start` | Starts the API, MongoDB client, and reminder scheduler |
-
-Run `npm test` for the server and client regression suites and `npm run build` for client build validation. Server and client tests intentionally use `--test-concurrency=1` to avoid high resource spikes; keep the tests serial when changing the test scripts. Use the browser-control skill for safe, user-visible workflow checks. Verify API behavior with the running app when the change affects server routes or scheduling.
-
-On Windows, if PowerShell blocks the `npm.ps1` shim, run commands as `npm.cmd run dev`, `npm.cmd run build`, and similar.
+See [README.md](./README.md) for install, development, build, production, and test commands. `npm run docs:pdf` regenerates the architecture and dependencies PDF from the current project manifests.
 
 ## Known gotchas
 
