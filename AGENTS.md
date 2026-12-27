@@ -51,7 +51,7 @@ Before starting the local app with `npm run dev` (or `npm.cmd run dev` in PowerS
 - Use `withMongoTransaction` for multi-document changes (MongoDB must be a replica set). Bulk deletes run in batches of 1,000. Scope every user-data read/write to the authenticated `userId`; only system scheduler/lease queries are global.
 - One-time tasks have one scheduled occurrence and are never advanced. Completing one sets a task-level timestamp so it stays marked completed if history is deleted; changing its schedule clears the marker and creates a new occurrence.
 - Validate input with zod in `server/src/validation.js`. Users must see short, friendly errors, never raw server or stack traces.
-- Never put secret-like literals in tests or fixtures, even fake ones; generate values at runtime or use readable placeholders.
+- Never put secret-like literals in tests or fixtures, even fake ones; generate values at runtime or use readable placeholders. If one is committed, remove it and rewrite history so it never existed.
 - The repository owner uses `20675458+BrandonGriffith@users.noreply.github.com` when their email must appear. Never include another personal email address in commits, files, or pull requests; this does not change how agents author their own commits.
 - Keep changes surgical. Update `overview.md` and `README.md` when behavior, routes, or setup changes.
 
