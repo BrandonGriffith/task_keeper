@@ -24,12 +24,12 @@ The application is written in JavaScript and Node.js. It consists of a React bro
 
 ## Current technology and requirements
 
-- Node.js 22.12 or newer and npm (`concurrently` 10 needs Node 22+; Vite 8 needs 22.12+ on Node 22).
+- Node.js 22.24 or newer and npm (MongoDB driver 8 needs 22.24+).
 - A MongoDB replica set, either MongoDB Atlas or a local replica-set deployment. The application uses multi-document transactions (snapshot read concern, majority write concern); at startup `connectToDatabase` runs `hello` and refuses a standalone server with a clear error.
 - Redis is optional; when available it shares all rate limits (registration/sign-in, failed sign-in per email+IP and per email, `/api/auth/me`, signed-in API, and health) across API instances and caches per-user task lists, Agenda, Calendar ranges, history, notifications, and notification settings for up to 10 seconds. Without Redis each limiter uses process memory and reads go to MongoDB.
 - React 19 and Vite 8 for the browser client.
 - Express 5 for the API.
-- MongoDB Node.js driver 7 for persistence.
+- MongoDB Node.js driver 8 for persistence.
 
 ## Features and behavior
 
@@ -380,10 +380,10 @@ The root `package-lock.json` captures exact resolutions. Versions below are the 
 | --- | --- | ---: | --- |
 | `client` | `react` | 19.3.1 | Browser UI and component state |
 | `client` | `react-dom` | 19.3.1 | Mounts React into the browser DOM |
-| `client` | `vite` | 8.4.2 | Development server and production bundler |
-| `client` | `@vitejs/plugin-react` | 6.3.1 | React support in Vite |
+| `client` | `vite` | 8.4.5 | Development server and production bundler |
+| `client` | `@vitejs/plugin-react` | 6.4.0 | React support in Vite |
 | `server` | `express` | 5.3.0 | HTTP server and API routing |
-| `server` | `mongodb` | 7.10.0 | MongoDB client and connection pool |
+| `server` | `mongodb` | 8.0.0 | MongoDB client and connection pool |
 | `server` | `bcryptjs` | 3.0.3 | Password hashing and verification |
 | `server` | `jsonwebtoken` | 9.0.3 | Session JWT signing and verification |
 | `server` | `cookie-parser` | 1.4.7 | Reads the session cookie |
@@ -392,7 +392,7 @@ The root `package-lock.json` captures exact resolutions. Versions below are the 
 | `server` | `rate-limit-redis` | 6.0.2 | Redis store for the rate limiters |
 | `server` | `zod` | 4.6.7 | API input validation |
 | `server` | `dotenv` | 18.0.10 | Loads local environment variables |
-| `server` | `nodemailer` | 10.6.6 | SMTP email delivery |
+| `server` | `nodemailer` | 11.1.0 | SMTP email delivery |
 | `server` | `web-push` | 4.0.0 | VAPID browser push delivery |
 
 ### Development dependencies

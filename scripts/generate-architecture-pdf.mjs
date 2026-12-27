@@ -471,7 +471,7 @@ function makeDependenciesPage() {
   page.section(margin, y, 'Platform and requirements');
   y += 20;
   const requirements = [
-    ['Runtime', 'Node.js 22.12+ and npm (the project engines floor: concurrently 10 needs Node 22, and on Node 22 Vite 8 needs 22.12+).'],
+    ['Runtime', 'Node.js 22.24+ and npm (the project engines floor, required by MongoDB driver 8).'],
     ['Database', 'MongoDB Atlas or another replica set; multi-document transactions are required.'],
     ['Browser APIs', 'Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.'],
     ['Optional services', 'Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.'],
