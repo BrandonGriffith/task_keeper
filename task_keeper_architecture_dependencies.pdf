@@ -27,7 +27,7 @@ BT /F2 39 Tf 1 1 1 rg 1 0 0 1 42 637 Tm (Architecture) Tj ET
 BT /F2 39 Tf 1 1 1 rg 1 0 0 1 42 593 Tm (& dependencies) Tj ET
 BT /F1 12 Tf 0.84 0.89 0.86 rg 1 0 0 1 42 562 Tm (A current system guide to the recurring-task app: how the browser, API,) Tj ET
 BT /F1 12 Tf 0.84 0.89 0.86 rg 1 0 0 1 42 544 Tm (MongoDB, Redis, scheduler, and notification channels fit together.) Tj ET
-BT /F2 8.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 499.5 Tm (SYSTEM GUIDE  /  UPDATED 2026-12-13) Tj ET
+BT /F2 8.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 499.5 Tm (SYSTEM GUIDE  /  UPDATED 2026-12-27) Tj ET
 BT /F2 8 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 437 Tm (THE APPLICATION AT A GLANCE) Tj ET
 q 0.14 0.28 0.24 rg 42 339 148 79 re f Q
 q 0.27 0.41 0.36 RG 0.7 w 42 339 148 79 re S Q
@@ -60,7 +60,7 @@ BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 272.5 Tm (A leased scheduler creates
 BT /F1 8.5 Tf 0.84 0.89 0.86 rg 1 0 0 1 317 260.5 Tm (same API process sends them.) Tj ET
 q 0.27 0.41 0.36 RG 0.7 w 42 82 m 570 82 l S Q
 BT /F2 7.5 Tf 0.61 0.71 0.66 rg 1 0 0 1 42 58.5 Tm (PERSONAL RECURRING TASKS  /  DESIGN, DATA, API, OPERATIONS) Tj ET
-BT /F1 7 Tf 0.61 0.71 0.66 rg 1 0 0 1 503 59 Tm (EDITION 2026-12-13) Tj ET
+BT /F1 7 Tf 0.61 0.71 0.66 rg 1 0 0 1 503 59 Tm (EDITION 2026-12-27) Tj ET
 endstream
 endobj
 7 0 obj
@@ -74,7 +74,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-27) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (2 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Architecture & request flow) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (A single Node.js API serves authenticated JSON routes and owns the scheduler; the React client calls it through) Tj ET
@@ -162,7 +162,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-27) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (3 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Data model & task lifecycle) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (MongoDB documents use UUID string IDs and camelCase fields. API responses map fields to the client contract; task) Tj ET
@@ -251,7 +251,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-27) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (4 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (API surface & scheduler) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (All routes are under /api. Authentication uses the task_keeper_session cookie; task and notification data is scoped) Tj ET
@@ -340,14 +340,14 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
 endobj
 14 0 obj
-<< /Length 9615 >>
+<< /Length 9518 >>
 stream
 q 0.96 0.97 0.96 rg 0 0 612 792 re f Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & DEPENDENCIES) Tj ET
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-27) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (5 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Dependencies & toolchain) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (The project is JavaScript-only and uses npm workspaces. This table is generated from the dependencies and) Tj ET
@@ -373,13 +373,13 @@ q 1 1 1 rg 42 581.4 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 581.4 m 568 581.4 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 587.6 Tm (client dev) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 587.6 Tm (@vitejs/plugin-react) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 587.6 Tm (^6.3.1) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 587.6 Tm (^6.4.0) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 587.6 Tm (React support in the Vite toolchain) Tj ET
 q 0.94 0.95 0.94 rg 42 563.2 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 563.2 m 568 563.2 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 569.4 Tm (client dev) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 569.4 Tm (vite) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 569.4 Tm (^8.4.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 569.4 Tm (^8.4.5) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 569.4 Tm (Development server and production bundler) Tj ET
 q 1 1 1 rg 42 545 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 545 m 568 545 l S Q
@@ -427,13 +427,13 @@ q 0.94 0.95 0.94 rg 42 417.6 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 417.6 m 568 417.6 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 423.8 Tm (server) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 423.8 Tm (mongodb) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 423.8 Tm (^7.10.0) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 423.8 Tm (^8.0.0) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 423.8 Tm (MongoDB driver and connection pool) Tj ET
 q 1 1 1 rg 42 399.4 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 399.4 m 568 399.4 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 405.6 Tm (server) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 405.6 Tm (nodemailer) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 405.6 Tm (^10.6.6) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 405.6 Tm (^11.1.0) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 405.6 Tm (Optional SMTP email delivery) Tj ET
 q 0.94 0.95 0.94 rg 42 381.2 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 381.2 m 568 381.2 l S Q
@@ -463,18 +463,17 @@ q 0.94 0.95 0.94 rg 42 308.4 526 18.2 re f Q
 q 0.86 0.89 0.87 RG 0.45 w 42 308.4 m 568 308.4 l S Q
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 49 314.6 Tm (server dev) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 114 314.6 Tm (vite) Tj ET
-BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 314.6 Tm (^8.4.2) Tj ET
+BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 257 314.6 Tm (^8.4.5) Tj ET
 BT /F1 7.5 Tf 0.15 0.21 0.18 rg 1 0 0 1 339 314.6 Tm (Development server and production bundler) Tj ET
 BT /F2 8 Tf 0.22 0.49 0.47 rg 1 0 0 1 42 280.4 Tm (PLATFORM AND REQUIREMENTS) Tj ET
 BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 259.9 Tm (Runtime) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 260 Tm (Node.js 22.12+ and npm \(the project engines floor: concurrently 10 needs Node 22, and on Node 22 Vite 8) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 249 Tm (needs 22.12+\).) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 228.9 Tm (Database) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 229 Tm (MongoDB Atlas or another replica set; multi-document transactions are required.) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 208.9 Tm (Browser APIs) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 209 Tm (Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.) Tj ET
-BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 188.9 Tm (Optional services) Tj ET
-BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 189 Tm (Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 260 Tm (Node.js 22.24+ and npm \(the project engines floor, required by MongoDB driver 8\).) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 239.9 Tm (Database) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 240 Tm (MongoDB Atlas or another replica set; multi-document transactions are required.) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 219.9 Tm (Browser APIs) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 220 Tm (Intl.DateTimeFormat, service workers, notifications, and Push API for relevant features.) Tj ET
+BT /F2 8.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 199.9 Tm (Optional services) Tj ET
+BT /F1 8.4 Tf 0.15 0.21 0.18 rg 1 0 0 1 140 200 Tm (Redis for shared rate limits/cache; SMTP and VAPID credentials for external delivery.) Tj ET
 q 0.92 0.95 0.93 rg 42 53 528 39 re f Q
 q 0.86 0.89 0.87 RG 0.7 w 42 53 528 39 re S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 54 73 Tm (Source of truth) Tj ET
@@ -492,7 +491,7 @@ BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 759 Tm (TASK_KEEPER  /  ARCHITECTURE & 
 BT /F2 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 498 759.5 Tm (CURRENT GUIDE) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 750 m 570 750 l S Q
 q 0.86 0.89 0.87 RG 0.7 w 42 35 m 570 35 l S Q
-BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-13) Tj ET
+BT /F1 7.5 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 16.5 Tm (task_keeper  |  System guide  |  Updated 2026-12-27) Tj ET
 BT /F2 7.5 Tf 0.16 0.33 0.27 rg 1 0 0 1 537 16.5 Tm (6 / 6) Tj ET
 BT /F2 23 Tf 0.15 0.21 0.18 rg 1 0 0 1 42 709 Tm (Configuration, security & operations) Tj ET
 BT /F1 9.6 Tf 0.41 0.47 0.44 rg 1 0 0 1 42 689.4 Tm (Use a replica-set MongoDB for transactions. Redis is optional. Keep secrets private, require HTTPS in production,) Tj ET
@@ -598,7 +597,7 @@ BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 82 Tm (Development servers bind all i
 BT /F1 8.1 Tf 0.15 0.21 0.18 rg 1 0 0 1 55 71.3 Tm (otherwise.) Tj ET
 q 0.86 0.89 0.87 RG 0.7 w 42 81 m 570 81 l S Q
 BT /F2 8 Tf 0.16 0.33 0.27 rg 1 0 0 1 42 62 Tm (BUILD  npm run build     TEST  npm test     DOCS  npm run docs:pdf) Tj ET
-BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-12-13) Tj ET
+BT /F1 7 Tf 0.41 0.47 0.44 rg 1 0 0 1 490 44 Tm (UPDATED 2026-12-27) Tj ET
 endstream
 endobj
 xref
@@ -618,10 +617,10 @@ xref
 0000015904 00000 n 
 0000022967 00000 n 
 0000023105 00000 n 
-0000032772 00000 n 
-0000032910 00000 n 
+0000032675 00000 n 
+0000032813 00000 n 
 trailer
 << /Size 17 /Root 1 0 R >>
 startxref
-41363
+41266
 %%EOF
